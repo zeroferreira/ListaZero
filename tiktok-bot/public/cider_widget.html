@@ -3252,14 +3252,7 @@
           }
         }, () => {});
 
-        // 2. Escuchar estado en vivo de Cider sincronizado por el Bot (systemConfig/ciderNowPlaying)
-        db.collection('systemConfig').doc('ciderNowPlaying').onSnapshot((doc) => {
-          if (!doc.exists) return;
-          const data = doc.data() || {};
-          if (data.song || data.name) {
-            ingestCiderData(data, 'firestoreSync');
-          }
-        }, () => {});
+        // 2. Estado en vivo de Cider: se sincroniza localmente por Socket.IO + /api/cider/now-playing (0 cuota Firebase)
 
         // 3. Escuchar solicitudes de hoy para mostrar "Pedida por @usuario"
         const today = getTodayKey();
@@ -3271,46 +3264,98 @@
           }
         }, () => {});
 
-        // 4. Escuchar colecciones de insignias VIP
-        const badgeCollections = [
-          ['superfanUsers', 'superfan'],
-          ['z0PlatinumUsers', 'z0-platino'],
-          ['z0VipUsers', 'z0-vip'],
-          ['vipUsers', 'vip'],
-          ['donadorUsers', 'donador'],
-          ['z0FanUsers', 'z0-fan']
-        ];
-        badgeCollections.forEach(([col, badgeKey]) => {
-          db.collection(col).onSnapshot((snap) => {
-            badgeSets[badgeKey].clear();
+        // 4. Cargar insignias VIP y alias desde el bot local (/api/badges = 0 lecturas Firestore), con fallback único a Firestore
+        let badgesLoadedFromLocal = false;
+        async function loadBadgesFromLocalBot() {
+          const origins = [];
+          if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+            origins.push(window.location.origin);
+          }
+          if (!origins.includes('http://localhost:3000')) origins.push('http://localhost:3000');
+
+          for (const origin of origins) {
+            try {
+              const res = await fetch(`${origin}/api/badges`, { cache: 'no-store' });
+              if (!res.ok) continue;
+              const payload = await res.json();
+              const b = payload && payload.badges;
+              if (!b) continue;
+              const mapPairs = [
+                ['superfan', b.superfan],
+                ['z0-platino', b.z0Platinum],
+                ['z0-vip', b.z0Vip],
+                ['vip', b.vip],
+                ['donador', b.donador],
+                ['z0-fan', b.z0Fan]
+              ];
+              mapPairs.forEach(([key, arr]) => {
+                badgeSets[key].clear();
+                if (Array.isArray(arr)) {
+                  arr.forEach(u => { const n = normUser(u); if (n) badgeSets[key].add(n); });
+                }
+              });
+              if (b.selected && typeof b.selected === 'object') {
+                const m = {};
+                Object.entries(b.selected).forEach(([k, v]) => { const nk = normUser(k); if (nk && v) m[nk] = v; });
+                selectedBadgesMap = m;
+              }
+              if (b.aliases && typeof b.aliases === 'object') {
+                const am = {};
+                Object.entries(b.aliases).forEach(([k, v]) => { const nk = normUser(k); const nv = normUser(v); if (nk && nv) am[nk] = nv; });
+                userAliasesMap = am;
+              }
+              badgesLoadedFromLocal = true;
+              if (playbackState.requester) renderTrackMetadata();
+              return true;
+            } catch (_) {}
+          }
+          return false;
+        }
+
+        loadBadgesFromLocalBot().then((ok) => {
+          if (ok) {
+            setInterval(loadBadgesFromLocalBot, 120000);
+            return;
+          }
+          // Fallback único a Firestore solo si el widget se abrió sin bot local
+          const badgeCollections = [
+            ['superfanUsers', 'superfan'],
+            ['z0PlatinumUsers', 'z0-platino'],
+            ['z0VipUsers', 'z0-vip'],
+            ['vipUsers', 'vip'],
+            ['donadorUsers', 'donador'],
+            ['z0FanUsers', 'z0-fan']
+          ];
+          badgeCollections.forEach(([col, badgeKey]) => {
+            db.collection(col).get().then((snap) => {
+              badgeSets[badgeKey].clear();
+              snap.forEach(d => {
+                const name = normUser((d.data() && d.data().name) || d.id);
+                if (name) badgeSets[badgeKey].add(name);
+              });
+              if (playbackState.requester) renderTrackMetadata();
+            }).catch(() => {});
+          });
+          db.collection('selectedBadges').get().then((snap) => {
+            const m = {};
             snap.forEach(d => {
-              const name = normUser((d.data() && d.data().name) || d.id);
-              if (name) badgeSets[badgeKey].add(name);
+              const data = d.data() || {};
+              const k = normUser(data.name || d.id);
+              if (k && data.badge) m[k] = data.badge;
             });
+            selectedBadgesMap = m;
             if (playbackState.requester) renderTrackMetadata();
-          }, () => {});
+          }).catch(() => {});
+          db.collection('userAliases').get().then((snap) => {
+            const m = {};
+            snap.forEach(d => {
+              const data = d.data() || {};
+              if (data.aliasedTo) m[normUser(d.id)] = normUser(data.aliasedTo);
+            });
+            userAliasesMap = m;
+            if (playbackState.requester) renderTrackMetadata();
+          }).catch(() => {});
         });
-
-        db.collection('selectedBadges').onSnapshot((snap) => {
-          const m = {};
-          snap.forEach(d => {
-            const data = d.data() || {};
-            const k = normUser(data.name || d.id);
-            if (k && data.badge) m[k] = data.badge;
-          });
-          selectedBadgesMap = m;
-          if (playbackState.requester) renderTrackMetadata();
-        }, () => {});
-
-        db.collection('userAliases').onSnapshot((snap) => {
-          const m = {};
-          snap.forEach(d => {
-            const data = d.data() || {};
-            if (data.aliasedTo) m[normUser(d.id)] = normUser(data.aliasedTo);
-          });
-          userAliasesMap = m;
-          if (playbackState.requester) renderTrackMetadata();
-        }, () => {});
       }
 
       // ─── Multi-Channel Cider Connection (Socket.IO + REST + Bot Relay) ───

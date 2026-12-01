@@ -1942,7 +1942,31 @@
                         const db = app.firestore();
                         window.db = db;
                         
-                        // Heartbeat: Registrar sesión activa del dashboard con prioridad para Mac (IP)
+                        // Heartbeat local en memoria del bot (/api/dashboard/session = 0 cuota Firebase)
+                        const dashboardApiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
+                        const applyDashboardSessionState = (dData) => {
+                            if (dData && dData.clientId) {
+                                window.activeDashboardClientId = dData.clientId || '';
+                                window.activeDashboardHost = dData.hostname || '';
+                                window.activeDashboardTime = dData.timestamp || 0;
+                                window.activeDashboardVisible = dData.isTabVisible || false;
+                            } else {
+                                window.activeDashboardClientId = '';
+                                window.activeDashboardHost = '';
+                                window.activeDashboardTime = 0;
+                                window.activeDashboardVisible = false;
+                            }
+                            const isAudioOwner = (window.activeDashboardClientId === myClientId);
+                            const iframeYt = document.getElementById('iframe-ytplayer');
+                            if (iframeYt && iframeYt.contentWindow) {
+                                iframeYt.contentWindow.postMessage({ action: 'ytSetAudioLeader', payload: { isLeader: isAudioOwner } }, '*');
+                            }
+                            const iframeYtPersist = document.getElementById('iframe-ytplayer-persistent');
+                            if (iframeYtPersist && iframeYtPersist.contentWindow) {
+                                iframeYtPersist.contentWindow.postMessage({ action: 'ytSetAudioLeader', payload: { isLeader: isAudioOwner } }, '*');
+                            }
+                        };
+
                         const registerDashboard = () => {
                             const now = Date.now();
                             const isVisible = document.visibilityState === 'visible';
@@ -1952,7 +1976,9 @@
                             // Si localAudioEnabled no está activado en esta pestaña, no intentar adquirir el lock
                             if (!localAudioEnabledRef.current) {
                                 if (window.activeDashboardClientId === myClientId) {
-                                    db.collection('systemConfig').doc('activeDashboardSession').delete().catch(() => {});
+                                    fetch(`${dashboardApiBase}/api/dashboard/session?clientId=${encodeURIComponent(myClientId)}`, { method: 'DELETE' })
+                                        .then(() => applyDashboardSessionState(null))
+                                        .catch(() => {});
                                 }
                                 return;
                             }
@@ -1965,7 +1991,6 @@
                             let shouldClaim = false;
 
                             // CASO A: Estamos en la MAC (conectada por IP de red local):
-                            // La Mac tiene PRIORIDAD TOTAL sobre el PC local de streaming.
                             if (isIP) {
                                 if (window.activeDashboardClientId === myClientId || !isRemoteActive || (isVisible && !window.activeDashboardVisible)) {
                                     shouldClaim = true;
@@ -1973,27 +1998,41 @@
                             } 
                             // CASO B: Estamos en el PC de streaming (localhost / 127.0.0.1):
                             else {
-                                // Si la Mac por IP está conectada y enviando latidos, el PC local CEDE el audio automáticamente
                                 if (isRemoteActive && window.activeDashboardClientId !== myClientId) {
                                     shouldClaim = false;
                                 } else {
-                                    // Si la Mac está cerrada o desconectada (>55s sin latido), el PC local toma el control de inmediato
                                     shouldClaim = true;
                                 }
                             }
 
                             if (shouldClaim) {
-                                db.collection('systemConfig').doc('activeDashboardSession').set({
-                                    clientId: myClientId,
-                                    hostname: currentHost,
-                                    isIP: isIP,
-                                    timestamp: now,
-                                    isTabVisible: isVisible
-                                }).catch(err => console.warn('Error setting active dashboard session:', err));
+                                fetch(`${dashboardApiBase}/api/dashboard/session`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        clientId: myClientId,
+                                        hostname: currentHost,
+                                        isIP: isIP,
+                                        isTabVisible: isVisible
+                                    })
+                                })
+                                    .then(r => (r && r.ok ? r.json() : null))
+                                    .then(payload => { if (payload && payload.session) applyDashboardSessionState(payload.session); })
+                                    .catch(() => {});
                             }
                         };
+                        const pollDashboardSession = () => {
+                            fetch(`${dashboardApiBase}/api/dashboard/session`, { cache: 'no-store' })
+                                .then(r => (r && r.ok ? r.json() : null))
+                                .then(payload => applyDashboardSessionState(payload ? payload.session : null))
+                                .catch(() => {});
+                        };
+                        pollDashboardSession();
                         registerDashboard();
-                        interval = setInterval(registerDashboard, 20000); // Latido cada 20s (ahorra ~85% de cuota Firestore)
+                        interval = setInterval(() => {
+                            pollDashboardSession();
+                            registerDashboard();
+                        }, 10000); // Latido local cada 10s (0 cuota Firestore)
                         visibilityListener = () => {
                             if (document.visibilityState === 'visible') registerDashboard();
                         };
@@ -2056,35 +2095,12 @@
                             }
                         };
 
-                        // Escuchar ruteo de sesión de audio activa del dashboard
+                        // Ruteo de sesión de audio activa gestionado localmente por /api/dashboard/session (0 cuota Firestore)
                         window.activeDashboardClientId = '';
                         window.activeDashboardHost = '';
                         window.activeDashboardTime = 0;
                         window.activeDashboardVisible = false;
-                        unsubSession = db.collection('systemConfig').doc('activeDashboardSession')
-                            .onSnapshot((doc) => {
-                                if (doc.exists && doc.data()) {
-                                    const dData = doc.data();
-                                    window.activeDashboardClientId = dData.clientId || '';
-                                    window.activeDashboardHost = dData.hostname || '';
-                                    window.activeDashboardTime = dData.timestamp || 0;
-                                    window.activeDashboardVisible = dData.isTabVisible || false;
-                                } else {
-                                    window.activeDashboardClientId = '';
-                                    window.activeDashboardHost = '';
-                                    window.activeDashboardTime = 0;
-                                }
-                                
-                                const isAudioOwner = (window.activeDashboardClientId === myClientId);
-                                const iframeYt = document.getElementById('iframe-ytplayer');
-                                if (iframeYt && iframeYt.contentWindow) {
-                                    iframeYt.contentWindow.postMessage({ action: 'ytSetAudioLeader', payload: { isLeader: isAudioOwner } }, '*');
-                                }
-                                const iframeYtPersist = document.getElementById('iframe-ytplayer-persistent');
-                                if (iframeYtPersist && iframeYtPersist.contentWindow) {
-                                    iframeYtPersist.contentWindow.postMessage({ action: 'ytSetAudioLeader', payload: { isLeader: isAudioOwner } }, '*');
-                                }
-                            }, err => console.warn("Error activeDashboardSession sub:", err));
+                        unsubSession = () => {};
 
                         const startTimestamp = new Date(Date.now() - 30 * 1000); // 30s tolerados
                         let isInitialLoad = true;
@@ -2565,6 +2581,35 @@
             const [showTopgifterPersonalize, setShowTopgifterPersonalize] = React.useState(false);
             const [showToplikerPersonalize, setShowToplikerPersonalize] = React.useState(false);
             const [activeControlSub, setActiveControlSub] = React.useState('queue');
+            const [webMotionTheme, setWebMotionTheme] = React.useState(() => {
+                try {
+                    const saved = localStorage.getItem('zerofm_motion_style');
+                    return ['classic', 'glass', 'broadcast', 'holo'].includes(saved) ? saved : 'classic';
+                } catch (_) {
+                    return 'classic';
+                }
+            });
+            React.useEffect(() => {
+                const onStorage = (e) => {
+                    if (e.key === 'zerofm_motion_style') {
+                        const val = ['classic', 'glass', 'broadcast', 'holo'].includes(e.newValue) ? e.newValue : 'classic';
+                        setWebMotionTheme(val);
+                    }
+                };
+                window.addEventListener('storage', onStorage);
+                return () => window.removeEventListener('storage', onStorage);
+            }, []);
+            const handleSelectWebMotionTheme = (mode) => {
+                const safe = ['classic', 'glass', 'broadcast', 'holo'].includes(mode) ? mode : 'classic';
+                setWebMotionTheme(safe);
+                try { localStorage.setItem('zerofm_motion_style', safe); } catch (_) {}
+                try {
+                    const iframe = document.getElementById('iframe-control-lista');
+                    if (iframe && iframe.contentWindow && iframe.contentWindow.ZeroFMMotion) {
+                        iframe.contentWindow.ZeroFMMotion.setMode(safe);
+                    }
+                } catch (_) {}
+            };
             const [pendingRequests, setPendingRequests] = React.useState([]);
             const [playedState, setPlayedState] = React.useState({ songs: new Set(), skipped: new Set() });
             const pendingRequestsRef = React.useRef(pendingRequests);
@@ -7754,7 +7799,7 @@
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
                                             <div>
                                                 <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                    🎵 Widget de Canción Actual (Cider) — 3 Estilos
+                                                    🎵 Widget de Canción Actual (Cider) — 8 Estilos (Clásicos + Pro + B&W)
                                                 </h3>
                                                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', marginTop: '6px', marginBottom: 0 }}>
                                                     Muestra en tiempo real la canción que está saliendo de Cider (v1 y v2) con portada HQ, barra de progreso fluida, solicitante e insignia VIP.
@@ -15007,14 +15052,62 @@
                                             </div>
 
                                             {/* Column 2: Peticiones por YouTube */}
-                                            <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                    <h4 style={{ margin: 0, color: '#c084fc', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            <div className="glass-card" style={{
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: '15px',
+                                                transition: 'all 0.3s ease',
+                                                ...(webMotionTheme === 'glass' ? {
+                                                    border: '1px solid rgba(236, 72, 153, 0.45)',
+                                                    boxShadow: '0 14px 40px rgba(99, 102, 241, 0.22), 0 0 24px rgba(236, 72, 153, 0.14)',
+                                                    background: 'linear-gradient(145deg, rgba(236, 72, 153, 0.08), rgba(99, 102, 241, 0.08))'
+                                                } : webMotionTheme === 'broadcast' ? {
+                                                    borderRadius: '10px',
+                                                    border: '2px solid #facc15',
+                                                    boxShadow: '6px 6px 0px #f43f5e',
+                                                    background: 'rgba(12, 12, 18, 0.92)'
+                                                } : webMotionTheme === 'holo' ? {
+                                                    border: '1px solid rgba(34, 211, 238, 0.6)',
+                                                    boxShadow: '0 0 28px rgba(6, 182, 212, 0.22), inset 0 0 18px rgba(168, 85, 247, 0.14)',
+                                                    background: 'linear-gradient(145deg, rgba(6, 182, 212, 0.1), rgba(168, 85, 247, 0.1))'
+                                                } : {})
+                                            }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                                                    <h4 style={{ margin: 0, color: webMotionTheme === 'broadcast' ? '#facc15' : webMotionTheme === 'holo' ? '#22d3ee' : '#c084fc', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                                         📋 Cola de Peticiones (Por Orden)
                                                     </h4>
-                                                    <span style={{ fontSize: '0.75rem', background: 'rgba(192, 132, 252, 0.15)', color: '#c084fc', padding: '3px 8px', borderRadius: '12px', fontWeight: 'bold' }}>
-                                                        {pendingRequests.filter(req => !playedState.songs.has(req.docId)).length} pendientes
-                                                    </span>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                                        <div style={{ display: 'inline-flex', gap: '4px', padding: '3px', borderRadius: '99px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                                            {[
+                                                                { id: 'classic', label: 'Clásico' },
+                                                                { id: 'glass', label: '✨ Glass' },
+                                                                { id: 'broadcast', label: '📺 TV' },
+                                                                { id: 'holo', label: '💎 Holo' }
+                                                            ].map(t => (
+                                                                <button
+                                                                    key={t.id}
+                                                                    type="button"
+                                                                    onClick={() => handleSelectWebMotionTheme(t.id)}
+                                                                    style={{
+                                                                        padding: '2px 8px',
+                                                                        borderRadius: '99px',
+                                                                        border: 'none',
+                                                                        cursor: 'pointer',
+                                                                        fontSize: '0.68rem',
+                                                                        fontWeight: '700',
+                                                                        background: webMotionTheme === t.id ? (t.id === 'broadcast' ? '#facc15' : t.id === 'holo' ? 'linear-gradient(135deg,#06b6d4,#a855f7)' : t.id === 'glass' ? 'linear-gradient(135deg,#ec4899,#6366f1)' : 'rgba(255,255,255,0.18)') : 'transparent',
+                                                                        color: webMotionTheme === t.id && t.id === 'broadcast' ? '#09090b' : webMotionTheme === t.id ? '#fff' : 'rgba(255,255,255,0.6)',
+                                                                        transition: 'all 0.2s ease'
+                                                                    }}
+                                                                >
+                                                                    {t.label}
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                        <span style={{ fontSize: '0.75rem', background: 'rgba(192, 132, 252, 0.15)', color: '#c084fc', padding: '3px 8px', borderRadius: '12px', fontWeight: 'bold' }}>
+                                                            {pendingRequests.filter(req => !playedState.songs.has(req.docId)).length} pendientes
+                                                        </span>
+                                                    </div>
                                                 </div>
 
                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '370px', overflowY: 'auto', paddingRight: '5px' }}>
@@ -15435,10 +15528,10 @@
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '15px', flexWrap: 'wrap', gap: '12px' }}>
                                             <div>
                                                 <h3 style={{ margin: 0, color: '#f472b6', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                    💿 Control y Widget de Canción Actual (Cider — 3 Temas)
+                                                    💿 Control y Widget de Canción Actual (Cider — 8 Estilos)
                                                 </h3>
                                                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', margin: '4px 0 0 0' }}>
-                                                    Monitorea la canción en reproducción de Cider, cambia entre los 3 temas en vivo y copia el enlace para OBS.
+                                                    Monitorea la canción en reproducción de Cider, cambia entre los 8 estilos (Clásicos, Pro y Bitono B&W) en vivo y copia el enlace para OBS.
                                                 </p>
                                             </div>
                                             <div style={{ display: 'flex', gap: '8px' }}>
@@ -15469,16 +15562,21 @@
                                             </div>
                                         </div>
 
-                                        {/* Selector Rápido de los 3 Temas */}
+                                        {/* Selector Rápido de los 8 Temas */}
                                         <div>
                                             <label style={{ fontWeight: '700', fontSize: '0.86rem', color: '#fff', display: 'block', marginBottom: '10px' }}>
-                                                🎨 Selecciona el Tema en Vivo (cambia al instante en OBS):
+                                                🎨 Selecciona el Tema en Vivo (8 Estilos — Clásicos + Pro + Bitono B&W):
                                             </label>
                                             <div className="grid-3" style={{ gap: '12px' }}>
                                                 {[
                                                     { id: 'vinyl', icon: '💿', title: '1. Vinilo Giratorio (Studio Luxe)', desc: 'Carátula con sombra reactiva al bajo, vinilo giratorio y ecualizador FFT.' },
                                                     { id: 'glass', icon: '🪟', title: '2. Apple Vision Pro (Spatial Glass)', desc: 'Cristal espacial visionOS con borde especular y barra luminosa.' },
-                                                    { id: 'cyber', icon: '⚡', title: '3. Cyberpunk Zero FM (Neon HUD)', desc: 'HUD Broadcast con barra de plasma y analizador LED de 12 bandas.' }
+                                                    { id: 'cyber', icon: '⚡', title: '3. Cyberpunk Zero FM (Neon HUD)', desc: 'HUD Broadcast con barra de plasma y analizador LED de 12 bandas.' },
+                                                    { id: 'dynamic-island', icon: '🏝️', title: '4. Dynamic Island (Auto-Expand)', desc: 'Isla compacta que se expande elásticamente 7s al cambiar canción y luego se contrae.' },
+                                                    { id: 'apple-glass-pro', icon: '✨', title: '5. Apple Glass Pro (Spatial Luxe)', desc: 'Vidrio espacial con doble aura reactiva al color de la portada y swap 3D.' },
+                                                    { id: 'studio-oled', icon: '🎛️', title: '6. Studio Deck OLED (DJ Hardware)', desc: 'Estética minimalista de cabina DJ con pantalla OLED y tipografía monospace.' },
+                                                    { id: 'mono-noir', icon: '⬛', title: '7. Bitono Minimal Negro (B&W)', desc: 'Editorial negro puro + blanco nítido y ecualizador monocromático limpio.' },
+                                                    { id: 'mono-paper', icon: '⬜', title: '8. Bitono Minimal Blanco (B&W)', desc: 'Placa blanca de alto contraste con tinta negra editorial y barra sólida negra.' }
                                                 ].map((t) => {
                                                     const isSelected = (overlays.ciderWidgetTheme || 'vinyl') === t.id;
                                                     return (
@@ -15518,7 +15616,7 @@
                                         {/* Vista Previa en Vivo en Control de Stream */}
                                         <div className="preview-panel" style={{ margin: 0 }}>
                                             <div className="preview-header">
-                                                <span>📺 Vista Previa en Tiempo Real ({overlays.ciderWidgetTheme === 'glass' ? 'Apple Vision Glass' : overlays.ciderWidgetTheme === 'cyber' ? 'Cyberpunk Zero FM' : 'Vinilo Giratorio'} • {overlays.ciderWidgetLayout === 'square' ? 'Cuadrado' : overlays.ciderWidgetLayout === 'pill' ? 'Cápsula' : 'Horizontal'})</span>
+                                                <span>📺 Vista Previa en Tiempo Real ({({ vinyl: 'Vinilo Giratorio', glass: 'Apple Vision Glass', cyber: 'Cyberpunk Zero FM', 'dynamic-island': 'Dynamic Island', 'apple-glass-pro': 'Apple Glass Pro', 'studio-oled': 'Studio Deck OLED', 'mono-noir': 'Bitono Minimal Negro', 'mono-paper': 'Bitono Minimal Blanco' })[overlays.ciderWidgetTheme || 'vinyl'] || 'Vinilo Giratorio'} • {overlays.ciderWidgetLayout === 'square' ? 'Cuadrado' : overlays.ciderWidgetLayout === 'pill' ? 'Cápsula' : 'Horizontal'})</span>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                                                     <div className="preview-live-dot"></div> Cider Live
                                                 </div>
@@ -15633,6 +15731,24 @@
                                                     <input type="range" min="14" max="30" step="1" value={overlays.ciderWidgetTitleSize || 20} onChange={(e) => updateCiderWidgetConfig({ ciderWidgetTitleSize: parseInt(e.target.value, 10) })} />
                                                 </div>
                                             </div>
+                                            <div className="grid-2" style={{ marginTop: '8px', alignItems: 'center' }}>
+                                                <div className="form-group" style={{ marginBottom: 0 }}>
+                                                    <label>Estilo de Barra de Progreso</label>
+                                                    <select
+                                                        value={overlays.ciderWidgetProgressStyle || 'bar'}
+                                                        onChange={(e) => updateCiderWidgetConfig({ ciderWidgetProgressStyle: e.target.value })}
+                                                    >
+                                                        <option value="bar">▬ Barra Luminosa Clásica</option>
+                                                        <option value="waveform">〰️ Onda Musical (Waveform)</option>
+                                                    </select>
+                                                </div>
+                                                <div style={{ paddingTop: '18px' }}>
+                                                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.84rem', fontWeight: '700', color: overlays.ciderWidgetAdaptiveColor ? '#38bdf8' : 'var(--text-secondary)' }}>
+                                                        <input type="checkbox" style={{ width: 'auto' }} checked={overlays.ciderWidgetAdaptiveColor === true} onChange={(e) => updateCiderWidgetConfig({ ciderWidgetAdaptiveColor: e.target.checked })} />
+                                                        🎨 Color Adaptativo Automático de la Portada
+                                                    </label>
+                                                </div>
+                                            </div>
                                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginTop: '10px' }}>
                                                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '0.82rem' }}>
                                                     <input type="checkbox" style={{ width: 'auto' }} checked={overlays.ciderWidgetShowRequester !== false} onChange={(e) => updateCiderWidgetConfig({ ciderWidgetShowRequester: e.target.checked })} />
@@ -15674,9 +15790,14 @@
                                             </div>
                                             <div className="grid-3" style={{ gap: '10px' }}>
                                                 {[
-                                                    { id: 'vinyl', label: '💿 URL Tema 1 (Vinilo)' },
-                                                    { id: 'glass', label: '🪟 URL Tema 2 (Glass)' },
-                                                    { id: 'cyber', label: '⚡ URL Tema 3 (Cyberpunk)' }
+                                                    { id: 'vinyl', label: '💿 1. Vinilo' },
+                                                    { id: 'glass', label: '🪟 2. Glass' },
+                                                    { id: 'cyber', label: '⚡ 3. Cyberpunk' },
+                                                    { id: 'dynamic-island', label: '🏝️ 4. Dynamic Island' },
+                                                    { id: 'apple-glass-pro', label: '✨ 5. Apple Glass Pro' },
+                                                    { id: 'studio-oled', label: '🎛️ 6. Studio OLED' },
+                                                    { id: 'mono-noir', label: '⬛ 7. Bitono Negro' },
+                                                    { id: 'mono-paper', label: '⬜ 8. Bitono Blanco' }
                                                 ].map((u) => (
                                                     <div key={u.id} style={{ background: 'rgba(255,255,255,0.02)', padding: '10px', borderRadius: '10px', border: '1px solid var(--border-glass)' }}>
                                                         <label style={{ fontSize: '0.75rem', fontWeight: '600', color: '#ccc', display: 'block', marginBottom: '5px' }}>{u.label}</label>
@@ -15889,7 +16010,76 @@
                                         '📢 Control y Widget de Anuncios Animados (Letras + Fade In/Out)'
                                     )}
 
-                                    <iframe src="./lista.html?admin=true&v=2.0.9" style={{ display: activeControlSub === 'lista' ? 'block' : 'none', width: '100%', height: '750px', border: 'none', borderRadius: '12px', background: 'rgba(0,0,0,0.15)' }}></iframe>
+                                    <div className="glass-card animate-fade-in" style={{ display: activeControlSub === 'lista' ? 'flex' : 'none', flexDirection: 'column', gap: '12px', padding: '16px' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '12px' }}>
+                                            <div>
+                                                <h3 style={{ margin: 0, color: '#f472b6', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1.02rem' }}>
+                                                    🎵 Catálogo y Lista de Canciones
+                                                </h3>
+                                                <p style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', margin: '3px 0 0 0' }}>
+                                                    Cambia el tema visual al instante (se sincroniza con tu lista y mantiene Clásico intacto).
+                                                </p>
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                <div style={{ display: 'inline-flex', gap: '4px', padding: '4px', borderRadius: '99px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                                                    {[
+                                                        { id: 'classic', label: 'Clásico' },
+                                                        { id: 'glass', label: '✨ Glass Pro' },
+                                                        { id: 'broadcast', label: '📺 Broadcast' },
+                                                        { id: 'holo', label: '💎 Neo-Holo' }
+                                                    ].map(t => (
+                                                        <button
+                                                            key={t.id}
+                                                            type="button"
+                                                            onClick={() => handleSelectWebMotionTheme(t.id)}
+                                                            style={{
+                                                                padding: '5px 11px',
+                                                                borderRadius: '99px',
+                                                                border: 'none',
+                                                                cursor: 'pointer',
+                                                                fontSize: '0.75rem',
+                                                                fontWeight: '700',
+                                                                background: webMotionTheme === t.id
+                                                                    ? (t.id === 'broadcast' ? '#facc15' : t.id === 'holo' ? 'linear-gradient(135deg,#06b6d4,#a855f7)' : t.id === 'glass' ? 'linear-gradient(135deg,#ec4899,#6366f1)' : 'rgba(255,255,255,0.2)')
+                                                                    : 'transparent',
+                                                                color: webMotionTheme === t.id && t.id === 'broadcast' ? '#09090b' : webMotionTheme === t.id ? '#fff' : 'rgba(255,255,255,0.68)',
+                                                                boxShadow: webMotionTheme === t.id && t.id !== 'classic' ? '0 4px 12px rgba(0,0,0,0.25)' : 'none',
+                                                                transition: 'all 0.2s ease'
+                                                            }}
+                                                        >
+                                                            {t.label}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-secondary"
+                                                    onClick={() => {
+                                                        const iframe = document.getElementById('iframe-control-lista');
+                                                        if (iframe) iframe.src = iframe.src;
+                                                    }}
+                                                    style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+                                                >
+                                                    🔄 Recargar
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <iframe
+                                            id="iframe-control-lista"
+                                            src="./lista.html?admin=true&v=2.1.3"
+                                            onLoad={() => {
+                                                try {
+                                                    const iframe = document.getElementById('iframe-control-lista');
+                                                    if (iframe && iframe.contentWindow && iframe.contentWindow.ZeroFMMotion) {
+                                                        if (iframe.contentWindow.ZeroFMMotion.getMode() !== webMotionTheme) {
+                                                            iframe.contentWindow.ZeroFMMotion.setMode(webMotionTheme);
+                                                        }
+                                                    }
+                                                } catch (_) {}
+                                            }}
+                                            style={{ width: '100%', height: '750px', border: 'none', borderRadius: '12px', background: 'rgba(0,0,0,0.15)' }}
+                                        ></iframe>
+                                    </div>
 
                                     <div className="glass-card animate-fade-in" style={{ display: activeControlSub === 'roulette' ? 'flex' : 'none', flexDirection: 'column', gap: '16px', padding: '20px' }}>
                                         {/* Cabecera Principal con Acciones Rápidas */}

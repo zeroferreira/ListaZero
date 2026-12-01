@@ -8,7 +8,7 @@
     <title>Top Likers — Zero FM</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Math&family=Noto+Sans+Symbols+2&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
     <script src="https://code.jquery.com/jquery-3.7.1.min.js" crossorigin="anonymous"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.1/socket.io.min.js" crossorigin="anonymous"></script>
@@ -82,7 +82,7 @@
 
         @layer base {
             body {
-                font-family: 'Outfit', 'Segoe UI', -apple-system, sans-serif;
+                font-family: 'Outfit', 'Segoe UI', -apple-system, 'Noto Sans Math', 'Noto Sans Symbols 2', 'Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
                 background: transparent;
                 overflow: hidden;
                 margin: 0 !important;
@@ -1267,6 +1267,16 @@
                 color: transparent !important;
                 text-shadow: none !important;
                 display: inline-block;
+            }
+
+            .rainbow-text span.emoji-char, .silver-text span.emoji-char, .rose-text span.emoji-char, .pearl-text span.emoji-char,
+            .sky-text span.emoji-char, .gold-text span.emoji-char, .cyber-text span.emoji-char, .fire-text span.emoji-char {
+                background: none !important;
+                background-image: none !important;
+                -webkit-background-clip: border-box !important;
+                background-clip: border-box !important;
+                -webkit-text-fill-color: initial !important;
+                color: initial !important;
             }
 
             .rainbow-text span:not(.bounce-letter), .silver-text span:not(.bounce-letter),
@@ -2470,10 +2480,20 @@
                 if (applyBounce) {
                     $usernameEl.addClass("has-bounce-letters");
                     $usernameEl.empty();
-                    const chars = displayName.split("");
+                    const _seg = (typeof Intl !== 'undefined' && Intl.Segmenter)
+                        ? new Intl.Segmenter('es', { granularity: 'grapheme' })
+                        : null;
+                    const chars = _seg
+                        ? Array.from(_seg.segment(displayName), seg => seg.segment)
+                        : Array.from(displayName);
                     chars.forEach((char, charIdx) => {
                         const $span = $("<span>").text(char === " " ? "\u00A0" : char);
                         $span.addClass("bounce-letter");
+                        try {
+                            if (/\p{Extended_Pictographic}/u.test(char)) {
+                                $span.addClass("emoji-char");
+                            }
+                        } catch (_) {}
                         $span.css("--bounce-delay", (charIdx * 0.08) + "s");
                         $usernameEl.append($span);
                     });

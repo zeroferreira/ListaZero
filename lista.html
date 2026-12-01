@@ -6,31 +6,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <script>
     (function() {
-      function logRemote(level, msg) {
+      var h = window.location.hostname;
+      if (h !== 'localhost' && h !== '127.0.0.1') return;
+      window.onerror = function(message, source, lineno, colno, error) {
+        var str = (message || '') + ' at ' + (source || '') + ':' + (lineno || '') + ':' + (colno || '') + (error && error.stack ? '\n' + error.stack : '');
         fetch('/api/client-log', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ level: level, message: String(msg), source: 'lista_html' })
-        }).catch(() => {});
-      }
-      window.onerror = function(message, source, lineno, colno, error) {
-        const str = (message || '') + ' at ' + (source || '') + ':' + (lineno || '') + ':' + (colno || '') + (error && error.stack ? '\n' + error.stack : '');
-        logRemote('uncaught-error', str);
-      };
-      const origLog = console.log;
-      console.log = function() {
-        origLog.apply(console, arguments);
-        logRemote('log', Array.from(arguments).join(' '));
-      };
-      const origError = console.error;
-      console.error = function() {
-        origError.apply(console, arguments);
-        logRemote('error', Array.from(arguments).join(' '));
-      };
-      const origWarn = console.warn;
-      console.warn = function() {
-        origWarn.apply(console, arguments);
-        logRemote('warn', Array.from(arguments).join(' '));
+          body: JSON.stringify({ level: 'uncaught-error', message: String(str), source: 'lista_html' })
+        }).catch(function() {});
       };
     })();
   </script>
@@ -38,8 +22,9 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Lista d'Canciones - Zero Radio</title>
-  <link rel="stylesheet" href="styles.css?v=2.11" />
+  <link rel="stylesheet" href="styles.css?v=2.12" />
   <link rel="stylesheet" href="lista.css" />
+  <link rel="stylesheet" href="motion.css?v=1.3" />
   
   
 
@@ -55,7 +40,8 @@
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
   <script src="./firebase-config.js?v=2.0.9"></script>
-  <script src="lista.js?v=2.0.9" defer></script>
+  <script src="lista.js?v=2.1.0" defer></script>
+  <script src="motion.js?v=1.1" defer></script>
   <!-- Detección de Nubia/iPhone ELIMINADA para uniformidad visual -->
 
   
@@ -1517,6 +1503,38 @@
                     <span>Opaco</span>
                     <span>Transparente</span>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sección: Motion Graphics (Opcional, Clásico por defecto) -->
+            <div class="accordion-item">
+              <button type="button" class="accordion-header">
+                <span>✨ Motion Graphics</span>
+                <span class="accordion-icon">▼</span>
+              </button>
+              <div class="accordion-content">
+                <div class="motion-theme-grid">
+                  <button type="button" class="motion-option active" data-motion="classic">
+                    <div class="motion-preview classic"></div>
+                    <span>Clásico</span>
+                    <small>Diseño original</small>
+                  </button>
+                  <button type="button" class="motion-option" data-motion="glass">
+                    <div class="motion-preview glass"></div>
+                    <span>Glass Pro</span>
+                    <small>Auroras y brillo</small>
+                  </button>
+                  <button type="button" class="motion-option" data-motion="broadcast">
+                    <div class="motion-preview broadcast"></div>
+                    <span>Broadcast</span>
+                    <small>Estilo Radio/TV</small>
+                  </button>
+                  <button type="button" class="motion-option" data-motion="holo">
+                    <div class="motion-preview holo"></div>
+                    <span>Neo-Holo</span>
+                    <small>Neón 3D Holo</small>
+                  </button>
                 </div>
               </div>
             </div>

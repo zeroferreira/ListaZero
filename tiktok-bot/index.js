@@ -39,11 +39,11 @@ function stopLiveHeartbeat() {
 }
 function startLiveHeartbeat() {
     stopLiveHeartbeat();
+    // 90s mantiene fresco system/status dentro del umbral de 2 min de lista.js y evita escrituras redundantes a general
     liveHeartbeatInterval = setInterval(async () => {
         try { updateLiveStatus(true); } catch (_) {}
         try { await syncRoomLikesFromApi(); } catch (_) {}
-        try { syncSessionCountersToFirestore(true); } catch (_) {}
-    }, 60 * 1000);
+    }, 90 * 1000);
 }
 function initStatusUpdater(firebaseConfig) {
     if (!firebaseConfig) {
@@ -658,6 +658,7 @@ let retryTimeoutId = null;
 let ciderSocket;
 let tiktokWebsocketUpgradeEnabled = true;
 let tiktokConnectionOptions = null;
+let bypassInvalidEulerKey = false;
 let badgeRefreshInterval = null;
 let likeFlushInterval = null;
 let unsubOverlayConfig = null;
@@ -697,16 +698,20 @@ function cleanupTikTokConnection() {
 function buildTikTokConnectionOptions() {
     const sessionId = String(config.sessionId || '').trim();
     const ttTargetIdc = String(config.ttTargetIdc || '').trim();
+    const rawEulerKey = String(config.eulerApiKey || '').trim();
+    const usableEulerKey = (!bypassInvalidEulerKey && rawEulerKey && !rawEulerKey.includes('***')) ? rawEulerKey : '';
 
     try {
         const { SignConfig } = require('tiktok-live-connector');
         if (SignConfig) {
-            const key = String(config.eulerApiKey || '').trim();
-            if (key) {
-                SignConfig.apiKey = key;
+            if (usableEulerKey) {
+                SignConfig.apiKey = usableEulerKey;
                 console.log(`🔑 Configurada API Key de Euler Stream para firma de conexión.`);
             } else {
                 SignConfig.apiKey = undefined;
+                if (bypassInvalidEulerKey && rawEulerKey) {
+                    console.warn(`⚠️ Omitiendo Euler API Key inválida configurada; conectando con firma estándar.`);
+                }
             }
         }
     } catch (e) {
@@ -718,6 +723,7 @@ function buildTikTokConnectionOptions() {
         enableExtendedGiftInfo: true,
         enableWebsocketUpgrade: true,
         requestPollingIntervalMs: 5000,
+        signApiKey: usableEulerKey || null,
         clientParams: {
             app_language: 'es-ES',
             device_platform: 'web',
@@ -726,7 +732,7 @@ function buildTikTokConnectionOptions() {
             browser_language: 'es-ES',
             browser_platform: 'Win32',
             browser_name: 'Mozilla',
-            browser_version: '5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+            browser_version: '5.0 (Windows NT 10.0; Win32; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
         }
     };
 
@@ -925,15 +931,8 @@ function broadcastChatMessage(chatItem) {
     }
     saveChatHistoryToDisk();
 
-    // Transmitir a Firestore para sincronización multi-dispositivo y ventana completa
-    if (typeof db !== 'undefined' && db && typeof setDoc === 'function' && typeof doc === 'function') {
-        try {
-            setDoc(doc(db, 'systemConfig', 'chatLive'), {
-                lastMessage: chatItem,
-                timestamp: Date.now()
-            }, { merge: true }).catch(() => {});
-        } catch (_) {}
-    }
+    // Chat en vivo se transmite localmente por SSE (/api/chat/stream) e historial (/api/chat/history)
+    // sin consumir cuota de escrituras en Firestore (systemConfig/chatLive eliminado).
 
     const dataStr = `data: ${JSON.stringify(chatItem)}\n\n`;
     for (const client of Array.from(chatSseClients)) {
@@ -1058,7 +1057,8 @@ const badgeSets = {
     z0Fan: new Set(),
     z0Platinum: new Set(),
     superfan: new Set(),
-    selected: new Map()
+    selected: new Map(),
+    aliases: new Map()
 };
 let USER_ALIASES_MAP = {}; // Mapa de vinculación (TikTok Handle -> Web User)
 const runtimeSuperfanUsers = new Set();
@@ -1170,8 +1170,22 @@ async function refreshBadgeSets() {
             if (key && badge) nextMap.set(key, badge);
         });
         badgeSets.selected = nextMap;
+
+        // Cargar colección userAliases una vez cada 15 min junto con las insignias para servirla localmente por /api/badges
+        try {
+            const aliasSnap = await getDocs(collection(db, 'userAliases'));
+            const nextAliases = new Map();
+            aliasSnap.forEach((docSnap) => {
+                const d = docSnap.data ? (docSnap.data() || {}) : {};
+                const fromKey = normalizeUserKeyForBadges(docSnap.id || '');
+                const toVal = normalizeUserKeyForBadges(d.aliasedTo || '');
+                if (fromKey && toVal) nextAliases.set(fromKey, toVal);
+            });
+            badgeSets.aliases = nextAliases;
+        } catch (_) {}
+
         badgeSetsUpdatedAt = Date.now();
-        console.log(`🏷️ Insignias sincronizadas: superfan=${badgeSets.superfan.size} vip=${badgeSets.vip.size} z0Vip=${badgeSets.z0Vip.size} donador=${badgeSets.donador.size} z0Fan=${badgeSets.z0Fan.size} z0Platino=${badgeSets.z0Platinum.size} selected=${badgeSets.selected.size}`);
+        console.log(`🏷️ Insignias sincronizadas: superfan=${badgeSets.superfan.size} vip=${badgeSets.vip.size} z0Vip=${badgeSets.z0Vip.size} donador=${badgeSets.donador.size} z0Fan=${badgeSets.z0Fan.size} z0Platino=${badgeSets.z0Platinum.size} selected=${badgeSets.selected.size} aliases=${badgeSets.aliases.size}`);
         
         // Sincronizar también los alias de vinculación
         await refreshUserAliases();
@@ -1679,10 +1693,10 @@ function startBot() {
         setTimeout(loadTimerFromFirestore, 1500);
     }
 
-    // Mantener señal de botActive fresca cada 60s para evitar doble otorgamiento de puntos con queue.js
+    // Mantener señal de botActive fresca cada 5 min (sincronizado con margen de 6 min + check local en queue.js; ahorra ~80% de cuota)
     setInterval(() => {
         updateBotActiveHeartbeat();
-    }, 60 * 1000);
+    }, 5 * 60 * 1000);
     
     // --- FUSIÓN AUTOMÁTICA DE ALIASES EN EL INICIO ---
     setTimeout(async () => {
@@ -2291,6 +2305,11 @@ function startBot() {
                 config.ttTargetIdc = String(body.ttTargetIdc || '').trim();
                 configChanged = true;
             }
+            if (body.eulerApiKey !== undefined && String(body.eulerApiKey || '').trim() !== String(config.eulerApiKey || '').trim()) {
+                config.eulerApiKey = String(body.eulerApiKey || '').trim();
+                bypassInvalidEulerKey = false;
+                configChanged = true;
+            }
             if (configChanged) {
                 fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
                 console.log(`💾 Configuración de TikTok actualizada manualmente: Username = ${config.tiktokUsername}`);
@@ -2419,6 +2438,44 @@ function startBot() {
         res.json({ ok: true, events: out });
     });
 
+    // ── SESIÓN ACTIVA DEL DASHBOARD EN MEMORIA LOCAL (0 cuota Firebase) ──
+    let activeDashboardSessionState = null;
+
+    app.get('/api/dashboard/session', (req, res) => {
+        if (!activeDashboardSessionState) {
+            return res.json({ ok: true, session: null });
+        }
+        // Expirar automáticamente tras 65s sin latido
+        if (Date.now() - (activeDashboardSessionState.timestamp || 0) > 65000) {
+            activeDashboardSessionState = null;
+            return res.json({ ok: true, session: null });
+        }
+        res.json({ ok: true, session: activeDashboardSessionState });
+    });
+
+    app.post('/api/dashboard/session', (req, res) => {
+        const b = req.body || {};
+        if (!b.clientId) {
+            return res.status(400).json({ ok: false, error: 'clientId requerido' });
+        }
+        activeDashboardSessionState = {
+            clientId: String(b.clientId),
+            hostname: String(b.hostname || ''),
+            isIP: Boolean(b.isIP),
+            timestamp: Date.now(),
+            isTabVisible: Boolean(b.isTabVisible)
+        };
+        res.json({ ok: true, session: activeDashboardSessionState });
+    });
+
+    app.delete('/api/dashboard/session', (req, res) => {
+        const clientId = (req.body && req.body.clientId) || req.query.clientId || '';
+        if (!clientId || (activeDashboardSessionState && activeDashboardSessionState.clientId === String(clientId))) {
+            activeDashboardSessionState = null;
+        }
+        res.json({ ok: true });
+    });
+
     // ── BADGES API ENDPOINT ──
     app.get('/api/badges', async (req, res) => {
         try {
@@ -2432,7 +2489,8 @@ function startBot() {
                     z0Fan: Array.from(badgeSets.z0Fan),
                     z0Platinum: Array.from(badgeSets.z0Platinum),
                     superfan: Array.from(badgeSets.superfan),
-                    selected: Object.fromEntries(badgeSets.selected)
+                    selected: Object.fromEntries(badgeSets.selected),
+                    aliases: Object.fromEntries(badgeSets.aliases)
                 }
             });
         } catch (e) {
@@ -2601,14 +2659,7 @@ function startBot() {
             isPlaying: true
         };
         updateLiveCiderStateFromEvent(sample, 'playbackStatus.nowPlayingItemDidChange');
-        if (db) {
-            try {
-                await setDocFn(docFn(db, 'systemConfig', 'ciderNowPlaying'), {
-                    ...liveCiderNowPlaying,
-                    updatedAt: Date.now()
-                }, { merge: true });
-            } catch (_) {}
-        }
+        // El estado en vivo de Cider se sirve localmente en /api/cider/now-playing (0 cuota Firebase)
         res.json({ ok: true, nowPlaying: liveCiderNowPlaying });
     });
 
@@ -2633,6 +2684,7 @@ function startBot() {
             console.log(`💾 Configuración actualizada: Modo Estricto (VIP) = ${config.requireVipForSr ? 'ACTIVADO 🔒' : 'DESACTIVADO 🔓'}`);
 
             if (oldUser !== config.tiktokUsername || oldSession !== config.sessionId || oldIdc !== config.ttTargetIdc || oldEuler !== config.eulerApiKey) {
+                if (oldEuler !== config.eulerApiKey) bypassInvalidEulerKey = false;
                 console.log("🔄 Cambio de credenciales detectado. Reiniciando conexión...");
                 TIKTOK_USERNAME = config.tiktokUsername;
                 if (retryTimeoutId) {
@@ -3776,13 +3828,7 @@ function startBot() {
 
         if (!db) return;
 
-        // Publicar estado inicial de la canción en Firestore para el widget de Cider
-        try {
-          await setDocFn(docFn(db, 'systemConfig', 'ciderNowPlaying'), {
-            ...liveCiderNowPlaying,
-            updatedAt: Date.now()
-          }, { merge: true });
-        } catch (_) {}
+        // El widget de Cider lee el estado en tiempo real desde Cider local y /api/cider/now-playing (0 cuota Firebase)
 
         // ── Funciones de matching robustas (sin conectores, sin paréntesis) ──
         const _cleanText = (str) => {
@@ -3891,12 +3937,7 @@ function startBot() {
         if (!liveCiderNowPlaying.artworkUrl && (matchedData.artworkUrl || matchedData.cover)) {
           liveCiderNowPlaying.artworkUrl = normalizeCiderArtwork(matchedData.artworkUrl || matchedData.cover);
         }
-        try {
-          await setDocFn(docFn(db, 'systemConfig', 'ciderNowPlaying'), {
-            ...liveCiderNowPlaying,
-            updatedAt: Date.now()
-          }, { merge: true });
-        } catch (_) {}
+        liveCiderNowPlaying.updatedAt = Date.now();
 
         // ── Construir todos los IDs a registrar ──
         const idsToMark = new Set([matchedDoc]);
@@ -6631,7 +6672,7 @@ likeFlushInterval = setInterval(async () => {
     } finally {
         isFlushingLikes = false;
     }
-}, 5000); // 5 segundos (más interactivo/en tiempo real)
+}, 9000); // 9 segundos (balance entre interactividad y ahorro de cuota Firestore)
 
 async function recalculateLikerRanks() {
     if (!db) return;
@@ -6797,13 +6838,41 @@ async function connectToLive() {
         })
         .catch(err => {
             const msg = String(err && err.message ? err.message : err);
+            const msgLower = msg.toLowerCase();
             isConnecting = false;
+
+            const isInvalidApiKey = (
+                msgLower.includes('invalid api') ||
+                msgLower.includes('api invalid') ||
+                msgLower.includes('api key') ||
+                msgLower.includes('apikey') ||
+                msgLower.includes('401') ||
+                msgLower.includes('unauthorized')
+            );
+
+            if (isInvalidApiKey && String(config.eulerApiKey || '').trim() && !bypassInvalidEulerKey) {
+                bypassInvalidEulerKey = true;
+                const errMsg = '⚠️ Euler Stream rechazó la API Key configurada en este perfil ("API invalid"). Reintentando automáticamente sin Euler API Key...';
+                lastConnectionError = errMsg;
+                console.warn(errMsg, 'Detalle:', msg);
+                if (!manualDisconnect) {
+                    setTimeout(() => {
+                        if (manualDisconnect) return;
+                        tiktokConnectionOptions = buildTikTokConnectionOptions();
+                        cleanupTikTokConnection();
+                        tiktokLiveConnection = new WebcastPushConnection(TIKTOK_USERNAME, tiktokConnectionOptions);
+                        setupListeners();
+                        connectToLive();
+                    }, 1500);
+                }
+                return;
+            }
 
             if (msg.includes('Unexpected server response: 200') || msg.includes('400')) {
                 const errMsg = '❌ Error 400/200: TikTok rechazó la conexión. Puede que no estés en LIVE o que TikTok detecte actividad inusual. Verifica que tu sesión esté activa.';
                 lastConnectionError = errMsg;
                 console.error(errMsg);
-            } else if (msg.toLowerCase().includes('live') || msg.toLowerCase().includes('not found') || msg.toLowerCase().includes('no live')) {
+            } else if (msgLower.includes('live') || msgLower.includes('not found') || msgLower.includes('no live')) {
                 const errMsg = `❌ No se encontró live activo para @${TIKTOK_USERNAME}. Asegúrate de estar en live antes de conectar.`;
                 lastConnectionError = errMsg;
                 console.warn(errMsg);
@@ -7223,6 +7292,7 @@ async function handleSongRequest(user, query, options = {}) {
                 const code = String(e && (e.code || e.status) ? (e.code || e.status) : '').toLowerCase();
                 const msg = String(e && e.message ? e.message : e);
                 const isPerm = code.includes('permission') || msg.includes('PERMISSION_DENIED');
+                const isQuota = code.includes('resource-exhausted') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('Quota exceeded') || msg.includes('429');
                 if (isPerm) {
                     try {
                         const freshStatus = String(await getLiveCodeCached({ force: true }) || '').trim();
@@ -7240,7 +7310,13 @@ async function handleSongRequest(user, query, options = {}) {
                     } catch (_) {}
                 }
                 if (!queueSaved) processedSolicitudIds.delete(songId);
-                throw e;
+                if (isQuota) {
+                    console.warn(`⚠️ [Cuota Firebase] Firestore agotó su cuota diaria (429 RESOURCE_EXHAUSTED). Continuando envío directo a Cider...`);
+                } else if (!sendToCider) {
+                    throw e;
+                } else {
+                    console.warn(`⚠️ No se pudo guardar en lista Firestore (${msg}). Intentando enviar a Cider de todos modos...`);
+                }
             }
         }
 

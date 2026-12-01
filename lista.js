@@ -6752,100 +6752,36 @@ function shouldShowStatsTicker() {
         }
       });
 
-      // Abrir modal de temas
-      (function setupThemeBtnDraggable() {
+      // Abrir modal de temas (anclado de forma segura en la barra sin teletransportarse sobre backdrop-filter)
+      (function setupThemeBtn() {
         if (!themeBtn) return;
         const storageKey = `widget_btn_pos:${location.pathname}:theme-btn`;
-        const DRAG_HOLD_MS = 180;
-        const DRAG_MOVE_PX = 8;
-        let pointerDown = false;
-        let isDragging = false;
-        let hasMoved = false;
-        let startX = 0;
-        let startY = 0;
-        let pointerDownAt = 0;
-        let dragOffsetX = 0;
-        let dragOffsetY = 0;
-
-        try {
-          const saved = localStorage.getItem(storageKey);
-          if (saved) {
-            const pos = JSON.parse(saved);
-            if (pos && typeof pos.left === 'number' && typeof pos.top === 'number') {
-              themeBtn.style.position = 'fixed';
-              themeBtn.style.left = `${pos.left}px`;
-              themeBtn.style.top = `${pos.top}px`;
-              themeBtn.style.marginLeft = '0';
-              themeBtn.style.zIndex = '10000';
-              themeBtn.style.cursor = 'grab';
-            }
-          }
-        } catch (_) { }
-
-        themeBtn.addEventListener('mousedown', (e) => {
-          if (e.button !== 0) return;
-          pointerDown = true;
-          isDragging = false;
-          hasMoved = false;
-          startX = e.clientX;
-          startY = e.clientY;
-          pointerDownAt = Date.now();
-          const rect = themeBtn.getBoundingClientRect();
-          dragOffsetX = e.clientX - rect.left;
-          dragOffsetY = e.clientY - rect.top;
-          themeBtn.style.cursor = 'grab';
-        });
-
-        window.addEventListener('mousemove', (e) => {
-          if (!pointerDown) return;
-          const dx = e.clientX - startX;
-          const dy = e.clientY - startY;
-          const movedEnough = Math.abs(dx) > DRAG_MOVE_PX || Math.abs(dy) > DRAG_MOVE_PX;
-          const heldEnough = (Date.now() - pointerDownAt) >= DRAG_HOLD_MS;
-          if (!isDragging) {
-            if (!movedEnough || !heldEnough) return;
-            isDragging = true;
-            hasMoved = true;
-            themeBtn.style.cursor = 'grabbing';
-            themeBtn.style.transition = 'none';
-          }
-
-          const left = e.clientX - dragOffsetX;
-          const top = e.clientY - dragOffsetY;
-
-          themeBtn.style.position = 'fixed';
-          themeBtn.style.left = `${left}px`;
-          themeBtn.style.top = `${top}px`;
-          themeBtn.style.marginLeft = '0';
-          themeBtn.style.zIndex = '10000';
-        });
-
-        window.addEventListener('mouseup', () => {
-          const wasDragging = isDragging;
-          pointerDown = false;
-          isDragging = false;
-          themeBtn.style.cursor = 'grab';
-          themeBtn.style.transition = '';
-
-          if (wasDragging && hasMoved) {
-            const rect = themeBtn.getBoundingClientRect();
-            const left = Math.max(0, Math.min(rect.left, window.innerWidth - rect.width));
-            const top = Math.max(0, Math.min(rect.top, window.innerHeight - rect.height));
-            themeBtn.style.left = `${left}px`;
-            themeBtn.style.top = `${top}px`;
-            try {
-              localStorage.setItem(storageKey, JSON.stringify({ left, top }));
-            } catch (_) { }
-          }
-        });
+        try { localStorage.removeItem(storageKey); } catch (_) {}
+        themeBtn.style.position = '';
+        themeBtn.style.left = '';
+        themeBtn.style.top = '';
+        themeBtn.style.marginLeft = '';
+        themeBtn.style.zIndex = '';
+        themeBtn.style.cursor = 'pointer';
 
         themeBtn.addEventListener('click', (e) => {
-          if (hasMoved) return;
           hideSearchResults();
           themeModal.hidden = false;
           updateActiveStates();
           e.stopPropagation();
         });
+      })();
+
+      // Si lista.html corre embebido en el Dashboard local del bot (puerto 3000), redirigir 🎵 a pedir.html en vez de index.html (que es el Dashboard)
+      (function fixLocalIframePedirLinks() {
+        try {
+          const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+          if (isLocal && window.self !== window.top) {
+            document.querySelectorAll('a[href="index.html"]').forEach((a) => {
+              a.setAttribute('href', 'pedir.html');
+            });
+          }
+        } catch (_) {}
       })();
 
       // Lógica de Acordeón para el modal de temas

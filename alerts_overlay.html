@@ -8,7 +8,7 @@
     <title>Alertas Premium — Zero FM</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Math&family=Noto+Sans+Symbols+2&family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 
     <script src="https://code.jquery.com/jquery-3.7.1.min.js" crossorigin="anonymous"></script>
     <!-- Lottie Player for high-quality alerts -->
@@ -31,7 +31,7 @@
         }
 
         body {
-            font-family: 'Outfit', sans-serif;
+            font-family: 'Outfit', 'Segoe UI', 'Noto Sans Math', 'Noto Sans Symbols 2', 'Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
             font-size: var(--font-size-base, 16px);
             background: transparent;
             overflow: hidden;
@@ -208,6 +208,15 @@
             -webkit-text-stroke: unset !important;
             filter: drop-shadow(1px 1px 1px rgba(0,0,0,0.95)) drop-shadow(0px 2px 4px rgba(0,0,0,0.85)) !important;
             display: inline-block;
+        }
+
+        .username-container.rainbow-text span.emoji-char,
+        [class*="shadow-style-"] .username-container.rainbow-text span.emoji-char {
+            background: none !important;
+            -webkit-background-clip: border-box !important;
+            background-clip: border-box !important;
+            -webkit-text-fill-color: initial !important;
+            color: initial !important;
         }
 
         .username-container.rainbow-text .bounce-char,
@@ -1152,7 +1161,7 @@
                     const routeTo = config.route_audio_to || config.yt_audio_route || 'obs';
                     if (routeTo === 'dashboard') {
                         const now = Date.now();
-                        const hasActiveDashboard = activeTime && (now - activeTime < 15000);
+                        const hasActiveDashboard = activeTime && (now - activeTime < 25000);
                         if (hasActiveDashboard) {
                             console.log("[Overlay Alerts] Silenciando overlay porque hay un Dashboard activo con ruteo a dashboard:", activeHost);
                             return false;
@@ -1165,17 +1174,28 @@
                 // Desuscribir anteriores si existen
                 if (unsubAudio) unsubAudio();
 
-                // Escuchar sesión activa del dashboard para ruteo de audio
+                // Consultar sesión activa del dashboard desde el bot local (/api/dashboard/session = 0 cuota Firebase)
                 window.activeDashboardHost = '';
                 window.activeDashboardTime = 0;
-                unsubAudio = db.collection('systemConfig').doc('activeDashboardSession')
-                    .onSnapshot(doc => {
-                        if (doc.exists && doc.data()) {
-                            const dData = doc.data();
-                            window.activeDashboardHost = dData.hostname || '';
-                            window.activeDashboardTime = dData.timestamp || 0;
-                        }
-                    }, err => console.warn('[Firebase] Error activeDashboardSession:', err));
+                const pollLocalDashboardSession = () => {
+                    const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
+                    fetch(`${apiBase}/api/dashboard/session`, { cache: 'no-store' })
+                        .then(r => (r && r.ok ? r.json() : null))
+                        .then(payload => {
+                            const s = payload && payload.session;
+                            if (s && s.timestamp) {
+                                window.activeDashboardHost = s.hostname || '';
+                                window.activeDashboardTime = s.timestamp || 0;
+                            } else {
+                                window.activeDashboardHost = '';
+                                window.activeDashboardTime = 0;
+                            }
+                        })
+                        .catch(() => {});
+                };
+                pollLocalDashboardSession();
+                const dashboardSessionTimer = setInterval(pollLocalDashboardSession, 8000);
+                unsubAudio = () => clearInterval(dashboardSessionTimer);
 
                 // Desuscribir anteriores si existen
                 if (unsubNotifications) unsubNotifications();
@@ -1289,7 +1309,7 @@
                 link.href = `https://fonts.googleapis.com/css2?family=${fontName.replace(/\s+/g, '+')}:wght@400;600;700;800;900&display=swap`;
                 document.head.appendChild(link);
             }
-            document.body.style.fontFamily = `'${fontName}', sans-serif`;
+            document.body.style.fontFamily = `'${fontName}', 'Segoe UI', 'Noto Sans Math', 'Noto Sans Symbols 2', 'Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif`;
         }
 
         // Aplicador dinámico de sombras y bordes de texto
@@ -2139,8 +2159,19 @@
                 $usernameContainer.addClass("rainbow-text");
             }
 
-            name.split("").forEach((char, index) => {
+            const _graphemeSeg = (typeof Intl !== 'undefined' && Intl.Segmenter)
+                ? new Intl.Segmenter('es', { granularity: 'grapheme' })
+                : null;
+            const _nameChars = _graphemeSeg
+                ? Array.from(_graphemeSeg.segment(name), seg => seg.segment)
+                : Array.from(name);
+            _nameChars.forEach((char, index) => {
                 const $span = $("<span>").text(char === " " ? "\u00A0" : char);
+                try {
+                    if (/\p{Extended_Pictographic}/u.test(char)) {
+                        $span.addClass("emoji-char");
+                    }
+                } catch (_) {}
                 if (bounceText) {
                     $span.addClass("bounce-char");
                     $span.css("--delay", `${index * 0.05}s`);

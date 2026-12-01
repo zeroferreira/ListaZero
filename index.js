@@ -73,91 +73,22 @@
       const themeParticles = document.getElementById('theme-particles');
       const themeTransparency = document.getElementById('theme-transparency');
 
-      // Abrir modal
-      (function setupThemeBtnDraggable() {
+      // Abrir modal de temas (anclado de forma segura en la cabecera sin teletransportarse con backdrop-filter)
+      (function setupThemeBtn() {
         if (!themeBtn) return;
-        
-        // Desactivar arrastre si está dentro de un iframe (como el dashboard)
-        const isIframe = window.self !== window.top;
-        if (isIframe) {
-          themeBtn.addEventListener('click', function(e) {
-            themeModal.hidden = false;
-            updateActiveStates();
-            e.stopPropagation();
-          });
-          return;
-        }
 
-        const storageKey = `widget_btn_pos:${location.pathname}:theme-btn`;
-        let isDragging = false;
-        let hasMoved = false;
-        let startX = 0;
-        let startY = 0;
-        let dragOffsetX = 0;
-        let dragOffsetY = 0;
-
+        // Limpiar cualquier posición guardada corrupta de versiones anteriores
         try {
-          const saved = localStorage.getItem(storageKey);
-          if (saved) {
-            const pos = JSON.parse(saved);
-            if (pos && typeof pos.left === 'number' && typeof pos.top === 'number') {
-              themeBtn.style.position = 'fixed';
-              themeBtn.style.left = `${pos.left}px`;
-              themeBtn.style.top = `${pos.top}px`;
-              themeBtn.style.marginLeft = '0';
-              themeBtn.style.zIndex = '10000';
-              themeBtn.style.cursor = 'grab';
-            }
-          }
+          localStorage.removeItem(`widget_btn_pos:${location.pathname}:theme-btn`);
         } catch (_) {}
-
-        themeBtn.addEventListener('mousedown', (e) => {
-          isDragging = true;
-          hasMoved = false;
-          startX = e.clientX;
-          startY = e.clientY;
-          const rect = themeBtn.getBoundingClientRect();
-          dragOffsetX = e.clientX - rect.left;
-          dragOffsetY = e.clientY - rect.top;
-          themeBtn.style.cursor = 'grabbing';
-          themeBtn.style.transition = 'none';
-        });
-
-        window.addEventListener('mousemove', (e) => {
-          if (!isDragging) return;
-          const dx = e.clientX - startX;
-          const dy = e.clientY - startY;
-          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMoved = true;
-          const left = e.clientX - dragOffsetX;
-          const top = e.clientY - dragOffsetY;
-
-          themeBtn.style.position = 'fixed';
-          themeBtn.style.left = `${left}px`;
-          themeBtn.style.top = `${top}px`;
-          themeBtn.style.marginLeft = '0';
-          themeBtn.style.zIndex = '10000';
-        });
-
-        window.addEventListener('mouseup', () => {
-          if (!isDragging) return;
-          isDragging = false;
-          themeBtn.style.cursor = 'grab';
-          themeBtn.style.transition = '';
-
-          if (hasMoved) {
-            const rect = themeBtn.getBoundingClientRect();
-            const left = Math.max(0, Math.min(rect.left, window.innerWidth - rect.width));
-            const top = Math.max(0, Math.min(rect.top, window.innerHeight - rect.height));
-            themeBtn.style.left = `${left}px`;
-            themeBtn.style.top = `${top}px`;
-            try {
-              localStorage.setItem(storageKey, JSON.stringify({ left, top }));
-            } catch (_) {}
-          }
-        });
+        themeBtn.style.position = '';
+        themeBtn.style.left = '';
+        themeBtn.style.top = '';
+        themeBtn.style.marginLeft = '';
+        themeBtn.style.zIndex = '';
+        themeBtn.style.cursor = 'pointer';
 
         themeBtn.addEventListener('click', function(e) {
-          if (hasMoved) return;
           themeModal.hidden = false;
           updateActiveStates();
           e.stopPropagation();
@@ -444,9 +375,33 @@
       const usuarioInput = document.getElementById('usuario');
       const usuarioSelect = document.getElementById('usuario-registrado');
 
-      // Cargar lista de usuarios registrados
+      // Cargar lista de usuarios registrados (con caché local de 30 min para no quemar cuota en recargas)
+      function populateUserSelectOptions(sortedUsers) {
+        if (!usuarioSelect) return;
+        usuarioSelect.innerHTML = '<option value="">Selecciona un usuario</option>';
+        sortedUsers.forEach(u => {
+          const opt = document.createElement('option');
+          opt.value = u;
+          opt.textContent = u;
+          usuarioSelect.appendChild(opt);
+        });
+      }
+
       async function loadUserList() {
         if (!db || !usuarioSelect) return;
+        const cacheKey = `zerofm_userlist_cache_v1_${firebaseConfig.projectId || 'default'}`;
+        const CACHE_TTL_MS = 30 * 60 * 1000;
+        try {
+          const rawCache = localStorage.getItem(cacheKey);
+          if (rawCache) {
+            const parsed = JSON.parse(rawCache);
+            if (parsed && Array.isArray(parsed.users) && parsed.users.length > 0 && (Date.now() - Number(parsed.ts || 0)) < CACHE_TTL_MS) {
+              populateUserSelectOptions(parsed.users);
+              return;
+            }
+          }
+        } catch (_) {}
+
         try {
           const userMap = new Set();
           
@@ -461,16 +416,11 @@
             if (d.name) userMap.add(d.name);
           });
 
-          // Limpiar y poblar dropdown
-          usuarioSelect.innerHTML = '<option value="">Selecciona un usuario</option>';
           const sortedUsers = Array.from(userMap).sort((a, b) => a.localeCompare(b, undefined, {sensitivity: 'base'}));
-          
-          sortedUsers.forEach(u => {
-            const opt = document.createElement('option');
-            opt.value = u;
-            opt.textContent = u;
-            usuarioSelect.appendChild(opt);
-          });
+          populateUserSelectOptions(sortedUsers);
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), users: sortedUsers }));
+          } catch (_) {}
         } catch (e) {
           console.error("Error al cargar lista de usuarios:", e);
         }
@@ -671,9 +621,12 @@
       function resetFormAndMetadata() {
         if (form) form.reset();
         // Limpiar campos manualmente por si el reset no basta
-        if (cancionEl) cancionEl.value = '';
-        if (artistaEl) artistaEl.value = '';
-        if (linkEl) linkEl.value = '';
+        const cEl = document.getElementById('cancion');
+        const aEl = document.getElementById('artista');
+        const lEl = document.getElementById('link');
+        if (cEl) cEl.value = '';
+        if (aEl) aEl.value = '';
+        if (lEl) lEl.value = '';
         
         lastExtractedUrl = '';
         autoFilledData = { title: '', artist: '' };

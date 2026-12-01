@@ -8,7 +8,7 @@
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Math&family=Noto+Sans+Symbols+2&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
 
   <!-- Firebase Compat SDK v9.22.2 -->
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
@@ -20,7 +20,7 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
-      --font: 'Outfit', sans-serif;
+      --font: 'Outfit', 'Segoe UI', 'Noto Sans Math', 'Noto Sans Symbols 2', 'Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
 
       /* Event type palette */
       --color-follow:    #ff4d8d;
@@ -345,14 +345,17 @@ function buildCard(data) {
   if (SHOW_AVATAR) {
     const av = document.createElement('div');
     av.className = 'avatar';
+    const firstChar = (typeof Intl !== 'undefined' && Intl.Segmenter)
+      ? ((Array.from(new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(String(user || 'U')))[0] || {}).segment || 'U')
+      : (Array.from(String(user || 'U'))[0] || 'U');
     if (pic) {
       const img = document.createElement('img');
       img.src = pic;
       img.alt = user;
-      img.onerror = () => { av.textContent = user.charAt(0); };
+      img.onerror = () => { av.textContent = firstChar; };
       av.appendChild(img);
     } else {
-      av.textContent = user.charAt(0);
+      av.textContent = firstChar;
     }
     card.appendChild(av);
   }

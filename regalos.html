@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>Registro de Regalos Recibidos - Zero FM</title>
+  <link rel="stylesheet" href="motion.css?v=1.3" />
   <style>
     :root {
       --bg: #0b0813;
@@ -270,7 +271,11 @@
         <h1>🎁 Registro de Regalos TikTok</h1>
         <p style="color: var(--text-secondary); font-size: 0.88rem; margin-top: 5px;">Monitorea en tiempo real los nombres de los regalos tal como los recibe el bot.</p>
       </div>
-      <div class="badge-live">En Vivo / Realtime</div>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <a href="lista.html" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 99px; background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); color: var(--text-primary); text-decoration: none; font-size: 0.82rem; font-weight: 600;">← Volver a la lista</a>
+        <div id="zfm-motion-picker-slot"></div>
+        <div class="badge-live">En Vivo / Realtime</div>
+      </div>
     </header>
 
     <!-- Banner de Advertencia de Índice de Base de Datos -->
@@ -278,7 +283,7 @@
       <h3 style="color: #fbbf24; margin-top: 0; display: flex; align-items: center; gap: 8px;">⚠️ Historial de Regalos Incompleto (Falta Índice)</h3>
       <p style="font-size: 0.85rem; color: #fef08a; line-height: 1.4; margin-bottom: 15px;">
         Actualmente estás viendo únicamente los regalos muy recientes porque falta crear un índice en tu base de datos de Firebase. 
-        Para poder ver el historial completo de los últimos 300 regalos (sin que se diluyan con otros eventos como likes y comentarios), haz clic en el siguiente enlace para crear el índice compuesto automáticamente en tu consola de Firebase:
+        Para poder ver el historial completo de los últimos 100 regalos (sin que se diluyan con otros eventos como likes y comentarios), haz clic en el siguiente enlace para crear el índice compuesto automáticamente en tu consola de Firebase:
       </p>
       <a id="index-create-btn" href="#" target="_blank" style="display: inline-block; background: #eab308; color: #000; text-decoration: none; padding: 8px 16px; border-radius: 8px; font-weight: bold; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.5px;">
         ⚡ Habilitar Historial Completo (Crear Índice)
@@ -314,6 +319,7 @@
   <!-- Firebase Legacy Compat SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.0.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.0.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.0.0/firebase-auth-compat.js"></script>
   <script src="./firebase-config.js"></script>
   <script>
     (function() {
@@ -334,6 +340,21 @@
       const db = firebase.firestore();
 
       let unsubscribe;
+
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function sanitizeImgUrl(url) {
+        const s = String(url || '').trim();
+        if (/^https?:\/\//i.test(s) || s.startsWith('/')) return escapeHtml(s);
+        return '';
+      }
 
       function renderGifts(snapshot, isFallback = false) {
         const tbody = document.getElementById('gifts-body');
@@ -391,18 +412,25 @@
            const isQuiereme = (normalizedName === 'heartme');
           const rowClass = isQuiereme ? 'class="row-quiereme"' : '';
 
-          const avatarUrl = data.profilePic || 'https://www.tiktok.com/favicon.ico';
-          const giftIcon = data.giftIcon || '';
+          const avatarUrl = sanitizeImgUrl(data.profilePic) || 'https://www.tiktok.com/favicon.ico';
+          const giftIcon = sanitizeImgUrl(data.giftIcon);
+          const safeUser = escapeHtml(data.user || 'Usuario');
+          const safeUniqueId = escapeHtml(data.uniqueId || '');
+          const safeGiftName = escapeHtml(giftName);
+          const safeNormName = escapeHtml(normalizedName);
+          const safeCoins = Number(data.coins) || 0;
+          const safeRepeat = Number(data.repeatCount) || 1;
+          const safeMsg = escapeHtml(data.message || '');
 
           html += `
             <tr ${rowClass}>
-              <td class="time-col">${timeStr}</td>
+              <td class="time-col">${escapeHtml(timeStr)}</td>
               <td>
                 <div class="user-col">
                   <img class="user-avatar" src="${avatarUrl}" onerror="this.src='https://www.tiktok.com/favicon.ico'" alt="">
                   <div>
-                    <div class="user-name">${data.user || 'Usuario'}</div>
-                    <div class="user-handle">@${data.uniqueId || ''}</div>
+                    <div class="user-name">${safeUser}</div>
+                    <div class="user-handle">@${safeUniqueId}</div>
                   </div>
                 </div>
               </td>
@@ -410,18 +438,18 @@
                 <div class="gift-col">
                   ${giftIcon ? `<img class="gift-img" src="${giftIcon}" alt="">` : '<span style="font-size: 1.2rem;">🎁</span>'}
                   <div>
-                    <div class="gift-name-tag">${giftName}</div>
-                    <div style="font-size: 0.72rem; color: var(--text-secondary); font-family: monospace;">key: "${normalizedName}"</div>
+                    <div class="gift-name-tag">${safeGiftName}</div>
+                    <div style="font-size: 0.72rem; color: var(--text-secondary); font-family: monospace;">key: "${safeNormName}"</div>
                   </div>
                 </div>
               </td>
               <td>
-                <div class="coins-tag">💎 ${data.coins || 0}</div>
+                <div class="coins-tag">💎 ${safeCoins}</div>
               </td>
               <td>
-                <div class="count-tag">${data.repeatCount || 1}x</div>
+                <div class="count-tag">${safeRepeat}x</div>
               </td>
-              <td class="msg-col">${data.message || ''}</td>
+              <td class="msg-col">${safeMsg}</td>
             </tr>
           `;
         });
@@ -445,18 +473,18 @@
         document.getElementById('gifts-body').innerHTML = `
           <tr>
             <td colspan="6" class="empty-state" style="color: #ef4444;">
-              ❌ Error de base de datos: ${err.message}
+              ❌ Error de base de datos: ${escapeHtml(err && err.message ? err.message : String(err))}
             </td>
           </tr>
         `;
       }
 
       function startListener() {
-        // Intenta la consulta óptima que requiere índice
+        // Intenta la consulta óptima que requiere índice (límite 100 para ahorrar cuota)
         unsubscribe = db.collection('notifications')
           .where('type', '==', 'gift')
           .orderBy('timestamp', 'desc')
-          .limit(300)
+          .limit(100)
           .onSnapshot(snapshot => {
             document.getElementById('index-warning-banner').style.display = 'none';
             renderGifts(snapshot, false);
@@ -474,7 +502,7 @@
               if (unsubscribe) unsubscribe();
               db.collection('notifications')
                 .orderBy('timestamp', 'desc')
-                .limit(300)
+                .limit(100)
                 .onSnapshot(fallbackSnapshot => {
                   renderGifts(fallbackSnapshot, true);
                 }, fallbackError => {
@@ -486,8 +514,21 @@
           });
       }
 
-      startListener();
+      (async function initGiftsListener() {
+        try {
+          if (typeof firebase !== 'undefined' && typeof firebase.auth === 'function') {
+            const auth = firebase.auth();
+            if (!auth.currentUser) {
+              await auth.signInAnonymously();
+            }
+          }
+        } catch (e) {
+          console.warn('[Regalos] Auth anónima omitida:', e && e.code ? e.code : e);
+        }
+        startListener();
+      })();
     })();
   </script>
+  <script src="motion.js?v=1.1" defer></script>
 </body>
 </html>

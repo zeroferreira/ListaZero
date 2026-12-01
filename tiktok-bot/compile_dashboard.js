@@ -119,6 +119,8 @@ function syncRootOverlays() {
     'lista.js',
     'lista.css',
     'styles.css',
+    'motion.css',
+    'motion.js',
     'stats.js',
     'chat_overlay.html',
     'chat.html'

@@ -1326,9 +1326,9 @@
       const cleanTitleOnly = cleanTitle.replace(/[^\w\s]/g, '').trim();
       const titleWords = cleanTitleOnly.split(/\s+/).filter(w => w.length > 0);
       if (titleWords.length > 0) {
-          initials += titleWords[0].charAt(0).toUpperCase();
+          initials += (Array.from(titleWords[0])[0] || '').toUpperCase();
           if (titleWords.length > 1) {
-              initials += titleWords[1].charAt(0).toUpperCase();
+              initials += (Array.from(titleWords[1])[0] || '').toUpperCase();
           }
       }
       if (!initials) initials = '🎵';
@@ -1679,7 +1679,43 @@
     let superfanUsersSet = new Set();
     let userAliasesMap = {};
 
+    let badgesFromLocalApi = false;
+    async function pollLocalBadgesAndAliasesOnce() {
+      const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
+      if (!apiBase && window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return false;
+      try {
+        const res = await fetch(`${apiBase}/api/badges`, { cache: 'no-store' });
+        if (!res.ok) return false;
+        const payload = await res.json();
+        const b = payload && payload.badges;
+        if (!b) return false;
+        const nextSf = new Set();
+        if (Array.isArray(b.superfan)) {
+          b.superfan.forEach((name) => {
+            const k = normalizeUserForOverride(name);
+            if (k) nextSf.add(k);
+          });
+        }
+        superfanUsersSet = nextSf;
+        if (b.aliases && typeof b.aliases === 'object') {
+          const map = {};
+          Object.entries(b.aliases).forEach(([k, v]) => {
+            const nk = normalizeUserForOverride(k);
+            const nv = normalizeUserForOverride(v);
+            if (nk && nv) map[nk] = nv;
+          });
+          userAliasesMap = map;
+        }
+        badgesFromLocalApi = true;
+        renderQueue();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
     async function pollUserAliasesOnce() {
+      if (badgesFromLocalApi) return;
       try {
         const snap = await db.collection('userAliases').get();
         const map = {};
@@ -2863,17 +2899,25 @@
             totalsRef.set(totalsPayload, { merge: true }).catch(() => {});
 
             // ⚠️ Protección anti-doble otorgamiento:
-            // Si el bot de TikTok está corriendo, él ya otorgó los puntos
-            // vía el webhook de Cider (index.js). Verificamos el flag en Firestore.
-            db.collection('globalStats').doc('general').get().then((generalSnap) => {
-              let botIsActive = false;
-              if (generalSnap.exists) {
-                const generalData = generalSnap.data() || {};
-                const lastUpdate = generalData.lastUpdate && generalData.lastUpdate.toMillis
-                  ? generalData.lastUpdate.toMillis()
-                  : 0;
-                botIsActive = generalData.botActive === true && (Date.now() - lastUpdate) < 90000;
+            // Si el bot de TikTok está corriendo, él ya otorgó los puntos vía el webhook de Cider (index.js).
+            // Primero verificamos el bot local (/api/status = 0 lecturas Firestore) y luego fallback a Firestore (margen 6 min).
+            const checkBotActive = async () => {
+              const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
+              if (apiBase || window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+                try {
+                  const r = await fetch(`${apiBase}/api/status`, { cache: 'no-store' });
+                  if (r && r.ok) return true;
+                } catch (_) {}
               }
+              const generalSnap = await db.collection('globalStats').doc('general').get();
+              if (!generalSnap.exists) return false;
+              const generalData = generalSnap.data() || {};
+              const lastUpdate = generalData.lastUpdate && generalData.lastUpdate.toMillis
+                ? generalData.lastUpdate.toMillis()
+                : 0;
+              return generalData.botActive === true && (Date.now() - lastUpdate) < (6 * 60 * 1000);
+            };
+            checkBotActive().then((botIsActive) => {
               if (!botIsActive) {
                 const statsRef = db.collection('userStats').doc(u);
                 statsRef.set({
@@ -3050,15 +3094,17 @@
       subscribeRequestsForDay(currentDay);
 
       try {
-        pollSuperfanUsersOnce();
         if (intervalSuperfans) clearInterval(intervalSuperfans);
-        intervalSuperfans = setInterval(pollSuperfanUsersOnce, 60000);
-      } catch (_) {}
-
-      try {
-        pollUserAliasesOnce();
         if (intervalAliases) clearInterval(intervalAliases);
-        intervalAliases = setInterval(pollUserAliasesOnce, 60000);
+        // Priorizar /api/badges del bot local (0 lecturas Firestore); fallback único a Firestore si no hay bot local
+        pollLocalBadgesAndAliasesOnce().then((ok) => {
+          if (ok) {
+            intervalSuperfans = setInterval(pollLocalBadgesAndAliasesOnce, 120000);
+          } else {
+            pollSuperfanUsersOnce();
+            pollUserAliasesOnce();
+          }
+        });
       } catch (_) {}
 
       try {

@@ -16,7 +16,7 @@
   <!-- Google Fonts: Outfit & Orbitron for Synthwave -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Math&family=Noto+Sans+Symbols+2&family=Outfit:wght@300;400;500;600;700;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet" />
 
   <style>
     *, *::before, *::after {
@@ -26,7 +26,7 @@
     }
 
     :root {
-      --font: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font: 'Outfit', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, 'Noto Sans Math', 'Noto Sans Symbols 2', 'Segoe UI Symbol', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
       --bg-dark: #070710;
       --card-bg: rgba(14, 13, 26, 0.88);
       --card-border: rgba(255, 255, 255, 0.09);
@@ -1352,55 +1352,8 @@
         }
       }
 
-      // ── 4. Sincronización en Tiempo Real con Firebase Firestore ──
-      try {
-        const fbCfg = window.ZERO_FM_FIREBASE || window.firebaseConfig;
-        if (typeof firebase !== 'undefined' && fbCfg) {
-          if (!firebase.apps.length) {
-            firebase.initializeApp(fbCfg);
-          }
-          const db = firebase.firestore();
-          try { db.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (_) {}
-          
-          // Escuchar último mensaje en vivo
-          db.collection('systemConfig').doc('chatLive')
-            .onSnapshot(doc => {
-              if (doc.exists && doc.data() && doc.data().lastMessage) {
-                appendMessage(doc.data().lastMessage);
-              }
-            }, err => console.warn('[Firebase ChatLive Error]:', err));
-
-          // Escuchar colección de notificaciones de tipo chat
-          const startTs = new Date(Date.now() - 3600 * 1000);
-          db.collection('notifications')
-            .where('timestamp', '>', startTs)
-            .onSnapshot(snap => {
-              snap.docChanges().forEach(change => {
-                if (change.type === 'added') {
-                  const data = change.doc.data();
-                  if (data.type === 'chat' || data.comment || data.message) {
-                    appendMessage({
-                      id: change.doc.id,
-                      uniqueId: data.user || data.uniqueId || data.username,
-                      nickname: data.nickname || data.user || data.uniqueId,
-                      comment: data.message || data.comment || data.text,
-                      profilePictureUrl: data.profilePictureUrl || data.avatar || '',
-                      timestamp: data.timestamp ? (data.timestamp.toMillis ? data.timestamp.toMillis() : data.timestamp) : Date.now(),
-                      isSubscriber: Boolean(data.isSubscriber),
-                      isModerator: Boolean(data.isModerator),
-                      isSuperFan: Boolean(data.isSuperFan),
-                      isStreamer: Boolean(data.isStreamer),
-                      isVip: Boolean(data.isVip),
-                      isDonador: Boolean(data.isDonador)
-                    });
-                  }
-                }
-              });
-            }, err => console.warn('[Firebase Chat Notifications Error]:', err));
-        }
-      } catch (fbErr) {
-        console.warn('[Firebase Init in Chat Error]:', fbErr);
-      }
+      // ── 4. Chat en vivo 100% local vía SSE (/api/chat/stream) + Historial (/api/chat/history) + BroadcastChannel ──
+      // (Se eliminaron listeners duplicados de Firestore chatLive/notifications para ahorrar cuota Firebase)
 
       // ── 5. Start Server API & SSE Stream ──
       loadHistoryAndConfig().then(() => {

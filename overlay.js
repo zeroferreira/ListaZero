@@ -984,90 +984,113 @@
            console.warn("No se pudo sincronizar overlayAlertsConfig para player:", error);
         });
 
-      db.collection('vipUsers').onSnapshot((snap) => {
-        vipSet.clear();
-        snap.forEach((doc) => {
-          const d = doc.data() || {};
-          const name = normalizeUserKey(d.name || doc.id || '');
-          if (name) vipSet.add(name);
-        });
-        if (currentCardData) applyBadgeToCard(currentCardData);
-      }, (err) => console.warn('Overlay: error leyendo vipUsers:', err));
+      // Cargar insignias VIP y alias desde el bot local (/api/badges = 0 lecturas Firestore), con fallback único a Firestore
+      async function loadOverlayBadgesFromLocalBot() {
+        const origins = [];
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          origins.push(window.location.origin);
+        }
+        if (!origins.includes('http://localhost:3000')) origins.push('http://localhost:3000');
 
-      db.collection('superfanUsers').onSnapshot((snap) => {
-        superfanSet.clear();
-        snap.forEach((doc) => {
-          const d = doc.data() || {};
-          const name = normalizeUserKey(d.name || doc.id || '');
-          if (name) superfanSet.add(name);
-        });
-        if (currentCardData) applyBadgeToCard(currentCardData);
-      }, (err) => console.warn('Overlay: error leyendo superfanUsers:', err));
+        for (const origin of origins) {
+          try {
+            const res = await fetch(`${origin}/api/badges`, { cache: 'no-store' });
+            if (!res.ok) continue;
+            const payload = await res.json();
+            const b = payload && payload.badges;
+            if (!b) continue;
 
-      db.collection('z0VipUsers').onSnapshot((snap) => {
-        z0VipSet.clear();
-        snap.forEach((doc) => {
-          const d = doc.data() || {};
-          const name = normalizeUserKey(d.name || doc.id || '');
-          if (name) z0VipSet.add(name);
-        });
-        if (currentCardData) applyBadgeToCard(currentCardData);
-      }, (err) => console.warn('Overlay: error leyendo z0VipUsers:', err));
+            const fillSet = (targetSet, arr) => {
+              targetSet.clear();
+              if (Array.isArray(arr)) {
+                arr.forEach((u) => {
+                  const n = normalizeUserKey(u || '');
+                  if (n) targetSet.add(n);
+                });
+              }
+            };
+            fillSet(vipSet, b.vip);
+            fillSet(superfanSet, b.superfan);
+            fillSet(z0VipSet, b.z0Vip);
+            fillSet(donadorSet, b.donador);
+            fillSet(z0FanSet, b.z0Fan);
+            fillSet(z0PlatinumSet, b.z0Platinum);
 
-      db.collection('donadorUsers').onSnapshot((snap) => {
-        donadorSet.clear();
-        snap.forEach((doc) => {
-          const d = doc.data() || {};
-          const name = normalizeUserKey(d.name || doc.id || '');
-          if (name) donadorSet.add(name);
-        });
-        if (currentCardData) applyBadgeToCard(currentCardData);
-      }, (err) => console.warn('Overlay: error leyendo donadorUsers:', err));
+            if (b.selected && typeof b.selected === 'object') {
+              const m = {};
+              Object.entries(b.selected).forEach(([k, v]) => {
+                const nk = normalizeUserKey(k);
+                const badge = String(v || '').trim();
+                if (nk && badge) m[nk] = badge;
+              });
+              selectedBadgeMap = m;
+            }
+            if (b.aliases && typeof b.aliases === 'object') {
+              const map = {};
+              Object.entries(b.aliases).forEach(([k, v]) => {
+                const nk = normalizeUserKey(k);
+                const nv = normalizeUserKey(v);
+                if (nk && nv) map[nk] = nv;
+              });
+              window.userAliasesMap = map;
+            }
+            if (currentCardData) applyBadgeToCard(currentCardData);
+            return true;
+          } catch (_) {}
+        }
+        return false;
+      }
 
-      db.collection('z0FanUsers').onSnapshot((snap) => {
-        z0FanSet.clear();
-        snap.forEach((doc) => {
-          const d = doc.data() || {};
-          const name = normalizeUserKey(d.name || doc.id || '');
-          if (name) z0FanSet.add(name);
+      loadOverlayBadgesFromLocalBot().then((ok) => {
+        if (ok) {
+          setInterval(loadOverlayBadgesFromLocalBot, 120000);
+          return;
+        }
+        // Fallback único a Firestore solo si overlay.html se abrió sin bot local
+        const fallbackSets = [
+          ['vipUsers', vipSet],
+          ['superfanUsers', superfanSet],
+          ['z0VipUsers', z0VipSet],
+          ['donadorUsers', donadorSet],
+          ['z0FanUsers', z0FanSet],
+          ['z0PlatinumUsers', z0PlatinumSet]
+        ];
+        fallbackSets.forEach(([col, targetSet]) => {
+          db.collection(col).get().then((snap) => {
+            targetSet.clear();
+            snap.forEach((doc) => {
+              const d = doc.data() || {};
+              const name = normalizeUserKey(d.name || doc.id || '');
+              if (name) targetSet.add(name);
+            });
+            if (currentCardData) applyBadgeToCard(currentCardData);
+          }).catch((err) => console.warn(`Overlay: error leyendo ${col}:`, err));
         });
-        if (currentCardData) applyBadgeToCard(currentCardData);
-      }, (err) => console.warn('Overlay: error leyendo z0FanUsers:', err));
 
-      db.collection('z0PlatinumUsers').onSnapshot((snap) => {
-        z0PlatinumSet.clear();
-        snap.forEach((doc) => {
-          const d = doc.data() || {};
-          const name = normalizeUserKey(d.name || doc.id || '');
-          if (name) z0PlatinumSet.add(name);
-        });
-        if (currentCardData) applyBadgeToCard(currentCardData);
-      }, (err) => console.warn('Overlay: error leyendo z0PlatinumUsers:', err));
+        db.collection('selectedBadges').get().then((snap) => {
+          const m = {};
+          snap.forEach((doc) => {
+            const d = doc.data() || {};
+            const name = normalizeUserKey(d.name || doc.id || '');
+            const badge = String(d.badge || '').trim();
+            if (name) m[name] = badge;
+          });
+          selectedBadgeMap = m;
+          if (currentCardData) applyBadgeToCard(currentCardData);
+        }).catch((err) => console.warn('Overlay: error leyendo selectedBadges:', err));
 
-      db.collection('selectedBadges').onSnapshot((snap) => {
-        const m = {};
-        snap.forEach((doc) => {
-          const d = doc.data() || {};
-          const name = normalizeUserKey(d.name || doc.id || '');
-          const badge = String(d.badge || '').trim();
-          if (name) m[name] = badge;
-        });
-        selectedBadgeMap = m;
-        if (currentCardData) applyBadgeToCard(currentCardData);
-      }, (err) => console.warn('Overlay: error leyendo selectedBadges:', err));
-
-      db.collection('userAliases').onSnapshot((snap) => {
-        const map = {};
-        snap.forEach((doc) => {
-          const data = doc.data();
-          if (data && data.aliasedTo) {
-            map[normalizeUserKey(doc.id)] = normalizeUserKey(data.aliasedTo);
-          }
-        });
-        window.userAliasesMap = map;
-        console.log('[Overlay] User aliases updated:', Object.keys(map).length);
-        if (currentCardData) applyBadgeToCard(currentCardData);
-      }, (err) => console.warn('Overlay: error leyendo userAliases:', err));
+        db.collection('userAliases').get().then((snap) => {
+          const map = {};
+          snap.forEach((doc) => {
+            const data = doc.data();
+            if (data && data.aliasedTo) {
+              map[normalizeUserKey(doc.id)] = normalizeUserKey(data.aliasedTo);
+            }
+          });
+          window.userAliasesMap = map;
+          if (currentCardData) applyBadgeToCard(currentCardData);
+        }).catch((err) => console.warn('Overlay: error leyendo userAliases:', err));
+      });
 
       db.collection('solicitudes')
         .where('day', '==', currentDay)

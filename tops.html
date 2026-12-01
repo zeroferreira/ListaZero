@@ -12,7 +12,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
   <script src="firebase-config.js"></script>
+  <link rel="stylesheet" href="motion.css?v=1.3" />
   <style>
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
     :root {
@@ -1403,6 +1405,47 @@
       0%,100% { box-shadow: 0 0 20px rgba(255,0,80,0.15); }
       50% { box-shadow: 0 0 40px rgba(255,0,80,0.35), 0 0 60px rgba(255,77,157,0.15); }
     }
+    @media (max-width: 600px) {
+      .header {
+        padding: 0 12px;
+        gap: 8px;
+      }
+      .header-left {
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+      .hc {
+        min-width: 0;
+      }
+      .htitle {
+        font-size: 14px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .header-right {
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .status-indicator-pill,
+      .update-text {
+        display: none !important;
+      }
+      .live-badge {
+        padding: 5px 10px;
+        font-size: 11px;
+      }
+      .tabs {
+        max-width: 100%;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .tab {
+        padding: 8px 12px;
+        font-size: 12px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1568,6 +1611,7 @@
       <div class="header-right">
         <div class="status-indicator-pill"><span class="status-indicator-dot"></span> EN LÍNEA</div>
         <span class="update-text">• Actualizado en tiempo real</span>
+        <div id="zfm-motion-picker-slot"></div>
         <div class="live-badge off" id="live-status">
           <div class="live-dot"></div>
           <span>Offline</span>
@@ -1806,6 +1850,9 @@
         pan.classList.toggle('active', key === t);
       });
       thumb.className = 'uthumb' + thmCls[t];
+      if (typeof window.__loadTopsTab === 'function') {
+        window.__loadTopsTab(t);
+      }
       if (typeof animatePanelEntry === 'function') {
         animatePanelEntry(t + '-body');
       }
@@ -1993,17 +2040,33 @@
     if(db){
       setDebug('Conectando a base de datos...');
 
-      /* Top Likers - Consultar base de datos real de usuarios (userStats) */
-      if (unsubLikes) unsubLikes();
-      unsubLikes = db.collection('userStats')
-        .orderBy('totalLikes', 'desc')
-        .limit(100)
-        .onSnapshot(snap=>{
-          console.log('[Tops] snapshot userStats (Likes) — size:', snap.size);
+      // Autenticación anónima opcional (requerida por perfiles con reglas cerradas como zer0-gaming; si falla, continúa con lectura pública)
+      const authReadyPromise = (async () => {
+        try {
+          if (typeof firebase !== 'undefined' && typeof firebase.auth === 'function') {
+            const auth = firebase.auth();
+            if (!auth.currentUser) {
+              await auth.signInAnonymously();
+            }
+          }
+        } catch (e) {
+          console.warn('[Tops] Auth anónima omitida:', e && e.code ? e.code : e);
+        }
+      })();
+
+      /* Carga bajo demanda por pestaña (ahorra ~80% de lecturas Firestore; cada pestaña se carga al abrirse) */
+      const loadedTabs = new Set();
+
+      async function loadLikersTab() {
+        try {
+          await authReadyPromise;
+          const snap = await db.collection('userStats')
+            .orderBy('totalLikes', 'desc')
+            .limit(50)
+            .get();
           const list = [];
           snap.forEach(doc => {
             const data = doc.data();
-            // Filtrar usuarios que al menos tengan algún like para evitar vacíos
             if ((data.totalLikes || 0) > 0) {
               list.push({
                 username: data.tiktokId || doc.id,
@@ -2015,25 +2078,24 @@
               });
             }
           });
-
           setDebug(`Likers: ${list.length} usuarios cargados`);
           renderPanel('likers-body','likers-loading','likers-empty','likers-error',list,'liker');
-          
-          // Usar la hora de actualización del cliente
           setUbar(new Date());
-        },err=>{
-          console.error('[Tops] Likers err:',err.code, err.message);
-          setDebug('Error Likers: '+err.code+' — '+err.message);
+        } catch (err) {
+          loadedTabs.delete('likers');
+          console.error('[Tops] Likers err:', err.code, err.message);
+          setDebug('Error Likers: ' + err.code + ' — ' + err.message);
           showErr('likers-body','likers-loading','likers-empty','likers-error', err);
-        });
+        }
+      }
 
-      /* Top Gifters - Consultar base de datos real de usuarios (userStats) */
-      if (unsubCoins) unsubCoins();
-      unsubCoins = db.collection('userStats')
-        .orderBy('totalCoinsDonated', 'desc')
-        .limit(100)
-        .onSnapshot(snap=>{
-          console.log('[Tops] snapshot userStats (Coins) — size:', snap.size);
+      async function loadGiftersTab() {
+        try {
+          await authReadyPromise;
+          const snap = await db.collection('userStats')
+            .orderBy('totalCoinsDonated', 'desc')
+            .limit(50)
+            .get();
           const list = [];
           snap.forEach(doc => {
             const data = doc.data();
@@ -2048,21 +2110,22 @@
               });
             }
           });
-
           renderPanel('gifters-body','gifters-loading','gifters-empty','gifters-error',list,'gifter');
           setUbar(new Date());
-        },err=>{
-          console.error('[Tops] Gifters err:',err.code, err.message);
+        } catch (err) {
+          loadedTabs.delete('gifters');
+          console.error('[Tops] Gifters err:', err.code, err.message);
           showErr('gifters-body','gifters-loading','gifters-empty','gifters-error', err);
-        });
+        }
+      }
 
-      /* Top Quiéreme — consulta histórica y en tiempo real desde userStats */
-      if (unsubQuiere) unsubQuiere();
-      unsubQuiere = db.collection('userStats')
-        .orderBy('quiereCount', 'desc')
-        .limit(100)
-        .onSnapshot(snap => {
-          console.log('[Tops] snapshot userStats (Quiéreme) — size:', snap.size);
+      async function loadQuiereTab() {
+        try {
+          await authReadyPromise;
+          const snap = await db.collection('userStats')
+            .orderBy('quiereCount', 'desc')
+            .limit(50)
+            .get();
           const list = [];
           snap.forEach(doc => {
             const data = doc.data();
@@ -2079,108 +2142,108 @@
           });
           renderPanel('quiereme-body','quiereme-loading','quiereme-empty','quiereme-error', list, 'quiereme');
           setUbar(new Date());
-        }, err => {
+        } catch (err) {
+          loadedTabs.delete('quiereme');
           console.error('[Tops] Quiéreme err:', err.code, err.message);
           showErr('quiereme-body','quiereme-loading','quiereme-empty','quiereme-error', err);
-        });
-
-      /* Top Miembros — consulta y ordenación en memoria combinando suscriptores y niveles altos de TikTok */
-      let subList = [];
-      let memberList = [];
-
-      function combineAndRenderMembers() {
-        const uniqueUsers = {};
-        
-        // Agregar suscriptores
-        subList.forEach(u => {
-          uniqueUsers[u.username] = u;
-        });
-        
-        // Agregar miembros de nivel alto
-        memberList.forEach(u => {
-          if (!uniqueUsers[u.username] || u.totalAmount > uniqueUsers[u.username].totalAmount) {
-            uniqueUsers[u.username] = u;
-          }
-        });
-        
-        const list = Object.values(uniqueUsers);
-        list.sort((a, b) => {
-          if (b.totalAmount !== a.totalAmount) return b.totalAmount - a.totalAmount;
-          return (a.nickname || '').localeCompare(b.nickname || '');
-        });
-        
-        renderPanel('members-body','members-loading','members-empty','members-error',list.slice(0,18),'member');
-        setUbar(new Date());
+        }
       }
 
-      // Query 1: Suscriptores
-      if (unsubSubscribers) unsubSubscribers();
-      unsubSubscribers = db.collection('userStats')
-        .where('isSubscriber', '==', true)
-        .onSnapshot(snap => {
-          subList = [];
-          snap.forEach(doc => {
+      async function loadMembersTab() {
+        try {
+          await authReadyPromise;
+          const [subSnap, lvlSnap] = await Promise.all([
+            db.collection('userStats').where('isSubscriber', '==', true).limit(50).get(),
+            db.collection('userStats').orderBy('memberLevel', 'desc').limit(50).get().catch(() => null)
+          ]);
+          const uniqueUsers = {};
+          subSnap.forEach(doc => {
             const data = doc.data();
             const mLvl = Number(data.memberLevel || 0);
-            subList.push({
+            const u = {
               username: data.tiktokId || doc.id,
               nickname: data.displayName || doc.id,
               profilePictureUrl: data.profilePic || '',
-              totalAmount: mLvl || 1, // Mínimo nivel 1 para suscriptores activos
+              totalAmount: mLvl || 1,
               memberLevel: mLvl,
               isSubscriber: true
+            };
+            uniqueUsers[u.username] = u;
+          });
+          if (lvlSnap) {
+            lvlSnap.forEach(doc => {
+              const data = doc.data();
+              const mLvl = Number(data.memberLevel || 0);
+              if (mLvl > 0) {
+                const u = {
+                  username: data.tiktokId || doc.id,
+                  nickname: data.displayName || doc.id,
+                  profilePictureUrl: data.profilePic || '',
+                  totalAmount: mLvl,
+                  memberLevel: mLvl,
+                  isSubscriber: data.isSubscriber === true
+                };
+                if (!uniqueUsers[u.username] || u.totalAmount > uniqueUsers[u.username].totalAmount) {
+                  uniqueUsers[u.username] = u;
+                }
+              }
             });
+          }
+          const list = Object.values(uniqueUsers).sort((a, b) => {
+            if (b.totalAmount !== a.totalAmount) return b.totalAmount - a.totalAmount;
+            return (a.nickname || '').localeCompare(b.nickname || '');
           });
-          combineAndRenderMembers();
-        }, err => {
-          console.error('[Tops] Miembros Sub err:', err.code, err.message);
+          renderPanel('members-body','members-loading','members-empty','members-error', list.slice(0, 18), 'member');
+          setUbar(new Date());
+        } catch (err) {
+          loadedTabs.delete('members');
+          console.error('[Tops] Miembros err:', err.code, err.message);
           showErr('members-body','members-loading','members-empty','members-error', err);
-        });
+        }
+      }
 
-      // Query 2: Usuarios con nivel de miembro alto (simple orderBy)
-      if (unsubLevel) unsubLevel();
-      unsubLevel = db.collection('userStats')
-        .orderBy('memberLevel', 'desc')
-        .limit(50)
-        .onSnapshot(snap => {
-          memberList = [];
-          snap.forEach(doc => {
-            const data = doc.data();
-            const mLvl = Number(data.memberLevel || 0);
-            if (mLvl > 0) {
-              memberList.push({
-                username: data.tiktokId || doc.id,
-                nickname: data.displayName || doc.id,
-                profilePictureUrl: data.profilePic || '',
-                totalAmount: mLvl,
-                memberLevel: mLvl,
-                isSubscriber: data.isSubscriber === true
-              });
-            }
-          });
-          combineAndRenderMembers();
-        }, err => {
-          console.error('[Tops] Miembros MemberLvl err:', err.code, err.message);
-        });
+      window.__loadTopsTab = function(tabName) {
+        if (!db || loadedTabs.has(tabName)) return;
+        loadedTabs.add(tabName);
+        if (tabName === 'likers') loadLikersTab();
+        else if (tabName === 'gifters') loadGiftersTab();
+        else if (tabName === 'quiereme') loadQuiereTab();
+        else if (tabName === 'members') loadMembersTab();
+      };
 
+      // Cargar únicamente la pestaña inicial activa
+      window.__loadTopsTab(activeTab || 'likers');
 
-
-
-
-      /* Live status */
-      if (unsubLive) unsubLive();
-      unsubLive = db.collection('systemConfig').doc('liveStatus').onSnapshot(snap=>{
-        const badge=document.getElementById('live-status');
-        const socialSection=document.getElementById('social-section');
-        if(!badge) return;
-        const live=snap.exists&&snap.data().isLive===true;
-        console.log('[Tops] 🟢 liveStatus:', live, snap.exists ? snap.data() : 'no doc');
-        badge.className='live-badge'+(live?'':' off');
-        badge.querySelector('span:last-child').textContent=live?'En Vivo':'Offline';
-        // Body class and social Section active states
+      /* Live status (system/status — documento real que escribe el bot) */
+      let lastLiveData = null;
+      function applyTopsLiveState(data) {
+        const badge = document.getElementById('live-status');
+        const socialSection = document.getElementById('social-section');
+        if (!badge) return;
+        const isLiveFlag = !!(data && data.isLive === true);
+        let lastMs = 0;
+        if (data && data.lastUpdate) {
+          if (typeof data.lastUpdate.toMillis === 'function') lastMs = data.lastUpdate.toMillis();
+          else if (typeof data.lastUpdate.seconds === 'number') lastMs = data.lastUpdate.seconds * 1000;
+          else if (typeof data.lastUpdate === 'number') lastMs = data.lastUpdate;
+        }
+        const isFresh = lastMs > 0 ? (Date.now() - lastMs) <= (3 * 60 * 1000) : isLiveFlag;
+        const live = isLiveFlag && isFresh;
+        badge.className = 'live-badge' + (live ? '' : ' off');
+        const txtSpan = badge.querySelector('span:last-child');
+        if (txtSpan) txtSpan.textContent = live ? 'En Vivo' : 'Offline';
         document.body.classList.toggle('is-live', live);
-        if(socialSection) socialSection.classList.toggle('is-live', live);
-      },()=>{});
+        if (socialSection) socialSection.classList.toggle('is-live', live);
+      }
+
+      authReadyPromise.then(() => {
+        if (unsubLive) unsubLive();
+        unsubLive = db.collection('system').doc('status').onSnapshot(snap => {
+          lastLiveData = snap.exists ? (snap.data() || {}) : null;
+          applyTopsLiveState(lastLiveData);
+        }, () => {});
+      });
+      setInterval(() => applyTopsLiveState(lastLiveData), 30000);
 
     } else {
       setDebug('ERROR: Firebase no pudo inicializar. Abre la consola para más info.');
@@ -2246,5 +2309,6 @@
     animatePageLoad();
 
   </script>
+  <script src="motion.js?v=1.1" defer></script>
 </body>
 </html>
