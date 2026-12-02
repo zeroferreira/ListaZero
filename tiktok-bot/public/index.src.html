@@ -2610,6 +2610,19 @@
                     }
                 } catch (_) {}
             };
+            const [rouletteTheme, setRouletteTheme] = React.useState(() => {
+                try { return localStorage.getItem('rouletteTheme') || 'minimal'; } catch (_) { return 'minimal'; }
+            });
+            const handleSelectRouletteTheme = (themeKey) => {
+                setRouletteTheme(themeKey);
+                try { localStorage.setItem('rouletteTheme', themeKey); } catch (_) {}
+                ['iframe-control-roulette-page', 'iframe-roulette'].forEach(id => {
+                    const iframe = document.getElementById(id);
+                    if (iframe && iframe.contentWindow) {
+                        iframe.contentWindow.postMessage({ action: 'setRouletteTheme', theme: themeKey }, '*');
+                    }
+                });
+            };
             const [pendingRequests, setPendingRequests] = React.useState([]);
             const [playedState, setPlayedState] = React.useState({ songs: new Set(), skipped: new Set() });
             const pendingRequestsRef = React.useRef(pendingRequests);
@@ -16340,6 +16353,56 @@
                                                             style={{ flex: 1, accentColor: '#eab308', cursor: 'pointer' }} 
                                                         />
                                                         <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>800px</span>
+                                                    </div>
+                                                </div>
+
+                                                {/* 3B. Tema de Ruleta (Clásicos + Motion Graphics) */}
+                                                <div style={{ background: 'rgba(255,255,255,0.02)', padding: '14px 16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                        <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: '700', color: '#f472b6', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                            🎨 Tema de Ruleta (OBS en vivo)
+                                                        </h4>
+                                                        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                                                            Clásicos intactos + 3 Motion
+                                                        </span>
+                                                    </div>
+                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                                        {[
+                                                            { id: 'minimal', label: 'Minimal' },
+                                                            { id: 'dark', label: 'Dark' },
+                                                            { id: 'neon', label: 'Neon' },
+                                                            { id: 'candy', label: 'Candy' },
+                                                            { id: 'retro', label: 'Retro' },
+                                                            { id: 'gold', label: 'Gold' },
+                                                            { id: 'motion-glass', label: '✨ Glass Pro', motion: true },
+                                                            { id: 'motion-broadcast', label: '📺 Broadcast', motion: true },
+                                                            { id: 'motion-holo', label: '💎 Neo-Holo', motion: true }
+                                                        ].map(t => {
+                                                            const active = rouletteTheme === t.id;
+                                                            const bg = active
+                                                                ? (t.id === 'motion-broadcast' ? '#facc15' : t.id === 'motion-holo' ? 'linear-gradient(135deg,#06b6d4,#a855f7)' : t.id === 'motion-glass' ? 'linear-gradient(135deg,#ec4899,#6366f1)' : 'rgba(234,179,8,0.25)')
+                                                                : (t.motion ? 'rgba(236,72,153,0.08)' : 'rgba(255,255,255,0.04)');
+                                                            return (
+                                                                <button
+                                                                    key={t.id}
+                                                                    type="button"
+                                                                    onClick={() => handleSelectRouletteTheme(t.id)}
+                                                                    style={{
+                                                                        padding: '6px 11px',
+                                                                        borderRadius: '99px',
+                                                                        border: active ? '1.5px solid #fff' : (t.motion ? '1px solid rgba(236,72,153,0.4)' : '1px solid rgba(255,255,255,0.12)'),
+                                                                        background: bg,
+                                                                        color: active && t.id === 'motion-broadcast' ? '#09090b' : '#fff',
+                                                                        fontSize: '0.75rem',
+                                                                        fontWeight: active || t.motion ? '700' : '600',
+                                                                        cursor: 'pointer',
+                                                                        transition: 'all 0.2s ease'
+                                                                    }}
+                                                                >
+                                                                    {t.label}
+                                                                </button>
+                                                            );
+                                                        })}
                                                     </div>
                                                 </div>
 

@@ -207,16 +207,112 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         rimGradient: 'conic-gradient(from 0deg, #d4a820, #f5e070, #a07818, #f0d060, #d4a820, #7a5800, #d4a820, #f5e070, #a07818)',
         textColor: '#f0d060',
         colors: ['#7a5200', '#4a2800', '#9a6400', '#6a3200', '#8a5000', '#402000', '#a07000', '#704000', '#8a6200', '#5a3400']
+      },
+      'motion-glass': {
+        motionMode: 'glass',
+        fontFamily: '"Space Grotesk", "Montserrat", sans-serif',
+        fontWeight: '700',
+        uppercaseText: false,
+        accentColor: '#ec4899',
+        accentRgb: '236, 72, 153',
+        secondaryColor: '#38bdf8',
+        arrowColor: '#ffffff',
+        rimGradient: 'conic-gradient(from 0deg, #ec4899, #6366f1, #38bdf8, #a855f7, #ec4899)',
+        textColor: '#ffffff',
+        colors: ['#1e1538', '#30164e', '#142648', '#421647', '#1c204a', '#2c1854', '#12314f', '#461844']
+      },
+      'motion-broadcast': {
+        motionMode: 'broadcast',
+        fontFamily: '"Barlow Condensed", "Montserrat", sans-serif',
+        fontWeight: '800',
+        uppercaseText: true,
+        accentColor: '#facc15',
+        accentRgb: '250, 204, 21',
+        secondaryColor: '#f43f5e',
+        arrowColor: '#facc15',
+        rimGradient: 'conic-gradient(from 0deg, #facc15, #f43f5e, #18181b, #facc15, #f43f5e, #18181b)',
+        textColor: '#ffffff',
+        colors: ['#13131c', '#e11d48', '#1e1e2c', '#facc15', '#6d28d9', '#111827', '#f43f5e', '#27272a']
+      },
+      'motion-holo': {
+        motionMode: 'holo',
+        fontFamily: '"Chakra Petch", "Montserrat", sans-serif',
+        fontWeight: '700',
+        uppercaseText: false,
+        accentColor: '#22d3ee',
+        accentRgb: '34, 211, 238',
+        secondaryColor: '#a855f7',
+        arrowColor: '#22d3ee',
+        rimGradient: 'conic-gradient(from 0deg, #06b6d4, #a855f7, #ec4899, #22d3ee, #06b6d4)',
+        textColor: '#ffffff',
+        colors: ['#0a253b', '#27124a', '#07364a', '#3d1056', '#0e244d', '#311346', '#073d45', '#251559']
       }
     };
+
+    let currentThemeKey = 'minimal';
+    let lastLiveTickerName = '';
+    let lastMotionTickPulse = 0;
+
+    function isMotionRouletteTheme(key = currentThemeKey) {
+      return !!(THEMES[key] && THEMES[key].motionMode);
+    }
+
+    function segmentGraphemesSafe(str) {
+      const s = String(str == null ? '' : str);
+      if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+        return Array.from(new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(s), (seg) => seg.segment);
+      }
+      return Array.from(s);
+    }
+
+    function isLightHexColor(hex) {
+      const clean = String(hex || '').replace('#', '');
+      if (clean.length !== 6) return false;
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      return (0.299 * r + 0.587 * g + 0.114 * b) > 165;
+    }
+
+    // Ajuste inteligente por ancho real en píxeles para que se vea casi todo el nombre sin recortar en 12 letras
+    function fitSliceLabel(ctxRef, rawText, maxWidth, baseSize, minSize, weight, family) {
+      let size = baseSize;
+      ctxRef.font = `${weight} ${size}px ${family}`;
+      while (size > minSize && ctxRef.measureText(rawText).width > maxWidth) {
+        size -= 1;
+        ctxRef.font = `${weight} ${size}px ${family}`;
+      }
+      if (ctxRef.measureText(rawText).width <= maxWidth) return rawText;
+      const graphemes = segmentGraphemesSafe(rawText);
+      while (graphemes.length > 4 && ctxRef.measureText(graphemes.join('') + '…').width > maxWidth) {
+        graphemes.pop();
+      }
+      return graphemes.join('') + '…';
+    }
+
+    // Redibujar la ruleta en cuanto terminen de cargar las Google Fonts minimalistas
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (typeof drawWheel === 'function') drawWheel();
+      }).catch(() => {});
+    }
 
     function applyTheme(themeKey, options = {}) {
       const t = THEMES[themeKey] ? themeKey : 'minimal';
       const T = THEMES[t];
+      currentThemeKey = t;
       document.documentElement.style.setProperty('--roulette-accent-color', T.accentColor);
       document.documentElement.style.setProperty('--roulette-accent-rgb', T.accentRgb);
+      document.documentElement.style.setProperty('--roulette-secondary-color', T.secondaryColor || T.accentColor);
       document.documentElement.style.setProperty('--roulette-arrow-color', T.arrowColor);
       document.documentElement.style.setProperty('--roulette-rim-gradient', T.rimGradient);
+
+      if (T.motionMode) {
+        document.body.setAttribute('data-roulette-motion', T.motionMode);
+      } else {
+        document.body.removeAttribute('data-roulette-motion');
+      }
+
       config.colors = [...T.colors];
       config.textColor = T.textColor;
       safeStorage.setItem('rouletteTheme', t);
@@ -1536,6 +1632,30 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       }
 
       const arc = (2 * Math.PI) / entries.length;
+      const motionTheme = THEMES[currentThemeKey] && THEMES[currentThemeKey].motionMode ? THEMES[currentThemeKey] : null;
+
+      // Determinar el gajo actualmente bajo la flecha (ángulo 0 a la derecha)
+      let activeIndex = -1;
+      if (motionTheme && entries.length > 0) {
+        const normRot = currentRotation % (2 * Math.PI);
+        let ptrAngle = (0 - normRot) % (2 * Math.PI);
+        if (ptrAngle < 0) ptrAngle += 2 * Math.PI;
+        activeIndex = Math.floor(ptrAngle / arc) % entries.length;
+
+        const activeName = entries[activeIndex] || 'ZERO FM';
+        const winnerShown = winnerOverlay && winnerOverlay.classList.contains('show');
+        if (!winnerShown && activeName !== lastLiveTickerName) {
+          lastLiveTickerName = activeName;
+          const tickerNameEl = document.getElementById('roulette-live-ticker-name');
+          const tickerWrap = document.getElementById('roulette-live-ticker');
+          if (tickerNameEl) tickerNameEl.textContent = activeName;
+          if (tickerWrap && isSpinning) {
+            tickerWrap.classList.remove('rm-bump');
+            void tickerWrap.offsetWidth;
+            tickerWrap.classList.add('rm-bump');
+          }
+        }
+      }
 
       // Draw shadow for the whole wheel
       ctx.save();
@@ -1544,6 +1664,7 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
 
       entries.forEach((p, i) => {
         const angle = i * arc;
+        const isActiveSlice = motionTheme && i === activeIndex;
         
         // Slice background
         ctx.beginPath();
@@ -1551,129 +1672,249 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         ctx.arc(0, 0, radius, angle, angle + arc);
         
         const color = config.colors[i % config.colors.length];
-        const gradient = ctx.createRadialGradient(0, 0, radius * 0.2, 0, 0, radius);
-        gradient.addColorStop(0, adjustColor(color, 30));
-        gradient.addColorStop(0.5, color);
-        gradient.addColorStop(1, adjustColor(color, -60));
+        const gradient = ctx.createRadialGradient(0, 0, radius * 0.18, 0, 0, radius);
+        if (isActiveSlice) {
+          gradient.addColorStop(0, adjustColor(color, 55));
+          gradient.addColorStop(0.55, adjustColor(color, 25));
+          gradient.addColorStop(1, motionTheme.accentColor);
+        } else {
+          gradient.addColorStop(0, adjustColor(color, 30));
+          gradient.addColorStop(0.5, color);
+          gradient.addColorStop(1, adjustColor(color, -60));
+        }
         
         ctx.fillStyle = gradient;
         ctx.fill();
         
-        // Metallic edge highlight
-        ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-        ctx.lineWidth = 1;
+        // Edge highlight & 3D beveled groove + physical metallic pin on Motion themes
+        ctx.strokeStyle = isActiveSlice
+          ? 'rgba(255,255,255,0.88)'
+          : (motionTheme ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.1)');
+        ctx.lineWidth = isActiveSlice ? 3.4 : (motionTheme ? 3.2 : 1);
         ctx.stroke();
+
+        if (motionTheme) {
+          // Bisel luminoso lateral 3D
+          ctx.save();
+          ctx.rotate(angle);
+          ctx.beginPath();
+          ctx.moveTo(54, 1.8);
+          ctx.lineTo(radius, 1.8);
+          ctx.strokeStyle = isActiveSlice ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.22)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.restore();
+
+          // Pin metálico físico en la división del borde exterior
+          const pinX = Math.cos(angle) * (radius - 9);
+          const pinY = Math.sin(angle) * (radius - 9);
+          ctx.beginPath();
+          ctx.arc(pinX, pinY, 5.2, 0, Math.PI * 2);
+          const pinBead = ctx.createRadialGradient(pinX - 1.5, pinY - 1.5, 0.8, pinX, pinY, 5.2);
+          pinBead.addColorStop(0, '#ffffff');
+          pinBead.addColorStop(0.55, motionTheme.accentColor);
+          pinBead.addColorStop(1, '#101018');
+          ctx.fillStyle = pinBead;
+          ctx.fill();
+        }
 
         // Slice Glossy Overlay
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.arc(0, 0, radius, angle, angle + arc / 2);
         const gloss = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-        gloss.addColorStop(0, 'rgba(255,255,255,0.15)');
+        gloss.addColorStop(0, isActiveSlice ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.15)');
         gloss.addColorStop(1, 'transparent');
         ctx.fillStyle = gloss;
         ctx.fill();
 
-        // Text
+        // Text: auto-fit inteligente para ver casi todo el nombre sin cortarlo a 12 letras
         ctx.save();
         ctx.rotate(angle + arc / 2);
-        ctx.fillStyle = config.textColor;
+        const lightSlice = motionTheme && isLightHexColor(color) && !isActiveSlice;
+        ctx.fillStyle = lightSlice ? '#09090b' : config.textColor;
         const count = entries.length;
-        const dynamicFontSize =
-          count <= 10 ? config.fontSize :
-          count <= 16 ? Math.max(14, config.fontSize - 3) :
-          Math.max(12, config.fontSize - 6);
-        ctx.font = `900 ${dynamicFontSize}px Montserrat`;
+        const baseFontSize = motionTheme
+          ? (motionTheme.motionMode === 'broadcast'
+              ? (count <= 10 ? 25 : count <= 16 ? 21 : 17)
+              : (count <= 10 ? 22 : count <= 16 ? 19 : 15))
+          : (count <= 10 ? config.fontSize : count <= 16 ? Math.max(14, config.fontSize - 3) : Math.max(12, config.fontSize - 6));
+        const minFontSize = count <= 12 ? 12 : 10;
+        const fontFamily = motionTheme ? motionTheme.fontFamily : 'Montserrat, sans-serif';
+        const fontWeight = motionTheme ? motionTheme.fontWeight : '900';
+
+        const outerPad = motionTheme ? 26 : 32;
+        const innerPad = 68; // espacio reservado para el medallón central
+        const maxLabelWidth = Math.max(110, radius - outerPad - innerPad);
+        const rawLabel = (motionTheme && !motionTheme.uppercaseText) ? String(p) : String(p).toUpperCase();
+        const fittedText = fitSliceLabel(ctx, rawLabel, maxLabelWidth, isActiveSlice ? baseFontSize + 1 : baseFontSize, minFontSize, fontWeight, fontFamily);
+
         ctx.textAlign = 'right';
-        ctx.shadowBlur = 10;
-        ctx.shadowColor = 'rgba(0,0,0,0.5)';
-        
-        // Truncate text if too long
-        let displayText = p;
-        if (displayText.length > 15) displayText = displayText.substring(0, 12) + '...';
-        
-        ctx.fillText(displayText.toUpperCase(), radius - 50, 8);
+        ctx.textBaseline = 'middle';
+        ctx.shadowBlur = isActiveSlice ? 18 : 9;
+        ctx.shadowColor = lightSlice ? 'rgba(255,255,255,0.35)' : (isActiveSlice ? motionTheme.accentColor : 'rgba(0,0,0,0.6)');
+        ctx.fillText(fittedText, radius - outerPad, 0);
         ctx.restore();
       });
 
       ctx.restore();
 
-      // Outer Metallic Ring
-      const outerRingGradient = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
-      outerRingGradient.addColorStop(0, '#666');
-      outerRingGradient.addColorStop(0.2, '#eee');
-      outerRingGradient.addColorStop(0.4, '#333');
-      outerRingGradient.addColorStop(0.6, '#fff');
-      outerRingGradient.addColorStop(0.8, '#333');
-      outerRingGradient.addColorStop(1, '#666');
+      if (motionTheme) {
+        // Aro exterior cinético con LEDs dinámicos sincronizados al giro
+        const bezelGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+        bezelGrad.addColorStop(0, motionTheme.accentColor);
+        bezelGrad.addColorStop(0.5, motionTheme.secondaryColor || '#ffffff');
+        bezelGrad.addColorStop(1, motionTheme.accentColor);
 
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius + 10, 0, 2 * Math.PI);
-      ctx.strokeStyle = outerRingGradient;
-      ctx.lineWidth = 20;
-      ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + 11, 0, 2 * Math.PI);
+        ctx.strokeStyle = '#090912';
+        ctx.lineWidth = 24;
+        ctx.stroke();
 
-      // Inner shadow for the ring
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
-      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-      ctx.lineWidth = 4;
-      ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + 11, 0, 2 * Math.PI);
+        ctx.strokeStyle = bezelGrad;
+        ctx.lineWidth = 5;
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = motionTheme.accentColor;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
 
-      // Dots on the ring
-      const dotCount = 24;
-      for (let i = 0; i < dotCount; i++) {
-        const angle = (i / dotCount) * 2 * Math.PI;
-        const dx = cx + (radius + 10) * Math.cos(angle);
-        const dy = cy + (radius + 10) * Math.sin(angle);
+        // 32 LEDs persiguiéndose según currentRotation
+        const ledCount = 32;
+        const chaseStep = Math.floor(Math.abs(currentRotation) * 8);
+        for (let i = 0; i < ledCount; i++) {
+          const angle = (i / ledCount) * 2 * Math.PI;
+          const dx = cx + (radius + 11) * Math.cos(angle);
+          const dy = cy + (radius + 11) * Math.sin(angle);
+          const lit = ((i + chaseStep) % 2 === 0);
+          ctx.beginPath();
+          ctx.arc(dx, dy, lit ? 4.4 : 2.6, 0, 2 * Math.PI);
+          ctx.fillStyle = lit ? '#ffffff' : motionTheme.accentColor;
+          ctx.shadowBlur = lit ? 12 : 4;
+          ctx.shadowColor = lit ? motionTheme.accentColor : (motionTheme.secondaryColor || motionTheme.accentColor);
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+
+        // Medallón central 3D ZERO FM con sombra proyectada sobre los gajos
+        const pulseBonus = Math.max(0, 1 - (performance.now() - lastMotionTickPulse) / 140) * 4;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx + 4, cy + 9, 58 + pulseBonus, 0, 2 * Math.PI);
+        ctx.fillStyle = 'rgba(0,0,0,0.58)';
+        ctx.filter = 'blur(6px)';
+        ctx.fill();
+        ctx.restore();
+
+        const hubGrad = ctx.createRadialGradient(cx - 14, cy - 16, 6, cx, cy, 52);
+        hubGrad.addColorStop(0, '#363654');
+        hubGrad.addColorStop(0.6, '#121220');
+        hubGrad.addColorStop(1, '#05050a');
+        ctx.beginPath();
+        ctx.arc(cx, cy, 52 + pulseBonus * 0.5, 0, 2 * Math.PI);
+        ctx.fillStyle = hubGrad;
+        ctx.fill();
+        ctx.strokeStyle = motionTheme.accentColor;
+        ctx.lineWidth = 4;
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = motionTheme.accentColor;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Arco giratorio luminoso en el medallón
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(-currentRotation * 1.4);
+        ctx.beginPath();
+        ctx.arc(0, 0, 42, 0, Math.PI * 0.85);
+        ctx.strokeStyle = motionTheme.secondaryColor || '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.restore();
+
+        // Sello ZERO FM con la tipografía minimalista del tema
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `${motionTheme.fontWeight || '800'} 13px ${motionTheme.fontFamily || 'Montserrat, sans-serif'}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ZERO FM', cx, cy);
+      } else {
+        // Outer Metallic Ring (Clásico intacto)
+        const outerRingGradient = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+        outerRingGradient.addColorStop(0, '#666');
+        outerRingGradient.addColorStop(0.2, '#eee');
+        outerRingGradient.addColorStop(0.4, '#333');
+        outerRingGradient.addColorStop(0.6, '#fff');
+        outerRingGradient.addColorStop(0.8, '#333');
+        outerRingGradient.addColorStop(1, '#666');
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + 10, 0, 2 * Math.PI);
+        ctx.strokeStyle = outerRingGradient;
+        ctx.lineWidth = 20;
+        ctx.stroke();
+
+        // Inner shadow for the ring
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
+        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Dots on the ring
+        const dotCount = 24;
+        for (let i = 0; i < dotCount; i++) {
+          const angle = (i / dotCount) * 2 * Math.PI;
+          const dx = cx + (radius + 10) * Math.cos(angle);
+          const dy = cy + (radius + 10) * Math.sin(angle);
+          
+          ctx.beginPath();
+          ctx.arc(dx, dy, 4, 0, 2 * Math.PI);
+          ctx.fillStyle = 'rgba(255,255,255,0.8)';
+          ctx.shadowBlur = 5;
+          ctx.shadowColor = 'white';
+          ctx.fill();
+        }
+
+        // 3D Center Pin
+        ctx.beginPath();
+        ctx.arc(cx, cy, 55, 0, 2 * Math.PI);
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fill();
+
+        const pinGradient = ctx.createLinearGradient(cx - 50, cy - 50, cx + 50, cy + 50);
+        pinGradient.addColorStop(0, '#555');
+        pinGradient.addColorStop(0.5, '#222');
+        pinGradient.addColorStop(1, '#000');
         
         ctx.beginPath();
-        ctx.arc(dx, dy, 4, 0, 2 * Math.PI);
-        ctx.fillStyle = 'rgba(255,255,255,0.8)';
-        ctx.shadowBlur = 5;
-        ctx.shadowColor = 'white';
+        ctx.arc(cx, cy, 50, 0, 2 * Math.PI);
+        ctx.fillStyle = pinGradient;
+        ctx.fill();
+        
+        const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--roulette-accent-color').trim();
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, 40, 0, 2 * Math.PI);
+        const innerGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, 40);
+        innerGlow.addColorStop(0, accentColor);
+        innerGlow.addColorStop(1, 'transparent');
+        ctx.fillStyle = innerGlow;
+        ctx.globalAlpha = 0.4;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+
+        ctx.beginPath();
+        ctx.arc(cx - 15, cy - 15, 10, 0, 2 * Math.PI);
+        ctx.fillStyle = 'rgba(255,255,255,0.2)';
         ctx.fill();
       }
-
-      // 3D Center Pin
-      // Shadow
-      ctx.beginPath();
-      ctx.arc(cx, cy, 55, 0, 2 * Math.PI);
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
-      ctx.fill();
-
-      // Main pin body
-      const pinGradient = ctx.createLinearGradient(cx - 50, cy - 50, cx + 50, cy + 50);
-      pinGradient.addColorStop(0, '#555');
-      pinGradient.addColorStop(0.5, '#222');
-      pinGradient.addColorStop(1, '#000');
-      
-      ctx.beginPath();
-      ctx.arc(cx, cy, 50, 0, 2 * Math.PI);
-      ctx.fillStyle = pinGradient;
-      ctx.fill();
-      
-      const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--roulette-accent-color').trim();
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 4;
-      ctx.stroke();
-
-      // Inner accent glow
-      ctx.beginPath();
-      ctx.arc(cx, cy, 40, 0, 2 * Math.PI);
-      const innerGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, 40);
-      innerGlow.addColorStop(0, accentColor);
-      innerGlow.addColorStop(1, 'transparent');
-      ctx.fillStyle = innerGlow;
-      ctx.globalAlpha = 0.4;
-      ctx.fill();
-      ctx.globalAlpha = 1.0;
-
-      // Top shine
-      ctx.beginPath();
-      ctx.arc(cx - 15, cy - 15, 10, 0, 2 * Math.PI);
-      ctx.fillStyle = 'rgba(255,255,255,0.2)';
-      ctx.fill();
 
       ctx.restore();
     }
@@ -1757,6 +1998,7 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         const arc = (2 * Math.PI) / entries.length;
         const currentSliceAngle = (currentRotation % arc);
         if (currentSliceAngle < lastArrowAngle) {
+          lastMotionTickPulse = performance.now();
           arrow.classList.remove('tick');
           void arrow.offsetWidth;
           arrow.classList.add('tick');
@@ -1770,14 +2012,15 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         if (progress < 1) {
           requestAnimationFrame(animate);
         } else {
-          // Final bounce animation for the wheel
-          wrapper.style.transform = 'scale(1) rotateX(0deg) rotate(5deg)';
+          // Final bounce animation for the wheel (preservando la inclinación 3D en temas Motion)
+          const rest3d = isMotionRouletteTheme() ? 'rotateX(16deg) rotateY(-3deg)' : 'rotateX(0deg)';
+          wrapper.style.transform = `scale(1) ${rest3d} rotate(5deg)`;
           if (bounceTimeout1) clearTimeout(bounceTimeout1);
           bounceTimeout1 = setTimeout(() => {
-            wrapper.style.transform = 'scale(1) rotateX(0deg) rotate(-3deg)';
+            wrapper.style.transform = `scale(1) ${rest3d} rotate(-3deg)`;
             if (bounceTimeout2) clearTimeout(bounceTimeout2);
             bounceTimeout2 = setTimeout(() => {
-              wrapper.style.transform = 'scale(1) rotateX(0deg) rotate(0deg)';
+              wrapper.style.transform = '';
               wrapper.classList.remove('spinning');
               isSpinning = false;
               determineWinner({
@@ -1919,12 +2162,33 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       if (title) { title.innerText = title.dataset.defaultTitle || '\uD83C\uDFC6 \u00A1GANADOR!'; title.style.color = ''; }
       if (photo) photo.style.display = '';
 
-      const alreadySameWinner = winnerOverlay.classList.contains('show') && winnerName.innerText === name;
+      const alreadySameWinner = winnerOverlay.classList.contains('show') && (winnerName.dataset.rawName || winnerName.innerText) === name;
       if (options.winnerToken) {
         lastHandledLiveWinnerToken = options.winnerToken;
       }
       const cleanName = normalizeParticipantName(name);
-      winnerName.innerText = name;
+      winnerName.dataset.rawName = name;
+      if (isMotionRouletteTheme()) {
+        winnerName.innerHTML = '';
+        segmentGraphemesSafe(name).forEach((ch, idx) => {
+          const span = document.createElement('span');
+          span.className = 'rm-char';
+          span.textContent = ch === ' ' ? '\u00A0' : ch;
+          span.style.animationDelay = (0.18 + idx * 0.032) + 's';
+          winnerName.appendChild(span);
+        });
+        const tickerNameEl = document.getElementById('roulette-live-ticker-name');
+        if (tickerNameEl) {
+          lastLiveTickerName = `★ ${name}`;
+          tickerNameEl.textContent = lastLiveTickerName;
+        }
+        const shock = document.getElementById('winner-shockwave');
+        const sweep = document.getElementById('winner-sweep');
+        if (shock) { shock.classList.remove('run'); void shock.offsetWidth; shock.classList.add('run'); }
+        if (sweep) { sweep.classList.remove('run'); void sweep.offsetWidth; sweep.classList.add('run'); }
+      } else {
+        winnerName.innerText = name;
+      }
       const accentHex = getComputedStyle(document.documentElement).getPropertyValue('--roulette-accent-color').trim().replace('#', '') || '00e5ff';
       const safeFallback = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(cleanName || name) + '&background=' + accentHex + '&color=000&size=150&bold=true';
 
@@ -2196,6 +2460,10 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         if (!event.data) return;
         if (event.data.action === 'triggerTestRoulette') {
             spinWheel();
+        } else if (event.data.action === 'setRouletteTheme') {
+            if (event.data.theme && THEMES[event.data.theme]) {
+                applyTheme(event.data.theme, { broadcast: true });
+            }
         } else if (event.data.action === 'resetRoulette') {
             excludedParticipants.clear();
             extraDuplicateCounts.clear();
