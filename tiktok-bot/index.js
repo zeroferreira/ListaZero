@@ -442,7 +442,11 @@ let lastGlobalDeniedAlertAt = 0;
 let _rouletteActiveCache = { value: null, ts: 0 };
 let _rouletteLiveRealtimeActive = null;
 const ROULETTE_ACTIVE_CACHE_TTL_MS = 5000;
-let _rouletteTicketConfigCache = { cost: 75, name: 'ESPACIO EN RULETA', ts: 0 };
+let _rouletteTicketConfigCache = {
+    roulette_spin_1: { cost: 75, name: 'ESPACIO EN RULETA' },
+    roulette_spin_3: { cost: 200, name: '3 ESPACIOS EN RULETA' },
+    ts: 0
+};
 const ROULETTE_TICKET_CONFIG_TTL_MS = 2 * 60 * 1000;
 
 function getLocalDayKey() {
@@ -515,14 +519,22 @@ async function isRouletteActiveForTicket(opts = {}) {
     return resolvedActive;
 }
 
-async function getRouletteTicketConfig() {
+async function getRouletteTicketConfig(rewardId = 'roulette_spin_1') {
+    const key = rewardId === 'roulette_spin_3' ? 'roulette_spin_3' : 'roulette_spin_1';
+    const defaults = {
+        roulette_spin_1: { cost: 75, name: 'ESPACIO EN RULETA' },
+        roulette_spin_3: { cost: 200, name: '3 ESPACIOS EN RULETA' }
+    };
     const now = Date.now();
-    if (_rouletteTicketConfigCache.ts && (now - _rouletteTicketConfigCache.ts) < ROULETTE_TICKET_CONFIG_TTL_MS) {
-        return { cost: _rouletteTicketConfigCache.cost, name: _rouletteTicketConfigCache.name };
+    if (_rouletteTicketConfigCache.ts && (now - _rouletteTicketConfigCache.ts) < ROULETTE_TICKET_CONFIG_TTL_MS && _rouletteTicketConfigCache[key]) {
+        return { cost: _rouletteTicketConfigCache[key].cost, name: _rouletteTicketConfigCache[key].name };
     }
 
-    let cost = 75;
-    let name = 'ESPACIO EN RULETA';
+    const nextCache = {
+        roulette_spin_1: { ...defaults.roulette_spin_1 },
+        roulette_spin_3: { ...defaults.roulette_spin_3 },
+        ts: Date.now()
+    };
 
     if (db && typeof getDocFn === 'function' && typeof docFn === 'function') {
         try {
@@ -530,32 +542,34 @@ async function getRouletteTicketConfig() {
             if (snap && typeof snap.exists === 'function' && snap.exists()) {
                 const data = snap.data() || {};
                 if (Array.isArray(data.list)) {
-                    const item = data.list.find((r) => r && String(r.id || '') === 'roulette_spin_1');
-                    if (item) {
+                    ['roulette_spin_1', 'roulette_spin_3'].forEach((rid) => {
+                        const item = data.list.find((r) => r && String(r.id || '') === rid);
+                        if (!item) return;
                         const parsedCost = Number(item.cost);
                         if (Number.isFinite(parsedCost) && parsedCost > 0) {
-                            cost = Math.max(1, Math.floor(parsedCost));
+                            nextCache[rid].cost = Math.max(1, Math.floor(parsedCost));
                         }
                         const parsedName = String(item.name || '').trim();
                         if (parsedName) {
-                            name = parsedName;
+                            nextCache[rid].name = parsedName;
                         }
-                    }
+                    });
                 }
             }
-            _rouletteTicketConfigCache = { cost, name, ts: Date.now() };
-            return { cost, name };
+            _rouletteTicketConfigCache = nextCache;
+            return { cost: nextCache[key].cost, name: nextCache[key].name };
         } catch (e) {
-            console.warn('⚠️ [!zr ticket] Error leyendo systemConfig/rewardsConfig (usando caché/default 75):', e.message);
-            return { cost: _rouletteTicketConfigCache.cost || 75, name: _rouletteTicketConfigCache.name || 'ESPACIO EN RULETA' };
+            console.warn(`⚠️ [!zr ticket] Error leyendo systemConfig/rewardsConfig (usando caché/default para ${key}):`, e.message);
+            const fallback = _rouletteTicketConfigCache[key] || defaults[key];
+            return { cost: fallback.cost, name: fallback.name };
         }
     }
 
-    return { cost, name };
+    return { cost: defaults[key].cost, name: defaults[key].name };
 }
 
-async function getRouletteTicketCost() {
-    const cfg = await getRouletteTicketConfig();
+async function getRouletteTicketCost(rewardId = 'roulette_spin_1') {
+    const cfg = await getRouletteTicketConfig(rewardId);
     return cfg.cost;
 }
 
@@ -620,12 +634,16 @@ async function handleRouletteTicketDenied({
     currentPoints,
     nextCost,
     alreadyBought,
+    spinsRequested = 1,
+    remainingSlots = 0,
     localDayKey
 }) {
     const now = Date.now();
     const entry = rouletteDeniedSpamMap.get(userKey);
 
-    if ((entry && now < entry.mutedUntil) || (now - lastGlobalDeniedAlertAt) < GLOBAL_DENIED_ALERT_COOLDOWN_MS) {
+    // Si estaba silenciado por intentar pack x3 y ahora intenta x1 (o viceversa y ya pasó el cooldown global), permitir re-evaluar
+    const isSameOrHigherTier = !entry || !entry.lastDeniedSpins || spinsRequested >= entry.lastDeniedSpins;
+    if ((entry && now < entry.mutedUntil && isSameOrHigherTier) || (now - lastGlobalDeniedAlertAt) < GLOBAL_DENIED_ALERT_COOLDOWN_MS) {
         if (entry && now < entry.mutedUntil) {
             entry.lastCheckedAt = now;
             if (reason === 'limit_reached') {
@@ -645,15 +663,19 @@ async function handleRouletteTicketDenied({
         lastCheckedAt: now,
         mutedUntil: now + muteMs,
         reason,
+        lastDeniedSpins: spinsRequested,
         day: localDayKey
     });
     lastGlobalDeniedAlertAt = now;
 
-    const message = reason === 'limit_reached'
-        ? `✕ @${displayNameBest} · Límite ${MAX_ROULETTE_TICKETS_PER_DAY}/${MAX_ROULETTE_TICKETS_PER_DAY} alcanzado`
-        : `✕ @${displayNameBest} · Puntos insuficientes (${currentPoints}/${nextCost} pts)`;
+    let message = `✕ @${displayNameBest} · Puntos insuficientes (${currentPoints}/${nextCost} pts)`;
+    if (reason === 'limit_reached') {
+        message = `✕ @${displayNameBest} · Límite ${MAX_ROULETTE_TICKETS_PER_DAY}/${MAX_ROULETTE_TICKETS_PER_DAY} alcanzado`;
+    } else if (reason === 'limit_exceeded_pack') {
+        message = `✕ @${displayNameBest} · Solo quedan ${remainingSlots}/${MAX_ROULETTE_TICKETS_PER_DAY} (usa !zr ticket)`;
+    }
 
-    console.log(`🎟️ [!zr ticket] ✕ Denegado (${reason} | strike ${strikes} | mute ${Math.round(muteMs / 1000)}s): ${message}`);
+    console.log(`🎟️ [!zr ticket] ✕ Denegado (${reason} | x${spinsRequested} | strike ${strikes} | mute ${Math.round(muteMs / 1000)}s): ${message}`);
 
     if (db && typeof addDocFn === 'function' && typeof collectionFn === 'function' && typeof serverTimestampFn === 'function') {
         await addDocFn(collectionFn(db, 'notifications'), {
@@ -664,6 +686,8 @@ async function handleRouletteTicketDenied({
             profilePic: profilePic || '',
             currentPoints: currentPoints,
             cost: nextCost,
+            spinsRequested: spinsRequested,
+            remainingSlots: remainingSlots,
             boughtCount: alreadyBought,
             maxTickets: MAX_ROULETTE_TICKETS_PER_DAY,
             message: message,
@@ -5751,18 +5775,23 @@ function setupListeners() {
             return;
         }
 
-        // --- COMANDO DE TICKET DE RULETA (!zr ticket) ---
+        // --- COMANDOS DE TICKET DE RULETA (!zr ticket / !zr ticketx3 / !zr tickerx3) ---
         const trimmedChatMsg = String(msg || '').trim();
-        if (/^!zr\s+ticket$/i.test(trimmedChatMsg)) {
+        const isSingleTicketCmd = /^!zr\s+ticket$/i.test(trimmedChatMsg);
+        const isTripleTicketCmd = /^!zr\s+ticke[tr]\s*x\s*3$/i.test(trimmedChatMsg);
+        if (isSingleTicketCmd || isTripleTicketCmd) {
+            const rewardId = isTripleTicketCmd ? 'roulette_spin_3' : 'roulette_spin_1';
+            const spinsToAdd = isTripleTicketCmd ? 3 : 1;
+            const cmdLabel = isTripleTicketCmd ? '!zr ticketx3' : '!zr ticket';
             try {
                 const rouletteActive = await isRouletteActiveForTicket();
                 if (!rouletteActive) {
-                    console.log(`🎟️ [!zr ticket] Ignorado: la ruleta no está activa (@${displayName || userId})`);
+                    console.log(`🎟️ [${cmdLabel}] Ignorado: la ruleta no está activa (@${displayName || userId})`);
                     return;
                 }
 
                 if (!db || typeof getDoc !== 'function' || typeof doc !== 'function' || typeof collection !== 'function' || typeof writeBatch !== 'function') {
-                    console.warn(`⚠️ [!zr ticket] Firestore no disponible para procesar ticket de @${displayName || userId}`);
+                    console.warn(`⚠️ [${cmdLabel}] Firestore no disponible para procesar ticket de @${displayName || userId}`);
                     return;
                 }
 
@@ -5778,39 +5807,50 @@ function setupListeners() {
                 const existingSpamEntry = rouletteDeniedSpamMap.get(userKey);
                 if (existingSpamEntry && now < existingSpamEntry.mutedUntil) {
                     if (existingSpamEntry.reason === 'limit_reached' && existingSpamEntry.day === localDayKey) {
-                        console.log(`🔇 [!zr ticket] Anti-spam silencioso para @${displayNameBest}`);
+                        console.log(`🔇 [${cmdLabel}] Anti-spam silencioso para @${displayNameBest}`);
                         return;
                     }
                     const lastGateAt = Math.max(existingSpamEntry.lastNotifiedAt || 0, existingSpamEntry.lastCheckedAt || 0);
-                    if (existingSpamEntry.reason === 'insufficient_points' && (now - lastGateAt) < ROULETTE_INSUFFICIENT_RECHECK_MS) {
-                        console.log(`🔇 [!zr ticket] Anti-spam silencioso para @${displayNameBest}`);
+                    const sameOrHigherTier = !existingSpamEntry.lastDeniedSpins || spinsToAdd >= existingSpamEntry.lastDeniedSpins;
+                    if (
+                        sameOrHigherTier &&
+                        (existingSpamEntry.reason === 'insufficient_points' || existingSpamEntry.reason === 'limit_exceeded_pack') &&
+                        (now - lastGateAt) < ROULETTE_INSUFFICIENT_RECHECK_MS
+                    ) {
+                        console.log(`🔇 [${cmdLabel}] Anti-spam silencioso para @${displayNameBest}`);
                         return;
                     }
                 }
 
                 if (rouletteTicketLocks.has(userKey)) {
-                    console.log(`⏳ [!zr ticket] Solicitud concurrente ignorada para @${displayNameBest} (${userKey})`);
+                    console.log(`⏳ [${cmdLabel}] Solicitud concurrente ignorada para @${displayNameBest} (${userKey})`);
                     return;
                 }
 
                 rouletteTicketLocks.add(userKey);
                 try {
-                    const ticketCfg = await getRouletteTicketConfig();
-                    const baseCost = Math.max(1, Math.floor(Number(ticketCfg && ticketCfg.cost) || 75));
-                    const ticketRewardName = String((ticketCfg && ticketCfg.name) || 'ESPACIO EN RULETA').trim() || 'ESPACIO EN RULETA';
+                    const ticketCfg = await getRouletteTicketConfig(rewardId);
+                    const fallbackBaseCost = isTripleTicketCmd ? 200 : 75;
+                    const fallbackRewardName = isTripleTicketCmd ? '3 ESPACIOS EN RULETA' : 'ESPACIO EN RULETA';
+                    const baseCost = Math.max(1, Math.floor(Number(ticketCfg && ticketCfg.cost) || fallbackBaseCost));
+                    const ticketRewardName = String((ticketCfg && ticketCfg.name) || fallbackRewardName).trim() || fallbackRewardName;
 
                     const alreadyBought = await getUserRouletteTicketsToday(userKey, tiktokHandle, localDayKey);
-                    if (alreadyBought >= MAX_ROULETTE_TICKETS_PER_DAY) {
+                    const remainingSlots = Math.max(0, MAX_ROULETTE_TICKETS_PER_DAY - alreadyBought);
+                    if (alreadyBought + spinsToAdd > MAX_ROULETTE_TICKETS_PER_DAY) {
                         const limitNextCost = Math.round(baseCost * (1 + ROULETTE_TICKET_STEP_PCT * alreadyBought));
+                        const limitReason = remainingSlots === 0 ? 'limit_reached' : 'limit_exceeded_pack';
                         await handleRouletteTicketDenied({
                             userKey,
                             displayNameBest,
                             tiktokHandle,
                             profilePic,
-                            reason: 'limit_reached',
+                            reason: limitReason,
                             currentPoints: 0,
                             nextCost: limitNextCost,
                             alreadyBought,
+                            spinsRequested: spinsToAdd,
+                            remainingSlots,
                             localDayKey
                         });
                         return;
@@ -5834,6 +5874,8 @@ function setupListeners() {
                             currentPoints,
                             nextCost,
                             alreadyBought,
+                            spinsRequested: spinsToAdd,
+                            remainingSlots,
                             localDayKey
                         });
                         return;
@@ -5842,12 +5884,12 @@ function setupListeners() {
                     // Re-verificar en fresco que la ruleta siga activa justo antes de cobrar (cero cobros si se ocultó en el último instante)
                     const stillActiveBeforeCommit = await isRouletteActiveForTicket({ fresh: true });
                     if (!stillActiveBeforeCommit) {
-                        console.log(`🎟️ [!zr ticket] Cancelado antes de cobrar: la ruleta se desactivó (@${displayNameBest})`);
+                        console.log(`🎟️ [${cmdLabel}] Cancelado antes de cobrar: la ruleta se desactivó (@${displayNameBest})`);
                         return;
                     }
 
                     const newTotalPoints = Math.max(0, currentPoints - nextCost);
-                    const ticketNumber = alreadyBought + 1;
+                    const ticketNumber = alreadyBought + spinsToAdd;
                     const priceStepPct = Math.round(ROULETTE_TICKET_STEP_PCT * alreadyBought * 100);
                     const nowIso = new Date().toISOString();
 
@@ -5862,7 +5904,7 @@ function setupListeners() {
                         userKey: userKey,
                         tiktokId: tiktokHandle,
                         profilePic: profilePic || '',
-                        rewardId: 'roulette_spin_1',
+                        rewardId: rewardId,
                         rewardName: ticketRewardName,
                         cost: nextCost,
                         ticketNumber: ticketNumber,
@@ -5872,10 +5914,10 @@ function setupListeners() {
                         autoApproved: true,
                         processedAt: nowIso,
                         timestamp: nowIso,
-                        description: `Compra de 1 espacio en la ruleta mediante !zr ticket (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}, ${nextCost} pts).`,
+                        description: `Compra de ${spinsToAdd === 1 ? '1 espacio' : `${spinsToAdd} espacios`} en la ruleta mediante ${cmdLabel} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}, ${nextCost} pts).`,
                         day: localDayKey,
-                        rouletteSpinsTotal: 1,
-                        rouletteSpinsRemaining: 1,
+                        rouletteSpinsTotal: spinsToAdd,
+                        rouletteSpinsRemaining: spinsToAdd,
                         source: 'tiktok_chat'
                     });
 
@@ -5900,15 +5942,17 @@ function setupListeners() {
                                 syncedTiktokHandle = true;
                             }
                         } catch (syncHandleErr) {
-                            console.warn(`⚠️ [!zr ticket] No se pudo verificar userStats/${tiktokHandle}:`, syncHandleErr.message);
+                            console.warn(`⚠️ [${cmdLabel}] No se pudo verificar userStats/${tiktokHandle}:`, syncHandleErr.message);
                         }
                     }
 
-                    // c) Notificación visual en notifications
+                    // c) Notificación visual en notifications (mostrada en verde bajo el nombre en la ruleta)
                     const notifRef = doc(collection(db, 'notifications'));
                     batch.set(notifRef, {
                         type: 'reward',
                         subtype: 'roulette_ticket',
+                        rewardId: rewardId,
+                        spinsAdded: spinsToAdd,
                         user: displayNameBest,
                         uniqueId: tiktokHandle,
                         profilePic: profilePic || '',
@@ -5917,7 +5961,7 @@ function setupListeners() {
                         remainingPoints: newTotalPoints,
                         ticketNumber: ticketNumber,
                         maxTickets: MAX_ROULETTE_TICKETS_PER_DAY,
-                        message: `✓ @${displayNameBest} +1 espacio (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}) · -${nextCost} pts`,
+                        message: `✓ @${displayNameBest} +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}) · -${nextCost} pts`,
                         timestamp: serverTimestamp()
                     });
 
@@ -5936,12 +5980,12 @@ function setupListeners() {
                         }
                     }
 
-                    console.log(`🎟️ [!zr ticket] ✅ @${displayNameBest} agregó 1 espacio (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}, +${priceStepPct}%) · -${nextCost} pts | saldo: ${currentPoints} -> ${newTotalPoints}`);
+                    console.log(`🎟️ [${cmdLabel}] ✅ @${displayNameBest} agregó +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}, +${priceStepPct}%) · -${nextCost} pts | saldo: ${currentPoints} -> ${newTotalPoints}`);
                 } finally {
                     rouletteTicketLocks.delete(userKey);
                 }
             } catch (e) {
-                console.error(`❌ [!zr ticket] Error procesando compra de espacio para @${displayName || userId}:`, e);
+                console.error(`❌ [${cmdLabel}] Error procesando compra de espacio para @${displayName || userId}:`, e);
             }
             return;
         }

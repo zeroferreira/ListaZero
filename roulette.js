@@ -1272,9 +1272,13 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
               } else if (data.type === 'roulette_ticket_denied') {
                 if (overlayEnabled !== false) {
                   const u = String(data.user || data.uniqueId || 'Usuario').trim();
-                  const msgText = data.reason === 'limit_reached'
-                    ? `${u} · Límite ${Number(data.maxTickets || 10)}/${Number(data.maxTickets || 10)} alcanzado`
-                    : `${u} · Puntos insuficientes (${Number(data.currentPoints || 0)}/${Number(data.cost || 75)} pts)`;
+                  const maxT = Number(data.maxTickets || 10);
+                  let msgText = `${u} · Puntos insuficientes (${Number(data.currentPoints || 0)}/${Number(data.cost || 75)} pts)`;
+                  if (data.reason === 'limit_reached') {
+                    msgText = `${u} · Límite ${maxT}/${maxT} alcanzado`;
+                  } else if (data.reason === 'limit_exceeded_pack') {
+                    msgText = `${u} · Solo quedan ${Number(data.remainingSlots || 0)}/${maxT} (usa !zr ticket)`;
+                  }
                   showRouletteTicketFeedback('denied', msgText);
                 }
               }
