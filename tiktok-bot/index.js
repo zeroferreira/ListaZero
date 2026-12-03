@@ -1,5 +1,149 @@
 
-const { WebcastPushConnection } = require('tiktok-live-connector');
+const { WebcastPushConnection: _BaseWebcastPushConnection } = require('tiktok-live-connector');
+
+// Parche compatible con tiktok-live-connector v2.1.1-beta1:
+// El convertidor legacy (_legacy/data-converter.js) lee badgeSceneType/privilegeLogExtra en vez de badgeScene/logExtra
+// y borra data.user antes de emitir, perdiendo fansClub/subscribeInfo/memberLevel y omitiendo eventos de suscripción.
+function parseBadgeNumericLevel(badge) {
+    if (!badge || typeof badge !== 'object') return 0;
+    const candidates = [
+        badge.level,
+        badge.logExtra && badge.logExtra.level,
+        badge.privilegeLogExtra && badge.privilegeLogExtra.level,
+        badge.combine && badge.combine.profileCardPanel && badge.combine.profileCardPanel.profileContent && badge.combine.profileCardPanel.profileContent.numberConfig && badge.combine.profileCardPanel.profileContent.numberConfig.number,
+        badge.combine && badge.combine.str,
+        badge.str && badge.str.str,
+        badge.text && badge.text.defaultPattern
+    ];
+    if (badge.text && Array.isArray(badge.text.pieces)) {
+        candidates.push(...badge.text.pieces);
+    }
+    let best = 0;
+    for (const raw of candidates) {
+        if (raw === undefined || raw === null || raw === '') continue;
+        const direct = Number(raw);
+        if (Number.isFinite(direct) && direct > 0 && direct <= 200) {
+            if (direct > best) best = Math.floor(direct);
+            continue;
+        }
+        const m = String(raw).match(/(?:^|\D)(\d{1,3})(?:\D|$)/);
+        if (m) {
+            const parsed = Number(m[1]);
+            if (Number.isFinite(parsed) && parsed > 0 && parsed <= 200 && parsed > best) {
+                best = Math.floor(parsed);
+            }
+        }
+    }
+    return best;
+}
+
+function extractRawV2UserMeta(rawUser) {
+    let memberLevel = 0;
+    let gifterLevel = 0;
+    let isSubscriber = false;
+    let isFansClub = false;
+    if (!rawUser || typeof rawUser !== 'object') {
+        return { memberLevel, gifterLevel, isSubscriber, isFansClub };
+    }
+    try {
+        if (rawUser.fansClub && rawUser.fansClub.data) {
+            const lvl = Number(rawUser.fansClub.data.level || 0);
+            if (Number.isFinite(lvl) && lvl > memberLevel) memberLevel = Math.floor(lvl);
+            if (Number(rawUser.fansClub.data.userFansClubStatus) === 1 || lvl > 0) isFansClub = true;
+        }
+        if (rawUser.fansClub && rawUser.fansClub.preferData && typeof rawUser.fansClub.preferData === 'object') {
+            Object.values(rawUser.fansClub.preferData).forEach((entry) => {
+                if (!entry) return;
+                const lvl = Number(entry.level || 0);
+                if (Number.isFinite(lvl) && lvl > memberLevel) memberLevel = Math.floor(lvl);
+                if (Number(entry.userFansClubStatus) === 1 || lvl > 0) isFansClub = true;
+            });
+        }
+        if (rawUser.fansClubInfo) {
+            const fl = Number(rawUser.fansClubInfo.fansLevel || 0);
+            if (Number.isFinite(fl) && fl > memberLevel) memberLevel = Math.floor(fl);
+            if (fl > 0) isFansClub = true;
+        }
+    } catch (_) {}
+    try {
+        if (rawUser.isSubscriberOfAnchor === true) isSubscriber = true;
+        if (rawUser.subscribeInfo && (rawUser.subscribeInfo.isSubscribedToAnchor === true || rawUser.subscribeInfo.isSubscribe === true)) {
+            isSubscriber = true;
+        }
+    } catch (_) {}
+    try {
+        const honorLvl = Number((rawUser.userHonor && rawUser.userHonor.level) || (rawUser.payGrade && rawUser.payGrade.level) || 0);
+        if (Number.isFinite(honorLvl) && honorLvl > gifterLevel) gifterLevel = Math.floor(honorLvl);
+    } catch (_) {}
+    try {
+        if (Array.isArray(rawUser.badges)) {
+            for (const badge of rawUser.badges) {
+                if (!badge || typeof badge !== 'object') continue;
+                const scene = Number(badge.badgeScene !== undefined ? badge.badgeScene : badge.badgeSceneType);
+                if (scene === 4 || scene === 7) {
+                    isSubscriber = true;
+                    const lvl = parseBadgeNumericLevel(badge);
+                    if (lvl > memberLevel) memberLevel = lvl;
+                } else if (scene === 10) {
+                    isFansClub = true;
+                    const lvl = parseBadgeNumericLevel(badge);
+                    if (lvl > memberLevel) memberLevel = lvl;
+                } else if (scene === 8) {
+                    const lvl = parseBadgeNumericLevel(badge);
+                    if (lvl > gifterLevel) gifterLevel = lvl;
+                }
+            }
+        }
+    } catch (_) {}
+    if (memberLevel > 0) isFansClub = true;
+    return { memberLevel, gifterLevel, isSubscriber, isFansClub };
+}
+
+class WebcastPushConnection extends _BaseWebcastPushConnection {
+    async processProtoMessageFetchResult(fetchResult) {
+        const subMessages = [];
+        try {
+            if (fetchResult && Array.isArray(fetchResult.messages)) {
+                for (const message of fetchResult.messages) {
+                    const d = message && message.decodedData && message.decodedData.data;
+                    if (!d || typeof d !== 'object') continue;
+                    const rawUser = d.user || (d.fansLevelParam && d.fansLevelParam.user) || (d.userGradeParam && d.userGradeParam.user);
+                    if (rawUser) {
+                        const meta = extractRawV2UserMeta(rawUser);
+                        if (meta.memberLevel > 0) d._v2MemberLevel = meta.memberLevel;
+                        if (meta.gifterLevel > 0) d._v2GifterLevel = meta.gifterLevel;
+                        if (meta.isSubscriber) d._v2IsSubscriber = true;
+                        if (meta.isFansClub) d._v2IsFansClub = true;
+                        if (!d.user) d.user = rawUser;
+                    }
+                    if (d.fansLevelParam && Number(d.fansLevelParam.currentFansLevel || d.fansLevelParam.fansLevel || 0) > 0) {
+                        const fl = Math.floor(Number(d.fansLevelParam.currentFansLevel || d.fansLevelParam.fansLevel));
+                        d._v2MemberLevel = Math.max(Number(d._v2MemberLevel || 0), fl);
+                        d._v2IsFansClub = true;
+                    }
+                    const isBarrageSub = message.type === 'WebcastBarrageMessage' && (
+                        Number(d.msgType) === 4 ||
+                        Number(d.msgType) === 7 ||
+                        Boolean(d.subscribeGiftParam) ||
+                        String((d.content && d.content.displayType) || '').includes('ttlive_superFan')
+                    );
+                    if (message.type === 'WebcastSubNotifyMessage' || message.type === 'WebcastSuperFanMessage' || isBarrageSub) {
+                        subMessages.push(d);
+                    }
+                }
+            }
+        } catch (_) {}
+
+        const res = await super.processProtoMessageFetchResult(fetchResult);
+
+        try {
+            for (const subData of subMessages) {
+                this.emit('subscribe', subData);
+            }
+        } catch (_) {}
+        return res;
+    }
+}
 const axios = require('axios');
 const { io } = require('socket.io-client');
 const express = require('express');
@@ -4507,47 +4651,71 @@ const profilePicCache = new Set();
 const userMetadataCache = new Map(); // userId -> { memberLevel, gifterLevel, isSubscriber, displayName, profilePic }
 
 function extractUserLevels(data) {
-    let memberLevel = Number(data.teamMemberLevel || data.memberLevel || (data.user && (data.user.teamMemberLevel || data.user.memberLevel)) || 0);
-    let gifterLevel = Number(data.gifterLevel || (data.user && data.user.payGrade) || 0);
-    
+    if (!data || typeof data !== 'object') {
+        return { memberLevel: 0, gifterLevel: 0, isSubscriber: false, isFansClub: false };
+    }
+    let memberLevel = Math.max(
+        Number(data._v2MemberLevel || 0) || 0,
+        Number(data.teamMemberLevel || 0) || 0,
+        Number(data.memberLevel || 0) || 0,
+        Number((data.user && (data.user.teamMemberLevel || data.user.memberLevel)) || 0) || 0
+    );
+    let gifterLevel = Math.max(
+        Number(data._v2GifterLevel || 0) || 0,
+        Number(data.gifterLevel || 0) || 0,
+        Number((data.user && data.user.payGrade) || 0) || 0
+    );
+    let isSubscriber = Boolean(data._v2IsSubscriber === true || data.isSubscriber === true || data.isSubscriberOfAnchor === true);
+    let isFansClub = Boolean(data._v2IsFansClub === true || memberLevel > 0);
+
+    if (data.user) {
+        const rawMeta = extractRawV2UserMeta(data.user);
+        if (rawMeta.memberLevel > memberLevel) memberLevel = rawMeta.memberLevel;
+        if (rawMeta.gifterLevel > gifterLevel) gifterLevel = rawMeta.gifterLevel;
+        if (rawMeta.isSubscriber) isSubscriber = true;
+        if (rawMeta.isFansClub) isFansClub = true;
+    }
+
     const badgeSources = [];
     if (Array.isArray(data.badges)) badgeSources.push(...data.badges);
+    if (Array.isArray(data.userBadges)) badgeSources.push(...data.userBadges);
     if (data.user && Array.isArray(data.user.badges)) badgeSources.push(...data.user.badges);
-    
+
     for (const badge of badgeSources) {
-        if (!badge) continue;
-        
+        if (!badge || typeof badge !== 'object') continue;
+        const scene = Number(badge.badgeScene !== undefined ? badge.badgeScene : badge.badgeSceneType);
         const badgeNameStr = (badge.name || badge.label || badge.title || badge.badgeName || '').toLowerCase();
-        
-        // 1. Club de Fans o Suscriptor (badgeSceneType 10, type 'member'/'subscriber', o nombre con 'fans'/'team'/'member'/'subscriber'/'suscriptor')
-        if (badge.badgeSceneType === 10 || 
-            badge.type === 'member' || 
-            badge.type === 'subscriber' ||
-            badgeNameStr.includes('team') || 
-            badgeNameStr.includes('fan') || 
+        const badgeLvl = parseBadgeNumericLevel(badge);
+
+        if (scene === 4 || scene === 7 || badge.type === 'subscriber' || badgeNameStr.includes('subscriber') || badgeNameStr.includes('suscriptor')) {
+            isSubscriber = true;
+            if (badgeLvl > memberLevel) memberLevel = badgeLvl;
+        }
+
+        // 1. Club de Fans o Miembro (scene 10, type 'member', o nombre con 'fans'/'team'/'member')
+        if (scene === 10 ||
+            badge.type === 'member' ||
+            badgeNameStr.includes('team') ||
+            badgeNameStr.includes('fan') ||
             badgeNameStr.includes('member') ||
-            badgeNameStr.includes('subscriber') ||
-            badgeNameStr.includes('suscriptor') ||
             (badge.displayType && badge.displayType === 10)
         ) {
-            if (badge.level > 0 && badge.level > memberLevel) {
-                memberLevel = Number(badge.level);
-            }
+            isFansClub = true;
+            if (badgeLvl > memberLevel) memberLevel = badgeLvl;
         }
-        
-        // 2. Gifter Level (badgeSceneType 8 o nombre con 'gifter')
-        if (badge.badgeSceneType === 8 || 
-            badge.type === 'gifter' || 
+
+        // 2. Gifter Level (scene 8 o nombre con 'gifter')
+        if (scene === 8 ||
+            badge.type === 'gifter' ||
             badgeNameStr.includes('gift') ||
             badgeNameStr.includes('gifter')
         ) {
-            if (badge.level > 0 && badge.level > gifterLevel) {
-                gifterLevel = Number(badge.level);
-            }
+            if (badgeLvl > gifterLevel) gifterLevel = badgeLvl;
         }
     }
-    
-    return { memberLevel, gifterLevel };
+
+    if (memberLevel > 0) isFansClub = true;
+    return { memberLevel, gifterLevel, isSubscriber, isFansClub };
 }
 
 function extractUserInfo(data) {
@@ -4599,6 +4767,14 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
     }
     
     const cached = userMetadataCache.get(userId);
+    // Nunca degradar en memoria un memberLevel o gifterLevel ya conocido
+    if (fields.memberLevel !== undefined && cached && Number(cached.memberLevel || 0) > fields.memberLevel) {
+        fields.memberLevel = Number(cached.memberLevel || 0);
+    }
+    if (fields.gifterLevel !== undefined && cached && Number(cached.gifterLevel || 0) > fields.gifterLevel) {
+        fields.gifterLevel = Number(cached.gifterLevel || 0);
+    }
+
     const hasMlChanged = fields.memberLevel !== undefined && (!cached || cached.memberLevel !== fields.memberLevel);
     const hasGlChanged = fields.gifterLevel !== undefined && (!cached || cached.gifterLevel !== fields.gifterLevel);
     const hasSubChanged = fields.isSubscriber !== undefined && (!cached || cached.isSubscriber !== fields.isSubscriber);
@@ -4616,6 +4792,29 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
         const key = resolved.userKey || userId;
         
         const userRef = doc(db, 'userStats', key);
+
+        // Si vamos a escribir memberLevel o gifterLevel y aún no tenemos caché de este usuario,
+        // consultar Firestore una sola vez para JAMAŚ degradar un nivel más alto guardado previamente.
+        if (!cached && (fields.memberLevel !== undefined || fields.gifterLevel !== undefined)) {
+            try {
+                const existingSnap = await getDocFn(userRef);
+                if (existingSnap && typeof existingSnap.exists === 'function' && existingSnap.exists()) {
+                    const existingData = existingSnap.data() || {};
+                    const dbMl = Number(existingData.memberLevel || 0);
+                    const dbGl = Number(existingData.gifterLevel || 0);
+                    if (fields.memberLevel !== undefined && dbMl > fields.memberLevel) {
+                        fields.memberLevel = dbMl;
+                    }
+                    if (fields.gifterLevel !== undefined && dbGl > fields.gifterLevel) {
+                        fields.gifterLevel = dbGl;
+                    }
+                    if (existingData.isSubscriber === true) {
+                        fields.isSubscriber = true;
+                    }
+                }
+            } catch (_) {}
+        }
+
         const updateData = {
             lastSeen: serverTimestamp(),
             displayName: displayName,
@@ -4634,19 +4833,23 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
         await setDoc(userRef, updateData, { merge: true });
         
         // Actualizar cache local (con límite FIFO de 5000 usuarios)
+        const nextCacheEntry = {
+            memberLevel: Math.max(Number(fields.memberLevel || 0), Number(cached?.memberLevel || 0)),
+            gifterLevel: Math.max(Number(fields.gifterLevel || 0), Number(cached?.gifterLevel || 0)),
+            isSubscriber: Boolean(fields.isSubscriber || cached?.isSubscriber),
+            displayName: displayName,
+            profilePic: url || cached?.profilePic || ''
+        };
         if (userMetadataCache.size >= 5000 && !userMetadataCache.has(userId)) {
             const firstKey = userMetadataCache.keys().next().value;
             userMetadataCache.delete(firstKey);
         }
-        userMetadataCache.set(userId, {
-            memberLevel: fields.memberLevel ?? cached?.memberLevel ?? 0,
-            gifterLevel: fields.gifterLevel ?? cached?.gifterLevel ?? 0,
-            isSubscriber: fields.isSubscriber ?? cached?.isSubscriber ?? false,
-            displayName: displayName,
-            profilePic: url || cached?.profilePic || ''
-        });
+        userMetadataCache.set(userId, nextCacheEntry);
+        if (key !== userId) {
+            userMetadataCache.set(key, nextCacheEntry);
+        }
         
-        console.log(`👤 Metadatos y nivel de miembro actualizados en DB para @${userId} (memberLevel: ${fields.memberLevel || 0})`);
+        console.log(`👤 Metadatos y nivel de miembro actualizados en DB para @${userId} (memberLevel: ${nextCacheEntry.memberLevel || 0})`);
     } catch (e) {
         console.error(`Error actualizando metadatos de ${displayName}:`, e);
     }
@@ -4754,8 +4957,6 @@ function setupListeners() {
     tiktokLiveConnection.removeAllListeners();
 
     async function handleSubscription(data) {
-        if (overlayAlertsConfig.enableSubscribeAlert === false) return;
-
         const { uniqueId: uid, nickname: displayName, profilePictureUrl: profilePic } = extractUserInfo(data);
         if (!uid) return;
         
@@ -4766,29 +4967,49 @@ function setupListeners() {
         const subLevel = parsedMemberLevel || Number(data.subMonth || 0);
         console.log(`⭐ @${uid} se suscribió! (nivel: ${subLevel || '—'})`);
 
-        // ── Guardar membresía en userStats ──────────────────────────────────────
+        // ── Guardar membresía en userStats (siempre, aunque la alerta visual esté desactivada) ──
         if (db) {
             try {
                 const { doc, setDoc, serverTimestamp: sts } = require('firebase/firestore');
                 const resolved = await getCanonicalUserKey(uid, displayName);
-                const userRef = doc(db, 'userStats', resolved.userKey || uid);
-                const cached = userMetadataCache.get(resolved.userKey || uid);
-                const currentMemberLvl = cached?.memberLevel || 0;
+                const key = resolved.userKey || uid;
+                const userRef = doc(db, 'userStats', key);
+                const cached = userMetadataCache.get(key) || userMetadataCache.get(uid);
+                let existingLvl = Number(cached?.memberLevel || 0);
+                if (existingLvl === 0) {
+                    try {
+                        const existingSnap = await getDocFn(userRef);
+                        if (existingSnap && typeof existingSnap.exists === 'function' && existingSnap.exists()) {
+                            existingLvl = Number((existingSnap.data() || {}).memberLevel || 0);
+                        }
+                    } catch (_) {}
+                }
+                const nextMemberLevel = Math.max(subLevel || 0, existingLvl, 1);
                 const memberData = {
                     isSubscriber: true,
                     lastSeen: sts(),
                     displayName,
-                    memberLevel: Math.max(subLevel || 0, currentMemberLvl, 1)
+                    memberLevel: nextMemberLevel
                 };
                 if (parsedGifterLevel > 0) memberData.gifterLevel = parsedGifterLevel;
                 if (profilePic) memberData.profilePic = profilePic;
                 await setDoc(userRef, memberData, { merge: true });
+
+                userMetadataCache.set(key, {
+                    memberLevel: nextMemberLevel,
+                    gifterLevel: Math.max(parsedGifterLevel || 0, Number(cached?.gifterLevel || 0)),
+                    isSubscriber: true,
+                    displayName,
+                    profilePic: profilePic || cached?.profilePic || ''
+                });
 
                 console.log(`💾 Membresía guardada para @${uid} (memberLevel: ${memberData.memberLevel})`);
             } catch (e) {
                 console.error('Error guardando membresía en userStats:', e);
             }
         }
+
+        if (overlayAlertsConfig.enableSubscribeAlert === false) return;
 
         // ─── TIMER EXTENSION: suscripción ───
         if (timerState.state === 'running' && timerState.endsAt && Number(timerState.secondsPerSubscribe) > 0) {
@@ -5285,9 +5506,9 @@ function setupListeners() {
             saveTimerToFirestore().catch(() => {});
         }
         // Actualizar foto de perfil y metadatos de membresía en segundo plano
+        const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsSubscriber, isFansClub: parsedIsFansClub } = extractUserLevels(data);
         const memberFields = {};
-        if (data.isSubscriber === true) memberFields.isSubscriber = true;
-        const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel } = extractUserLevels(data);
+        if (parsedIsSubscriber || parsedIsFansClub) memberFields.isSubscriber = true;
         if (parsedMemberLevel > 0) memberFields.memberLevel = parsedMemberLevel;
         if (parsedGifterLevel > 0) memberFields.gifterLevel = parsedGifterLevel;
         updateUserProfilePic(userId, displayName, profilePic || null, memberFields);
@@ -5297,9 +5518,9 @@ function setupListeners() {
         // console.log(`[CHAT] ${user}: ${msg}`); 
 
         // --- USAR CONFIGURACIÓN DINÁMICA ---
-        const isSubscriber = data.isSubscriber && config.allowSubscribers;
+        const isSubscriber = parsedIsSubscriber && config.allowSubscribers;
         const isModerator = data.isModerator && config.allowModerators;
-        const isSuperFanRaw = (data.isSubscriber === true) || (Number(data.memberLevel || 0) > 0);
+        const isSuperFanRaw = parsedIsSubscriber || parsedIsFansClub || (parsedMemberLevel > 0);
         const isSuperFan = isSuperFanRaw && config.allowSuperFans;
         const isFollower = data.isFollower || (data.followInfo && (data.followInfo.followStatus === 1 || data.followInfo.followStatus === 2));
         
@@ -6083,20 +6304,30 @@ function setupListeners() {
             console.error('Error writing diagnostic gift log:', e);
         }
 
-        const giftId = String(data.giftId || data.gift?.id || data.gift?.giftId || 'gift');
+        const giftId = String(data.giftId || data.gift?.id || data.gift?.giftId || data.gift?.gift_id || 'gift');
         const groupId = String(data.groupId || data.gift?.groupId || data.giftDetails?.groupId || '');
-        const giftName = data.giftName || data.gift?.name || data.gift?.giftName || '';
+        const giftName = data.giftName || data.giftDetails?.giftName || data.extendedGiftInfo?.name || data.gift?.name || data.gift?.giftName || '';
         const giftKey = normalizeComparableText(giftName);
-        const coins = Number(data.diamondCount || data.gift?.diamondCount || data.giftDetails?.diamondCount || 0) || 0;
+        const coins = Number(
+            data.diamondCount ||
+            data.giftDetails?.diamondCount ||
+            data.extendedGiftInfo?.diamond_count ||
+            data.gift?.diamondCount ||
+            0
+        ) || 0;
         const newCount = Math.max(1, Number(data.repeatCount || data.repeatcount || (data.gift && data.gift.repeat_count) || 1) || 1);
 
         const rawGiftType = data.giftType !== undefined
             ? data.giftType
             : (data.gift && data.gift.gift_type !== undefined
                 ? data.gift.gift_type
-                : (data.giftDetails && data.giftDetails.gift_type !== undefined
-                    ? data.giftDetails.gift_type
-                    : 1));
+                : (data.giftDetails && data.giftDetails.giftType !== undefined
+                    ? data.giftDetails.giftType
+                    : (data.giftDetails && data.giftDetails.gift_type !== undefined
+                        ? data.giftDetails.gift_type
+                        : (data.extendedGiftInfo && data.extendedGiftInfo.type !== undefined
+                            ? data.extendedGiftInfo.type
+                            : 1))));
         const isGiftType1 = Number(rawGiftType) === 1;
         const isRepeatEnd = Boolean(
             data.repeatEnd === true || 
@@ -6106,7 +6337,13 @@ function setupListeners() {
             (data.gift && data.gift.repeat_end === 1)
         );
         const isGiftFinal = !isGiftType1 || isRepeatEnd;
-        const isQuiereme = (giftKey === 'heartme' || giftKey === 'quiereme' || Number(giftId) === 7934);
+        const isQuiereme = (
+            giftKey === 'heartme' ||
+            giftKey === 'quiereme' ||
+            giftKey.includes('heartme') ||
+            giftKey.includes('quiereme') ||
+            Number(giftId) === 7934
+        );
 
         // ── SEGUIMIENTO PRECISO DE RACHAS (STREAKS) ──
         if (!global.activeGiftStreaks) {
@@ -6180,20 +6417,21 @@ function setupListeners() {
             }
         }
         
-        // Actualizar foto de perfil
-        if (profilePic) {
+        // Actualizar foto de perfil y niveles reales (incluso si profilePic viene vacío)
+        const giftLevels = extractUserLevels(data);
+        if (profilePic || giftLevels.memberLevel > 0 || giftLevels.gifterLevel > 0 || giftLevels.isSubscriber || giftLevels.isFansClub) {
             const extra = {};
-            if (data.isSubscriber === true) extra.isSubscriber = true;
-            const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel } = extractUserLevels(data);
-            if (parsedMemberLevel > 0) extra.memberLevel = parsedMemberLevel;
-            if (parsedGifterLevel > 0) extra.gifterLevel = parsedGifterLevel;
-            updateUserProfilePic(uid, displayName, profilePic, extra);
+            if (giftLevels.isSubscriber || giftLevels.isFansClub) extra.isSubscriber = true;
+            if (giftLevels.memberLevel > 0) extra.memberLevel = giftLevels.memberLevel;
+            if (giftLevels.gifterLevel > 0) extra.gifterLevel = giftLevels.gifterLevel;
+            updateUserProfilePic(uid, displayName, profilePic || null, extra);
         }
 
         // Marcar presencia activa en el live
         markUserPresent(uid);
 
-        const totalCoinsFromDelta = coins * delta;
+        const effectiveCoins = isQuiereme ? Math.max(1, coins) : coins;
+        const totalCoinsFromDelta = effectiveCoins * delta;
         if (totalCoinsFromDelta > 0) {
             const currentAmount = sessionDonations.get(uid) || 0;
             sessionDonations.set(uid, currentAmount + totalCoinsFromDelta);
@@ -6232,7 +6470,8 @@ function setupListeners() {
             try {
                 const resolved = await getCanonicalUserKey(uid, displayName);
                 const userKey = resolved.userKey || uid;
-                const quiereCoins = coins * delta;
+                const quiereUnitCoins = Math.max(1, Number(coins) || 1);
+                const quiereCoins = quiereUnitCoins * delta;
                 const quiereRef = doc(db, 'userStats', userKey);
                 const quiereData = {
                     quiereCount: increment(delta),
@@ -6242,25 +6481,34 @@ function setupListeners() {
                 };
                 if (profilePic) quiereData.profilePic = profilePic;
                 
-                // Forzar suscripción activa a nivel 1 al mandar Quiéreme (Heart Me)
+                // Marcar membresía activa al mandar Quiéreme (Heart Me) SIN degradar jamás un nivel más alto guardado en Firestore
                 quiereData.isSubscriber = true;
                 
-                // Mapear nivel de miembro de TikTok usando la función robusta extractUserLevels
                 const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel } = extractUserLevels(data);
-                const cached = userMetadataCache.get(userKey);
-                const currentMemberLvl = cached?.memberLevel || 0;
-                
-                if (parsedMemberLevel > 0) {
-                    quiereData.memberLevel = Math.max(parsedMemberLevel, currentMemberLvl, 1);
-                } else if (currentMemberLvl > 0) {
-                    quiereData.memberLevel = currentMemberLvl;
-                } else {
-                    quiereData.memberLevel = 1;
+                const cached = userMetadataCache.get(userKey) || userMetadataCache.get(uid);
+                let existingMemberLvl = Number(cached?.memberLevel || 0);
+                if (existingMemberLvl === 0) {
+                    try {
+                        const existingSnap = await getDocFn(quiereRef);
+                        if (existingSnap && typeof existingSnap.exists === 'function' && existingSnap.exists()) {
+                            existingMemberLvl = Number((existingSnap.data() || {}).memberLevel || 0);
+                        }
+                    } catch (_) {}
                 }
+
+                const safeMemberLvl = Math.max(parsedMemberLevel || 0, existingMemberLvl || 0, 1);
+                quiereData.memberLevel = safeMemberLvl;
                 if (parsedGifterLevel > 0) quiereData.gifterLevel = parsedGifterLevel;
                 
                 await setDoc(quiereRef, quiereData, { merge: true });
-                console.log(`💜 Top Quiéreme: @${displayName} +${delta} (${quiereCoins} coins)`);
+                userMetadataCache.set(userKey, {
+                    memberLevel: safeMemberLvl,
+                    gifterLevel: Math.max(parsedGifterLevel || 0, Number(cached?.gifterLevel || 0)),
+                    isSubscriber: true,
+                    displayName: displayName,
+                    profilePic: profilePic || cached?.profilePic || ''
+                });
+                console.log(`💜 Top Quiéreme: @${displayName} +${delta} (${quiereCoins} coins | Nv.${safeMemberLvl})`);
             } catch (e) {
                 console.error('Error acumulando Top Quiéreme:', e);
             }
@@ -6303,15 +6551,18 @@ function setupListeners() {
                         }
                     }
 
+                    const resolvedGiftName = giftName || (isQuiereme ? 'Heart Me' : 'Regalo');
                     await addDoc(collection(db, 'notifications'), {
                         type: 'gift',
                         user: displayName,
                         uniqueId: uid,
                         profilePic: profilePic || '',
-                        giftName: giftName,
+                        giftId: Number(giftId) || giftId,
+                        giftName: resolvedGiftName,
+                        isQuiereme: isQuiereme,
                         giftIcon: data.giftPictureUrl || '',
                         giftLocalIcon: giftLocalIcon || '',
-                        coins: totalCoins,
+                        coins: isQuiereme ? Math.max(actualCount, totalCoins) : totalCoins,
                         repeatCount: actualCount,
                         message: customMsg,
                         timestamp: serverTimestamp()
@@ -6377,13 +6628,14 @@ function setupListeners() {
                     giftUpdateData.totalPoints = increment(pointsFromGift);
                     giftUpdateData.totalGiftPoints = increment(pointsFromGift);
                 }
-                // Persistir membresía si viene en el evento de regalo
-                if (data.isSubscriber === true) giftUpdateData.isSubscriber = true;
-                
-                // Usar extractUserLevels para leer de forma robusta la insignia del club de fans / nivel de miembro
-                const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel } = extractUserLevels(data);
-                if (parsedMemberLevel > 0) giftUpdateData.memberLevel = parsedMemberLevel;
-                if (parsedGifterLevel > 0) giftUpdateData.gifterLevel = parsedGifterLevel;
+                // Persistir membresía si viene en el evento de regalo (sin degradar niveles ya conocidos)
+                const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsSub, isFansClub: parsedIsFan } = extractUserLevels(data);
+                if (parsedIsSub || parsedIsFan) giftUpdateData.isSubscriber = true;
+                const cachedGiftMeta = userMetadataCache.get(userKey) || userMetadataCache.get(uid);
+                const cachedMl = Number(cachedGiftMeta?.memberLevel || 0);
+                const cachedGl = Number(cachedGiftMeta?.gifterLevel || 0);
+                if (parsedMemberLevel > 0 && parsedMemberLevel >= cachedMl) giftUpdateData.memberLevel = parsedMemberLevel;
+                if (parsedGifterLevel > 0 && parsedGifterLevel >= cachedGl) giftUpdateData.gifterLevel = parsedGifterLevel;
                 
                 await setDoc(userRef, giftUpdateData, { merge: true });
 

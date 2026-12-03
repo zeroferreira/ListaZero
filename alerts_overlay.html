@@ -1260,7 +1260,10 @@
                             const _giftKey = String(data.giftName || '').toLowerCase()
                                 .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
                                 .replace(/[^a-z0-9]+/g, '').trim();
-                            const _isQuiereme = (data.type === 'gift' && (_giftKey === 'heartme' || _giftKey === 'quiereme'));
+                            const _isQuiereme = (
+                                data.type === 'gift' &&
+                                (data.isQuiereme === true || Number(data.giftId) === 7934 || _giftKey === 'heartme' || _giftKey === 'quiereme')
+                            );
 
                             if (urlType === 'quiereme') {
                                 // Solo Quiéreme exacto
@@ -2319,7 +2322,7 @@
                 } else if (type === 'gift') {
                     const giftName = String(data.giftName || '').toLowerCase().trim();
                     const giftKey = giftName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '').trim();
-                    const isQuiereme = (giftKey === 'heartme' || giftKey === 'quiereme');
+                    const isQuiereme = (data.isQuiereme === true || Number(data.giftId) === 7934 || giftKey === 'heartme' || giftKey === 'quiereme');
                     if (isQuiereme) {
                         // Reproducir el video Quiéreme de forma discreta y elegante usando configuración
                         const config = window.overlayAlertsConfig || {};
@@ -2335,6 +2338,8 @@
                         if (videoUrl.startsWith('/')) {
                             if (window.location.protocol === 'file:') {
                                 videoUrl = 'http://localhost:3000' + videoUrl;
+                            } else if (window.location.hostname.endsWith('github.io') && videoUrl === '/quiereme-video') {
+                                videoUrl = './QUIEREME.mp4';
                             } else {
                                 videoUrl = window.location.origin + videoUrl;
                             }
@@ -2343,6 +2348,10 @@
                         console.log('[Quiéreme] Reproduciendo video URL:', videoUrl, '| config.quieremeVideoUrl:', cfgUrl);
                         
                         const safeVideoUrl = String(videoUrl || '').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        const isMovVideo = /\.mov(\?|$)/i.test(videoUrl);
+                        const primaryMime = isMovVideo ? 'video/quicktime' : 'video/mp4';
+                        const secondaryMime = isMovVideo ? 'video/mp4' : 'video/quicktime';
+                        const $videoContainer = $("<div>").addClass("quiereme-video-container");
                         $videoContainer.html(`
                             <video id="quieremeVideo" autoplay playsinline muted loop style="display: none;">
                                 <source src="${safeVideoUrl}" type="${primaryMime}">
@@ -2351,14 +2360,21 @@
                             <canvas id="quieremeCanvas" width="140" height="140" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;"></canvas>
                         `);
                         $mediaContainer.append($videoContainer);
-                        // Ajustar volumen, des-silenciar e iniciar ciclo de croma key en canvas
+                        // Ajustar volumen, des-silenciar (solo si corresponde audio aquí) e iniciar ciclo de croma key en canvas
+                        const allowQuieremeAudio = playAudio && canPlaySound;
                         setTimeout(() => {
                             const vid = document.getElementById('quieremeVideo');
                             const canvas = document.getElementById('quieremeCanvas');
                             if (vid && canvas) {
-                                const alertVol = (window.overlayAlertsConfig && window.overlayAlertsConfig.alertVolume != null) ? window.overlayAlertsConfig.alertVolume : 80;
-                                vid.volume = alertVol / 100;
-                                vid.muted = false;
+                                vid.volume = alertVolume / 100;
+                                vid.muted = !allowQuieremeAudio;
+                                vid.addEventListener('error', () => {
+                                    if (!vid.dataset.fallbackTried) {
+                                        vid.dataset.fallbackTried = '1';
+                                        vid.src = './QUIEREME.mp4';
+                                        vid.play().catch(() => {});
+                                    }
+                                });
                                 
                                 const ctx = canvas.getContext('2d', { willReadFrequently: true });
                                 function drawFrame() {

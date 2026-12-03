@@ -1639,7 +1639,7 @@
           <i data-lucide="gem" style="width: 13px; height: 13px;"></i> Donadores
         </button>
         <button class="tab" id="btn-quiereme" role="tab" aria-selected="false" aria-controls="panel-quiereme">
-          💙 Quéreme
+          💙 Quiéreme
         </button>
         <button class="tab" id="btn-members" role="tab" aria-selected="false" aria-controls="panel-members">
           ⭐ Miembros
@@ -1881,18 +1881,32 @@
       if(empty) empty.hidden=true;
       if(err)   err.hidden=true;
 
-      // Deduplicar por apodo/nickname normalizado
+      // Deduplicar por apodo/nickname normalizado manteniendo mayor puntaje (y mayor actividad en empate)
       const unique = {};
       rawList.forEach(u => {
         const nick = (u.nickname || u.username || 'Anónimo').toLowerCase()
           .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
           .replace(/[^a-z0-9]/g, '');
         const key = nick || u.username || 'anon';
-        if (!unique[key] || u.totalAmount > unique[key].totalAmount) {
-          unique[key] = u;
+        const prev = unique[key];
+        const uTie = Number(u.tieBreaker || 0);
+        const pTie = Number(prev?.tieBreaker || 0);
+        if (!prev || u.totalAmount > prev.totalAmount || (u.totalAmount === prev.totalAmount && uTie > pTie)) {
+          unique[key] = {
+            ...u,
+            profilePictureUrl: u.profilePictureUrl || prev?.profilePictureUrl || '',
+            tieBreaker: Math.max(uTie, pTie)
+          };
+        } else if (prev && !prev.profilePictureUrl && u.profilePictureUrl) {
+          prev.profilePictureUrl = u.profilePictureUrl;
         }
       });
-      const list = Object.values(unique).sort((a, b) => b.totalAmount - a.totalAmount);
+      const list = Object.values(unique).sort((a, b) => {
+        if (b.totalAmount !== a.totalAmount) return b.totalAmount - a.totalAmount;
+        const diffTie = Number(b.tieBreaker || 0) - Number(a.tieBreaker || 0);
+        if (diffTie !== 0) return diffTie;
+        return (a.nickname || '').localeCompare(b.nickname || '');
+      });
 
       const sc  = type==='liker' ? 'lk' : type==='quiereme' ? 'qr' : type==='member' ? 'mb' : 'gf';
       const ico = type==='liker'
@@ -1902,6 +1916,11 @@
           : type==='member'
             ? '<span style="font-size:13px;line-height:1;display:inline-block;vertical-align:middle;margin-top:-2px;">⭐</span>'
             : '<i data-lucide="gem" style="width: 13px; height: 13px; stroke-width: 3; display: inline-block; vertical-align: middle; margin-top: -2px;"></i>';
+
+      // Para miembros, mostrar "Nv.X" en vez de número crudo
+      const fmtScore = (amt) => type === 'member'
+        ? (amt > 0 ? `Nv.${amt}` : 'Miembro')
+        : fmt(amt);
 
       const top3 = list.slice(0,3);
       const rest = list.slice(3,18);
@@ -1916,7 +1935,7 @@
         list.slice(0,18).forEach(u => {
           const uid  = u.username || u.uniqueId || '';
           const amt  = u.totalAmount != null ? u.totalAmount : 0;
-          const fmtAmt = fmt(amt);
+          const fmtAmt = fmtScore(amt);
           /* Try podium score el */
           let scoreEl = body.querySelector(`.pitem[data-uid="${uid}"] .pscore-compact`);
           /* Try rest list score el */
@@ -1931,11 +1950,6 @@
         setUbar(new Date());
         return; /* skip full rebuild */
       }
-
-      // Para miembros, mostrar "Nv.X" en vez de número crudo
-      const fmtScore = (amt) => type === 'member'
-        ? (amt > 0 ? `Nv.${amt}` : 'Miembro')
-        : fmt(amt);
 
       const pod = [];
 
@@ -2054,8 +2068,10 @@
         }
       })();
 
-      /* Carga bajo demanda por pestaña (ahorra ~80% de lecturas Firestore; cada pestaña se carga al abrirse) */
-      const loadedTabs = new Set();
+      /* Carga bajo demanda por pestaña con refresco ligero (TTL 20s) para mantenerse en vivo sin disparar cuota */
+      const tabLoadedAt = {};
+      const tabInFlight = new Set();
+      const TAB_REFRESH_TTL_MS = 20000;
 
       async function loadLikersTab() {
         try {
@@ -2082,7 +2098,7 @@
           renderPanel('likers-body','likers-loading','likers-empty','likers-error',list,'liker');
           setUbar(new Date());
         } catch (err) {
-          loadedTabs.delete('likers');
+          delete tabLoadedAt.likers;
           console.error('[Tops] Likers err:', err.code, err.message);
           setDebug('Error Likers: ' + err.code + ' — ' + err.message);
           showErr('likers-body','likers-loading','likers-empty','likers-error', err);
@@ -2113,7 +2129,7 @@
           renderPanel('gifters-body','gifters-loading','gifters-empty','gifters-error',list,'gifter');
           setUbar(new Date());
         } catch (err) {
-          loadedTabs.delete('gifters');
+          delete tabLoadedAt.gifters;
           console.error('[Tops] Gifters err:', err.code, err.message);
           showErr('gifters-body','gifters-loading','gifters-empty','gifters-error', err);
         }
@@ -2122,28 +2138,42 @@
       async function loadQuiereTab() {
         try {
           await authReadyPromise;
-          const snap = await db.collection('userStats')
-            .orderBy('quiereCount', 'desc')
-            .limit(50)
-            .get();
-          const list = [];
-          snap.forEach(doc => {
-            const data = doc.data();
-            if ((data.quiereCount || 0) > 0) {
-              list.push({
-                username: data.tiktokId || doc.id,
-                nickname: data.displayName || doc.id,
-                profilePictureUrl: data.profilePic || '',
-                totalAmount: data.quiereCount || 0,
-                isSubscriber: data.isSubscriber || false,
-                memberLevel: data.memberLevel || 0
-              });
-            }
-          });
+          // Consultar tanto quiereCount como totalQuiereCoins (1 Quiéreme = 1 moneda) para no perder histórico de cuentas fusionadas
+          const [cntSnap, coinsSnap] = await Promise.all([
+            db.collection('userStats').orderBy('quiereCount', 'desc').limit(80).get(),
+            db.collection('userStats').orderBy('totalQuiereCoins', 'desc').limit(80).get().catch(() => null)
+          ]);
+          const byDocId = new Map();
+          const ingestQuiereSnap = (snap) => {
+            if (!snap) return;
+            snap.forEach(doc => {
+              const data = doc.data() || {};
+              const qCount = Math.max(0, Number(data.quiereCount || 0));
+              const qCoins = Math.max(0, Number(data.totalQuiereCoins || 0));
+              const totalQuiere = Math.max(qCount, qCoins);
+              if (totalQuiere > 0) {
+                const prev = byDocId.get(doc.id);
+                if (!prev || totalQuiere > prev.totalAmount) {
+                  byDocId.set(doc.id, {
+                    username: data.tiktokId || doc.id,
+                    nickname: data.displayName || doc.id,
+                    profilePictureUrl: data.profilePic || '',
+                    totalAmount: totalQuiere,
+                    tieBreaker: Number(data.totalCoinsDonated || 0),
+                    isSubscriber: data.isSubscriber || false,
+                    memberLevel: Number(data.memberLevel || 0)
+                  });
+                }
+              }
+            });
+          };
+          ingestQuiereSnap(cntSnap);
+          ingestQuiereSnap(coinsSnap);
+          const list = Array.from(byDocId.values());
           renderPanel('quiereme-body','quiereme-loading','quiereme-empty','quiereme-error', list, 'quiereme');
           setUbar(new Date());
         } catch (err) {
-          loadedTabs.delete('quiereme');
+          delete tabLoadedAt.quiereme;
           console.error('[Tops] Quiéreme err:', err.code, err.message);
           showErr('quiereme-body','quiereme-loading','quiereme-empty','quiereme-error', err);
         }
@@ -2152,67 +2182,76 @@
       async function loadMembersTab() {
         try {
           await authReadyPromise;
-          const [subSnap, lvlSnap] = await Promise.all([
-            db.collection('userStats').where('isSubscriber', '==', true).limit(50).get(),
-            db.collection('userStats').orderBy('memberLevel', 'desc').limit(50).get().catch(() => null)
+          const [lvlSnap, subSnap] = await Promise.all([
+            db.collection('userStats').orderBy('memberLevel', 'desc').limit(100).get().catch(() => null),
+            db.collection('userStats').where('isSubscriber', '==', true).limit(100).get()
           ]);
           const uniqueUsers = {};
-          subSnap.forEach(doc => {
-            const data = doc.data();
+          const ingestMemberDoc = (doc, forceSub) => {
+            const data = doc.data() || {};
             const mLvl = Number(data.memberLevel || 0);
+            const isSub = forceSub || data.isSubscriber === true;
+            if (!isSub && mLvl <= 0) return;
+            const effectiveLvl = mLvl > 0 ? mLvl : 1;
+            const quiereAct = Math.max(Number(data.quiereCount || 0), Number(data.totalQuiereCoins || 0));
+            const tieBreaker = (quiereAct * 100000) + Number(data.totalCoinsDonated || 0) + (Number(data.totalLikes || 0) / 10000);
             const u = {
               username: data.tiktokId || doc.id,
               nickname: data.displayName || doc.id,
               profilePictureUrl: data.profilePic || '',
-              totalAmount: mLvl || 1,
-              memberLevel: mLvl,
-              isSubscriber: true
+              totalAmount: effectiveLvl,
+              tieBreaker: tieBreaker,
+              memberLevel: effectiveLvl,
+              isSubscriber: isSub
             };
-            uniqueUsers[u.username] = u;
-          });
-          if (lvlSnap) {
-            lvlSnap.forEach(doc => {
-              const data = doc.data();
-              const mLvl = Number(data.memberLevel || 0);
-              if (mLvl > 0) {
-                const u = {
-                  username: data.tiktokId || doc.id,
-                  nickname: data.displayName || doc.id,
-                  profilePictureUrl: data.profilePic || '',
-                  totalAmount: mLvl,
-                  memberLevel: mLvl,
-                  isSubscriber: data.isSubscriber === true
-                };
-                if (!uniqueUsers[u.username] || u.totalAmount > uniqueUsers[u.username].totalAmount) {
-                  uniqueUsers[u.username] = u;
-                }
-              }
-            });
-          }
-          const list = Object.values(uniqueUsers).sort((a, b) => {
-            if (b.totalAmount !== a.totalAmount) return b.totalAmount - a.totalAmount;
-            return (a.nickname || '').localeCompare(b.nickname || '');
-          });
-          renderPanel('members-body','members-loading','members-empty','members-error', list.slice(0, 18), 'member');
+            const prev = uniqueUsers[doc.id];
+            if (!prev || u.totalAmount > prev.totalAmount || (u.totalAmount === prev.totalAmount && u.tieBreaker > prev.tieBreaker)) {
+              uniqueUsers[doc.id] = u;
+            }
+          };
+          if (lvlSnap) lvlSnap.forEach(doc => ingestMemberDoc(doc, false));
+          if (subSnap) subSnap.forEach(doc => ingestMemberDoc(doc, true));
+
+          // Enviar lista completa a renderPanel para que deduplicar por nickname ocurra ANTES de recortar a Top 18
+          const list = Object.values(uniqueUsers);
+          renderPanel('members-body','members-loading','members-empty','members-error', list, 'member');
           setUbar(new Date());
         } catch (err) {
-          loadedTabs.delete('members');
+          delete tabLoadedAt.members;
           console.error('[Tops] Miembros err:', err.code, err.message);
           showErr('members-body','members-loading','members-empty','members-error', err);
         }
       }
 
-      window.__loadTopsTab = function(tabName) {
-        if (!db || loadedTabs.has(tabName)) return;
-        loadedTabs.add(tabName);
-        if (tabName === 'likers') loadLikersTab();
-        else if (tabName === 'gifters') loadGiftersTab();
-        else if (tabName === 'quiereme') loadQuiereTab();
-        else if (tabName === 'members') loadMembersTab();
+      window.__loadTopsTab = function(tabName, opts = {}) {
+        if (!db) return;
+        const force = Boolean(opts && opts.force === true);
+        const now = Date.now();
+        if (tabInFlight.has(tabName)) return;
+        if (!force && tabLoadedAt[tabName] && (now - tabLoadedAt[tabName]) < TAB_REFRESH_TTL_MS) return;
+        tabLoadedAt[tabName] = now;
+        tabInFlight.add(tabName);
+        let p = null;
+        if (tabName === 'likers') p = loadLikersTab();
+        else if (tabName === 'gifters') p = loadGiftersTab();
+        else if (tabName === 'quiereme') p = loadQuiereTab();
+        else if (tabName === 'members') p = loadMembersTab();
+        if (p && typeof p.finally === 'function') {
+          p.finally(() => tabInFlight.delete(tabName));
+        } else {
+          tabInFlight.delete(tabName);
+        }
       };
 
       // Cargar únicamente la pestaña inicial activa
       window.__loadTopsTab(activeTab || 'likers');
+
+      // Auto-refresco ligero cada 30s de la pestaña visible mientras el live esté activo
+      setInterval(() => {
+        if (!document.hidden && document.body.classList.contains('is-live')) {
+          window.__loadTopsTab(activeTab || 'likers', { force: true });
+        }
+      }, 30000);
 
       /* Live status (system/status — documento real que escribe el bot) */
       let lastLiveData = null;
