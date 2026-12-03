@@ -7215,16 +7215,16 @@ function shouldShowStatsTicker() {
         },
         {
           id: 'roulette_spin_1',
-          name: 'TIRO DE RULETA',
-          description: 'Compra 1 tiro de ruleta (75 pts). Tu canción solo se tocará si tu nombre sale elegido en la ruleta.',
+          name: 'ESPACIO EN RULETA',
+          description: 'Compra 1 espacio extra en la ruleta (75 pts). Aprobación automática: agrega tu nombre a la ruleta al instante.',
           cost: 75,
           icon: '🎡',
           cooldownType: 'none'
         },
         {
           id: 'roulette_spin_3',
-          name: '3 TIROS DE RULETA',
-          description: 'Compra 3 tiros de ruleta (200 pts). Tu canción solo se tocará si tu nombre sale elegido en la ruleta.',
+          name: '3 ESPACIOS EN RULETA',
+          description: 'Compra 3 espacios extra en la ruleta (200 pts). Aprobación automática: agrega 3 espacios de tu nombre al instante.',
           cost: 200,
           icon: '🎡',
           cooldownType: 'none'
@@ -15432,10 +15432,12 @@ function shouldShowStatsTicker() {
 
         // 1. Calcular puntos con computeUserBreakdown (autoritativo, descuenta redemptionsSpent)
         let breakdownPoints = 0;
+        let breakdownSucceeded = false;
         try {
           const bd = await computeUserBreakdown(targetUser, { force: true });
-          if (bd && typeof bd.total === 'number') {
-            breakdownPoints = Math.max(0, bd.total);
+          if (bd && typeof bd.total === 'number' && Number.isFinite(bd.total)) {
+            breakdownPoints = Math.max(0, Math.floor(bd.total));
+            breakdownSucceeded = true;
           }
         } catch (e) {
           console.warn('Error calculando breakdown en rewards:', e);
@@ -15448,17 +15450,35 @@ function shouldShowStatsTicker() {
           const best = await fetchBestUserStatsDoc(targetUser);
           if (best && best.data) {
             userStatsDoc = best.data;
-            cloudPoints = Number(best.data.totalPoints || 0);
+            cloudPoints = Math.max(0, Math.floor(Number(best.data.totalPoints || 0)));
           }
         } catch (e) {
           console.warn('Error obteniendo userStatsDoc en rewards:', e);
         }
 
         const userData = getGamificationDataForUser(targetUser) || {};
-        const localPoints = Number(userData.points || 0);
 
-        // Puntos efectivos: el valor más alto entre breakdown calculado y cloud points
-        let effectivePoints = Math.max(breakdownPoints, cloudPoints, localPoints);
+        // Verdad matemática estricta: nunca dejar que localStorage viejo infle el saldo real después de un canje o !zr ticket
+        const effectivePoints = breakdownSucceeded ? breakdownPoints : cloudPoints;
+
+        // Contar cuántos espacios de ruleta compró hoy este usuario (máx 10, precio sube +6% por cada espacio adicional)
+        // y verificar si la ruleta está activa y visible en el LIVE (fail-closed: nunca cobrar si está oculta)
+        const MAX_ROULETTE_TICKETS = 10;
+        const ROULETTE_STEP_PCT = 0.06;
+        let rouletteTicketsToday = 0;
+        let rouletteIsActive = false;
+        try {
+          const [ticketsCount, activeFlag] = await Promise.all([
+            typeof window.getUserRouletteTicketsToday === 'function'
+              ? window.getUserRouletteTicketsToday(targetUser)
+              : Promise.resolve(0),
+            typeof window.isRouletteActiveWeb === 'function'
+              ? window.isRouletteActiveWeb()
+              : Promise.resolve(false)
+          ]);
+          rouletteTicketsToday = Number(ticketsCount || 0) || 0;
+          rouletteIsActive = activeFlag === true;
+        } catch (_) { }
 
         if (rewardsUserPoints) rewardsUserPoints.textContent = String(effectivePoints);
 
@@ -15476,10 +15496,20 @@ function shouldShowStatsTicker() {
         const now = Date.now();
 
         REWARDS.forEach(reward => {
-          const canAfford = effectivePoints >= reward.cost;
+          const isRouletteItem = reward.id === 'roulette_spin_1' || reward.id === 'roulette_spin_3';
+          const itemSpins = reward.id === 'roulette_spin_3' ? 3 : 1;
+          const remainingSlots = Math.max(0, MAX_ROULETTE_TICKETS - rouletteTicketsToday);
+          const exceedsLimit = isRouletteItem && (rouletteTicketsToday + itemSpins > MAX_ROULETTE_TICKETS);
+          const blockedByInactiveRoulette = isRouletteItem && !rouletteIsActive;
+          const stepPctInt = Math.round(ROULETTE_STEP_PCT * rouletteTicketsToday * 100);
+          const effectiveCost = isRouletteItem
+            ? Math.round(Math.max(1, Number(reward.cost || 0)) * (1 + ROULETTE_STEP_PCT * rouletteTicketsToday))
+            : Math.max(0, Math.floor(Number(reward.cost || 0)));
 
-          // Determinar Cooldown (per-recompensa si está definido, o global)
-          const cooldownType = reward.cooldownType || window.rewardsCooldownType || '36_hours';
+          const canAfford = effectivePoints >= effectiveCost;
+
+          // Determinar Cooldown (los espacios de ruleta SIEMPRE permiten múltiples canjes hasta el límite de 10/día)
+          const cooldownType = isRouletteItem ? 'none' : (reward.cooldownType || window.rewardsCooldownType || '36_hours');
 
           let isOnCooldown = false;
           let remainingHours = 0;
@@ -15526,16 +15556,27 @@ function shouldShowStatsTicker() {
           }
 
           const rewardCard = document.createElement('div');
-          rewardCard.className = `reward-card ${canAfford ? 'affordable' : 'expensive'} ${isOnCooldown ? 'cooldown-active' : ''}`;
+          rewardCard.className = `reward-card ${canAfford && !exceedsLimit && !blockedByInactiveRoulette ? 'affordable' : 'expensive'} ${isOnCooldown || exceedsLimit || blockedByInactiveRoulette ? 'cooldown-active' : ''}`;
 
           let btnText = canAfford ? 'Canjear' : 'Insuficiente';
           let btnDisabled = !canAfford;
           let extraInfo = '';
 
-          if (isOnCooldown) {
+          if (blockedByInactiveRoulette) {
+            btnText = 'Ruleta inactiva';
+            btnDisabled = true;
+            extraInfo = `<div class="reward-cooldown-info">🎡 Disponible solo cuando la ruleta está activa y visible en el LIVE.</div>`;
+          } else if (exceedsLimit) {
+            btnText = remainingSlots === 0 ? `Límite ${MAX_ROULETTE_TICKETS}/${MAX_ROULETTE_TICKETS}` : `Quedan ${remainingSlots}/10`;
+            btnDisabled = true;
+            extraInfo = `<div class="reward-cooldown-info">🎡 Llevas ${rouletteTicketsToday}/${MAX_ROULETTE_TICKETS} espacios comprados hoy (máximo ${MAX_ROULETTE_TICKETS}).</div>`;
+          } else if (isOnCooldown) {
             btnText = cooldownLabel || 'En espera';
             btnDisabled = true;
             extraInfo = `<div class="reward-cooldown-info">⚠️ Esta recompensa tiene un tiempo de espera de ${cooldownDetailMsg}</div>`;
+          } else if (isRouletteItem) {
+            const pctNote = stepPctInt > 0 ? ` · +${stepPctInt}% por compra #${rouletteTicketsToday + 1}` : ' · Precio base';
+            extraInfo = `<div class="reward-hint-info">🎡 Espacios comprados hoy: ${rouletteTicketsToday}/${MAX_ROULETTE_TICKETS}${pctNote}</div>`;
           } else if (reward.description && (reward.description.includes('prioridad') || reward.description.includes('siguiente'))) {
             extraInfo = `<div class="reward-hint-info">ℹ️ Esta acción puede tardar unos minutos en procesarse.</div>`;
           }
@@ -15546,11 +15587,11 @@ function shouldShowStatsTicker() {
             <div class="reward-info">
               <h4 class="reward-title">${reward.name}</h4>
               <p class="reward-description">${reward.description}</p>
-              <div class="reward-cost">${reward.cost} puntos</div>
+              <div class="reward-cost">${effectiveCost} puntos${isRouletteItem && stepPctInt > 0 ? ` <small style="opacity:0.75;">(+${stepPctInt}%)</small>` : ''}</div>
               ${extraInfo}
             </div>
             <button class="reward-btn" ${btnDisabled ? 'disabled' : ''} 
-                    onclick="requestReward('${reward.id}', '${safeTarget}', ${reward.cost})">
+                    onclick="requestReward('${reward.id}', '${safeTarget}', ${effectiveCost})">
               ${btnText}
             </button>
           `;
@@ -15562,8 +15603,105 @@ function shouldShowStatsTicker() {
         await renderPendingRequests(targetUser);
       }
 
+      // Helper: verificar si la ruleta está activa y visible en el LIVE (fail-closed: nunca cobrar si está oculta)
+      window.isRouletteActiveWeb = async function () {
+        if (!window.db) return false;
+        try {
+          const liveSnap = await window.db.collection('sessionData').doc('rouletteLive').get();
+          if (liveSnap && liveSnap.exists) {
+            const liveData = liveSnap.data() || {};
+            if (typeof liveData.overlayEnabled === 'boolean') {
+              return liveData.overlayEnabled === true;
+            }
+          }
+        } catch (e) {
+          console.warn('No se pudo leer sessionData/rouletteLive:', e);
+        }
+        try {
+          const statusSnap = await window.db.collection('system').doc('status').get();
+          if (statusSnap && statusSnap.exists) {
+            const statusData = statusSnap.data() || {};
+            if (typeof statusData.rouletteOverlayEnabled === 'boolean') {
+              return statusData.rouletteOverlayEnabled === true;
+            }
+          }
+        } catch (e) {
+          console.warn('No se pudo leer system/status para ruleta:', e);
+        }
+        try {
+          const cfgSnap = await window.db.collection('systemConfig').doc('overlayAlertsConfig').get();
+          if (cfgSnap && cfgSnap.exists) {
+            const cfgData = cfgSnap.data() || {};
+            if (typeof cfgData.rouletteOverlayEnabled === 'boolean') {
+              return cfgData.rouletteOverlayEnabled === true;
+            }
+          }
+        } catch (e) {
+          console.warn('No se pudo leer overlayAlertsConfig para ruleta:', e);
+        }
+        return false;
+      };
+
+      // Helper: contar cuántos espacios de ruleta compró hoy este usuario (sumando cuentas vinculadas/alias y tiktokId)
+      window.getUserRouletteTicketsToday = async function (username) {
+        if (!window.db || !username) return 0;
+        const dayKey = (typeof window.getLocalDateKey === 'function') ? window.getLocalDateKey() : (() => {
+          const d = new Date(); const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const dd = String(d.getDate()).padStart(2, '0'); return `${y}-${m}-${dd}`;
+        })();
+        const keys = new Set([normalizeUserKey(username)]);
+        const tiktokIds = new Set();
+        try {
+          if (typeof resolveAllFusedUserIds === 'function') {
+            resolveAllFusedUserIds(username).forEach(fid => {
+              const nk = normalizeUserKey(fid);
+              if (nk) keys.add(nk);
+            });
+          }
+        } catch (_) { }
+        try {
+          const best = await fetchBestUserStatsDoc(username);
+          if (best) {
+            if (best.key) {
+              const bk = normalizeUserKey(best.key);
+              if (bk) keys.add(bk);
+            }
+            if (best.data) {
+              const tid = normalizeUserKey(best.data.tiktokId || best.data.tiktokAlias || '');
+              if (tid) {
+                keys.add(tid);
+                tiktokIds.add(tid);
+              }
+            }
+          }
+        } catch (_) { }
+        const keyList = Array.from(keys).filter(Boolean).slice(0, 10);
+        if (!keyList.length) return 0;
+        const seenDocs = new Map();
+        try {
+          const snap = await window.db.collection('rewardRequests').where('userKey', 'in', keyList).get();
+          snap.forEach(doc => seenDocs.set(doc.id, doc.data() || {}));
+        } catch (_) { }
+        for (const tid of tiktokIds) {
+          try {
+            const snapTid = await window.db.collection('rewardRequests').where('tiktokId', '==', tid).get();
+            snapTid.forEach(doc => seenDocs.set(doc.id, doc.data() || {}));
+          } catch (_) { }
+        }
+        let totalBought = 0;
+        seenDocs.forEach(d => {
+          if (d.rewardId !== 'roulette_spin_1' && d.rewardId !== 'roulette_spin_3') return;
+          if (!['approved', 'pending', 'completed', 'delivered'].includes(String(d.status || ''))) return;
+          if (String(d.day || '') !== dayKey) return;
+          const cnt = Math.max(1, Math.floor(Number(d.rouletteSpinsTotal || d.rouletteSpinsRemaining || 1)));
+          totalBought += cnt;
+        });
+        return totalBought;
+      };
+
       // Función para solicitar una recompensa (global)
+      window.__redeemInFlight = false;
       window.requestReward = async function (rewardId, username, cost) {
+        if (window.__redeemInFlight) return;
         console.log('🎁 Solicitando recompensa:', rewardId, 'para usuario:', username, 'costo:', cost);
 
         if (!username || username === 'Usuario' || username.trim() === '') {
@@ -15576,6 +15714,7 @@ function shouldShowStatsTicker() {
           return;
         }
 
+        window.__redeemInFlight = true;
         const btn = document.querySelector(`.reward-card button[onclick*="'${rewardId}'"]`) || document.querySelector(`.reward-card button[onclick*="${rewardId}"]`);
         if (btn) { btn.disabled = true; btn.textContent = 'Procesando...'; }
         let shouldReenableBtn = true;
@@ -15596,11 +15735,13 @@ function shouldShowStatsTicker() {
           const bestStats = await fetchBestUserStatsDoc(username);
           const userDocData = (bestStats && bestStats.data) ? bestStats.data : {};
 
-          let currentPoints = Number(userDocData.totalPoints || 0);
+          // Verdad matemática estricta: usar siempre el desglose reconstruido (earnedTotal - redemptionsSpent)
+          // para evitar saldos inflados o desfasados entre cuentas vinculadas/alias.
+          let currentPoints = Math.max(0, Math.floor(Number(userDocData.totalPoints || 0)));
           try {
             const bd = await computeUserBreakdown(username, { force: true });
-            if (bd && typeof bd.total === 'number') {
-              currentPoints = Math.max(currentPoints, bd.total);
+            if (bd && typeof bd.total === 'number' && Number.isFinite(bd.total)) {
+              currentPoints = Math.max(0, Math.floor(bd.total));
             }
           } catch (_) { }
 
@@ -15615,8 +15756,42 @@ function shouldShowStatsTicker() {
             return;
           }
 
-          // Validación de Cooldown dinámico en el momento del canje (doble check)
-          const cooldownType = reward.cooldownType || window.rewardsCooldownType || '36_hours';
+          // Usar siempre el costo oficial de la definición de recompensa (con +6% acumulativo por espacio extra en ruleta)
+          const MAX_ROULETTE_TICKETS = 10;
+          const ROULETTE_STEP_PCT = 0.06;
+          const isRouletteReward = (rewardId === 'roulette_spin_1' || rewardId === 'roulette_spin_3');
+          const spinsToAdd = rewardId === 'roulette_spin_3' ? 3 : 1;
+          let rouletteBoughtToday = 0;
+          let baseCost = Math.max(0, Math.floor(Number(reward.cost !== undefined ? reward.cost : cost) || 0));
+          let actualCost = baseCost;
+
+          if (isRouletteReward) {
+            const rouletteActiveNow = (typeof window.isRouletteActiveWeb === 'function')
+              ? await window.isRouletteActiveWeb()
+              : false;
+            if (!rouletteActiveNow) {
+              showErrorNotification('La ruleta no está activa ni visible en el LIVE. No se descontaron puntos.');
+              if (btn) { btn.disabled = true; btn.textContent = 'Ruleta inactiva'; }
+              shouldReenableBtn = false;
+              try { await renderRewardsModal(); } catch (_) { }
+              return;
+            }
+            rouletteBoughtToday = await window.getUserRouletteTicketsToday(username);
+            if (rouletteBoughtToday + spinsToAdd > MAX_ROULETTE_TICKETS) {
+              const left = Math.max(0, MAX_ROULETTE_TICKETS - rouletteBoughtToday);
+              showErrorNotification(left === 0
+                ? `Ya alcanzaste el límite máximo de ${MAX_ROULETTE_TICKETS} espacios en la ruleta hoy.`
+                : `Solo te quedan ${left} espacio(s) disponibles (máximo ${MAX_ROULETTE_TICKETS} por día).`);
+              shouldReenableBtn = false;
+              return;
+            }
+            actualCost = Math.round(baseCost * (1 + ROULETTE_STEP_PCT * rouletteBoughtToday));
+          }
+          const confirmedCost = actualCost;
+          cost = actualCost;
+
+          // Validación de Cooldown dinámico en el momento del canje (espacios de ruleta siempre usan límite 10/día, nunca cooldown global)
+          const cooldownType = isRouletteReward ? 'none' : (reward.cooldownType || window.rewardsCooldownType || '36_hours');
           if (cooldownType !== 'disabled' && cooldownType !== 'none') {
             if (cooldownType === 'once_per_live') {
               const sessionId = window.currentLiveSessionId || new Date().toISOString().slice(0, 10);
@@ -15662,24 +15837,35 @@ function shouldShowStatsTicker() {
           }
 
           let extraFields = {};
-          if (rewardId === 'roulette_spin_1' || rewardId === 'roulette_spin_3') {
-            const spins = rewardId === 'roulette_spin_3' ? 3 : 1;
-            const song = String(prompt('¿Qué canción quieres meter a la ruleta? (Título)', '') || '').trim();
-            if (!song) {
-              showErrorNotification('Canje cancelado: se requiere el título de la canción para la ruleta.');
+          if (isRouletteReward) {
+            const spins = spinsToAdd;
+            const pctLabel = rouletteBoughtToday > 0 ? ` (+${Math.round(ROULETTE_STEP_PCT * rouletteBoughtToday * 100)}% por compra #${rouletteBoughtToday + 1})` : '';
+            const confirmed = await showConfirmation({
+              icon: reward.icon || '🎡',
+              title: `Canjear ${reward.name}`,
+              message: `¿Confirmas comprar ${spins === 1 ? '1 espacio extra' : `${spins} espacios extra`} en la ruleta por ${cost} puntos${pctLabel}?\n\nEspacios hoy tras esta compra: ${rouletteBoughtToday + spins}/${MAX_ROULETTE_TICKETS}\nSaldo restante: ${currentPoints - cost} pts`,
+              confirmText: 'Sí, Comprar Espacio',
+              cancelText: 'Cancelar'
+            });
+            if (!confirmed) {
               shouldReenableBtn = true;
               return;
             }
-            const artist = String(prompt('¿Qué artista? (Opcional)', '') || '').trim();
             const dayKey = (typeof window.getLocalDateKey === 'function') ? window.getLocalDateKey() : (() => {
               const d = new Date(); const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const dd = String(d.getDate()).padStart(2, '0'); return `${y}-${m}-${dd}`;
             })();
             extraFields = {
               day: dayKey,
+              displayName: username,
+              profilePic: profilePic || '',
               rouletteSpinsTotal: spins,
               rouletteSpinsRemaining: spins,
-              rouletteSong: song,
-              rouletteArtist: artist
+              ticketNumber: rouletteBoughtToday + spins,
+              maxTickets: MAX_ROULETTE_TICKETS,
+              priceStepPct: Math.round(ROULETTE_STEP_PCT * rouletteBoughtToday * 100),
+              autoApproved: true,
+              processedAt: new Date().toISOString(),
+              source: 'web'
             };
           } else {
             // Confirmación para el resto de recompensas
@@ -15696,7 +15882,52 @@ function shouldShowStatsTicker() {
             }
           }
 
-          // Crear solicitud de recompensa en Firestore
+          // Revalidar saldo y conteo de tickets exacto justo antes de escribir (evita carreras Web + Chat)
+          try {
+            const freshBd = await computeUserBreakdown(username, { force: true });
+            if (freshBd && typeof freshBd.total === 'number' && Number.isFinite(freshBd.total)) {
+              currentPoints = Math.max(0, Math.floor(freshBd.total));
+            }
+          } catch (_) { }
+
+          if (isRouletteReward) {
+            const stillActiveBeforeCommit = (typeof window.isRouletteActiveWeb === 'function')
+              ? await window.isRouletteActiveWeb()
+              : false;
+            if (!stillActiveBeforeCommit) {
+              showErrorNotification('La ruleta se ocultó o desactivó antes de confirmar. No se descontaron puntos.');
+              if (btn) { btn.disabled = true; btn.textContent = 'Ruleta inactiva'; }
+              shouldReenableBtn = false;
+              try { await renderRewardsModal(); } catch (_) { }
+              return;
+            }
+            const freshBought = await window.getUserRouletteTicketsToday(username);
+            if (freshBought + spinsToAdd > MAX_ROULETTE_TICKETS) {
+              showErrorNotification(`Ya alcanzaste el límite máximo de ${MAX_ROULETTE_TICKETS} espacios en la ruleta hoy.`);
+              shouldReenableBtn = false;
+              return;
+            }
+            const freshCost = Math.round(baseCost * (1 + ROULETTE_STEP_PCT * freshBought));
+            if (freshCost !== confirmedCost) {
+              showErrorNotification(`El precio se actualizó a ${freshCost} puntos porque compraste otro espacio recientemente. No se descontaron puntos; inténtalo de nuevo.`);
+              shouldReenableBtn = false;
+              try { await renderRewardsModal(); } catch (_) { }
+              return;
+            }
+            rouletteBoughtToday = freshBought;
+            cost = freshCost;
+            extraFields.ticketNumber = rouletteBoughtToday + spinsToAdd;
+            extraFields.priceStepPct = Math.round(ROULETTE_STEP_PCT * rouletteBoughtToday * 100);
+          }
+
+          if (currentPoints < cost) {
+            showErrorNotification(`No tienes suficientes puntos para esta recompensa. Tienes ${currentPoints} y cuesta ${cost}.`);
+            if (btn) { btn.disabled = true; btn.textContent = 'Insuficiente'; }
+            shouldReenableBtn = false;
+            return;
+          }
+
+          // Crear solicitud de recompensa en Firestore (auto-aprobada para espacios en la ruleta)
           const requestRef = window.db.collection('rewardRequests').doc();
           const requestId = requestRef.id;
 
@@ -15707,7 +15938,7 @@ function shouldShowStatsTicker() {
             rewardId: rewardId,
             rewardName: reward.name,
             cost: cost,
-            status: 'pending',
+            status: isRouletteReward ? 'approved' : 'pending',
             timestamp: new Date().toISOString(),
             description: reward.description,
             ...extraFields
@@ -15715,13 +15946,13 @@ function shouldShowStatsTicker() {
 
           const newTotalPoints = Math.max(0, currentPoints - cost);
 
-          // Usar batch para actualizar solicitud y restar puntos atómicamente
+          // Usar batch para actualizar solicitud y restar puntos atómicamente en TODAS las cuentas vinculadas
           const batch = window.db.batch();
 
           // 1. Crear solicitud
           batch.set(requestRef, rewardRequest);
 
-          // 2. Restar puntos al usuario Y ACTUALIZAR COOLDOWN
+          // 2. Restar puntos al usuario Y ACTUALIZAR COOLDOWN en todos sus alias fusionados
           const updatedLastRedeemed = { ...(userLastRedeemed || {}) };
           updatedLastRedeemed[rewardId] = new Date().toISOString();
           const liveSessionId = window.currentLiveSessionId || new Date().toISOString().slice(0, 10);
@@ -15735,21 +15966,38 @@ function shouldShowStatsTicker() {
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
           };
 
-          batch.set(userDocRef, updatePayload, { merge: true });
+          const targetKeys = new Set([normUser]);
+          if (bestStats && bestStats.key) targetKeys.add(normalizeUserKey(bestStats.key));
+          try {
+            if (typeof resolveAllFusedUserIds === 'function') {
+              resolveAllFusedUserIds(username).forEach(fid => {
+                const nk = normalizeUserKey(fid);
+                if (nk) targetKeys.add(nk);
+              });
+            }
+          } catch (_) { }
 
-          if (bestStats && bestStats.key && bestStats.key !== normUser) {
-            const aliasDocRef = window.db.collection('userStats').doc(bestStats.key);
-            batch.set(aliasDocRef, updatePayload, { merge: true });
-          }
+          targetKeys.forEach((tk) => {
+            if (!tk) return;
+            batch.set(window.db.collection('userStats').doc(tk), updatePayload, { merge: true });
+          });
 
           // 3. Crear alerta de notificación para streaming en vivo / overlays
           const notificationRef = window.db.collection('notifications').doc();
           const notificationData = {
             type: 'reward',
+            subtype: isRouletteReward ? 'roulette_ticket' : 'general',
+            rewardId: rewardId,
+            cost: cost,
+            spinsAdded: isRouletteReward ? (extraFields.rouletteSpinsTotal || 1) : 0,
+            ticketNumber: isRouletteReward ? (extraFields.ticketNumber || 1) : 0,
+            maxTickets: isRouletteReward ? MAX_ROULETTE_TICKETS : 0,
             user: username,
             uniqueId: normUser,
             profilePic: profilePic || '',
-            message: `¡Canjeó ${reward.name}! 🎁`,
+            message: isRouletteReward
+              ? `🎡 ¡Compró ${extraFields.rouletteSpinsTotal === 1 ? '1 espacio' : `${extraFields.rouletteSpinsTotal} espacios`} en la ruleta (${extraFields.ticketNumber}/${MAX_ROULETTE_TICKETS})! (-${cost} pts)`
+              : `¡Canjeó ${reward.name}! 🎁`,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
           };
           batch.set(notificationRef, notificationData);
@@ -15757,9 +16005,9 @@ function shouldShowStatsTicker() {
           await batch.commit();
           console.log('✅ Solicitud guardada y puntos descontados');
 
-          // Invalidar caché en memoria del usuario
+          // Invalidar caché en memoria del usuario y todos sus alias
           if (window.__sessionBreakdownCache) {
-            delete window.__sessionBreakdownCache[normUser];
+            targetKeys.forEach((tk) => { delete window.__sessionBreakdownCache[tk]; });
             delete window.__sessionBreakdownCache[String(username).trim().replace(/^@/, '').toLowerCase()];
           }
 
@@ -15776,10 +16024,11 @@ function shouldShowStatsTicker() {
           if (userPointsEl) userPointsEl.textContent = String(newTotalPoints);
           try { await updateUserHeaderUI(username, userData); } catch (_) { }
 
-          if (rewardId === 'roulette_spin_1' || rewardId === 'roulette_spin_3') {
+          if (isRouletteReward) {
+            const sp = extraFields.rouletteSpinsTotal || 1;
             showMessageModal({
-              title: '🎡 Tiro(s) de ruleta comprado(s)',
-              message: `¡Tu canje quedó registrado exitosamente!\n\nCanción: "${extraFields.rouletteSong}"\nSe han descontado ${cost} puntos.\nTu canción solo se tocará si tu nombre sale elegido en la ruleta durante el LIVE.`
+              title: '🎡 ¡Espacio agregado a la ruleta!',
+              message: `¡Canje aprobado automáticamente!\n\nSe ${sp === 1 ? 'agregó 1 espacio extra' : `agregaron ${sp} espacios extra`} con tu nombre (${username}) a la ruleta.\nPuntos descontados: -${cost} pts\nSaldo actual: ${newTotalPoints} pts`
             });
           } else {
             showMessageModal({
@@ -15799,6 +16048,7 @@ function shouldShowStatsTicker() {
             message: 'Error al procesar la solicitud: ' + (error.message || error)
           });
         } finally {
+          window.__redeemInFlight = false;
           if (shouldReenableBtn && btn) {
             btn.disabled = false;
             btn.textContent = 'Canjear';

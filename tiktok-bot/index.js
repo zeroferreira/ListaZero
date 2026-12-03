@@ -17,7 +17,7 @@ try {
     SocketIOServer = null;
 }
 
-let initializeApp, getFirestore, collection, addDoc, serverTimestamp, doc, getDoc, getDocs, updateDoc, query, where, limit;
+let initializeApp, getFirestore, collection, addDoc, serverTimestamp, doc, getDoc, getDocs, updateDoc, query, where, limit, writeBatch;
 try {
     ({ initializeApp } = require('firebase/app'));
 } catch (e) {
@@ -99,7 +99,8 @@ const {
     orderBy: orderByFn,
     getDocs: getDocsFn,
     deleteDoc,
-    increment 
+    increment,
+    writeBatch: writeBatchFn
 } = require('firebase/firestore');
 
 const { getDatabase, ref, set: rtdbSet } = require('firebase/database');
@@ -215,6 +216,7 @@ query = queryFn;
 where = whereFn;
 getDocs = getDocsFn;
 limit = require('firebase/firestore').limit;
+writeBatch = writeBatchFn;
 
 // La inicialización de Firebase DB Principal se realiza tras cargar el perfil activo (ver más abajo)
 // -----------------------------------
@@ -427,6 +429,248 @@ let overlayAlertsConfig = {
     chatOverlayFilterCommands: false,
     chatOverlayHighlightVip: true
 };
+
+// --- HELPERS PARA !zr ticket (COMPRA DE ESPACIO EN RULETA DESDE CHAT) ---
+const rouletteTicketLocks = new Set();
+const MAX_ROULETTE_TICKETS_PER_DAY = 10;
+const ROULETTE_TICKET_STEP_PCT = 0.06;
+const ROULETTE_DENIED_SPAM_MAP_MAX = 2000;
+const GLOBAL_DENIED_ALERT_COOLDOWN_MS = 4000;
+const ROULETTE_INSUFFICIENT_RECHECK_MS = 15000;
+const rouletteDeniedSpamMap = new Map();
+let lastGlobalDeniedAlertAt = 0;
+let _rouletteActiveCache = { value: null, ts: 0 };
+let _rouletteLiveRealtimeActive = null;
+const ROULETTE_ACTIVE_CACHE_TTL_MS = 5000;
+let _rouletteTicketConfigCache = { cost: 75, name: 'ESPACIO EN RULETA', ts: 0 };
+const ROULETTE_TICKET_CONFIG_TTL_MS = 2 * 60 * 1000;
+
+function getLocalDayKey() {
+    const d = new Date();
+    try {
+        const formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/Mexico_City',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        });
+        const parts = formatter.formatToParts(d);
+        const map = {};
+        parts.forEach((p) => { map[p.type] = p.value; });
+        if (map.year && map.month && map.day) {
+            return `${map.year}-${map.month}-${map.day}`;
+        }
+    } catch (_) {}
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+async function isRouletteActiveForTicket(opts = {}) {
+    const forceFresh = Boolean(opts && opts.fresh === true);
+    const now = Date.now();
+    if (!forceFresh && typeof _rouletteLiveRealtimeActive === 'boolean') {
+        return _rouletteLiveRealtimeActive;
+    }
+    if (!forceFresh && _rouletteActiveCache.ts && (now - _rouletteActiveCache.ts) < ROULETTE_ACTIVE_CACHE_TTL_MS && typeof _rouletteActiveCache.value === 'boolean') {
+        return _rouletteActiveCache.value;
+    }
+
+    let resolvedActive = Boolean(overlayAlertsConfig && overlayAlertsConfig.rouletteOverlayEnabled === true);
+
+    if (db && typeof getDocFn === 'function' && typeof docFn === 'function') {
+        try {
+            const liveSnap = await getDocFn(docFn(db, 'sessionData', 'rouletteLive'));
+            if (liveSnap && typeof liveSnap.exists === 'function' && liveSnap.exists()) {
+                const liveData = liveSnap.data() || {};
+                if (typeof liveData.overlayEnabled === 'boolean') {
+                    resolvedActive = liveData.overlayEnabled === true;
+                    _rouletteActiveCache = { value: resolvedActive, ts: Date.now() };
+                    _rouletteLiveRealtimeActive = resolvedActive;
+                    return resolvedActive;
+                }
+            }
+        } catch (e) {
+            console.warn('⚠️ [!zr ticket] Error leyendo sessionData/rouletteLive:', e.message);
+        }
+
+        try {
+            const statusSnap = await getDocFn(docFn(db, 'system', 'status'));
+            if (statusSnap && typeof statusSnap.exists === 'function' && statusSnap.exists()) {
+                const statusData = statusSnap.data() || {};
+                if (typeof statusData.rouletteOverlayEnabled === 'boolean') {
+                    resolvedActive = statusData.rouletteOverlayEnabled === true;
+                    _rouletteActiveCache = { value: resolvedActive, ts: Date.now() };
+                    return resolvedActive;
+                }
+            }
+        } catch (e) {
+            console.warn('⚠️ [!zr ticket] Error leyendo system/status:', e.message);
+        }
+    }
+
+    resolvedActive = Boolean(overlayAlertsConfig && overlayAlertsConfig.rouletteOverlayEnabled === true);
+    _rouletteActiveCache = { value: resolvedActive, ts: Date.now() };
+    return resolvedActive;
+}
+
+async function getRouletteTicketConfig() {
+    const now = Date.now();
+    if (_rouletteTicketConfigCache.ts && (now - _rouletteTicketConfigCache.ts) < ROULETTE_TICKET_CONFIG_TTL_MS) {
+        return { cost: _rouletteTicketConfigCache.cost, name: _rouletteTicketConfigCache.name };
+    }
+
+    let cost = 75;
+    let name = 'ESPACIO EN RULETA';
+
+    if (db && typeof getDocFn === 'function' && typeof docFn === 'function') {
+        try {
+            const snap = await getDocFn(docFn(db, 'systemConfig', 'rewardsConfig'));
+            if (snap && typeof snap.exists === 'function' && snap.exists()) {
+                const data = snap.data() || {};
+                if (Array.isArray(data.list)) {
+                    const item = data.list.find((r) => r && String(r.id || '') === 'roulette_spin_1');
+                    if (item) {
+                        const parsedCost = Number(item.cost);
+                        if (Number.isFinite(parsedCost) && parsedCost > 0) {
+                            cost = Math.max(1, Math.floor(parsedCost));
+                        }
+                        const parsedName = String(item.name || '').trim();
+                        if (parsedName) {
+                            name = parsedName;
+                        }
+                    }
+                }
+            }
+            _rouletteTicketConfigCache = { cost, name, ts: Date.now() };
+            return { cost, name };
+        } catch (e) {
+            console.warn('⚠️ [!zr ticket] Error leyendo systemConfig/rewardsConfig (usando caché/default 75):', e.message);
+            return { cost: _rouletteTicketConfigCache.cost || 75, name: _rouletteTicketConfigCache.name || 'ESPACIO EN RULETA' };
+        }
+    }
+
+    return { cost, name };
+}
+
+async function getRouletteTicketCost() {
+    const cfg = await getRouletteTicketConfig();
+    return cfg.cost;
+}
+
+async function getUserRouletteTicketsToday(userKey, tiktokHandle, localDayKey) {
+    if (!db || typeof queryFn !== 'function' || typeof collectionFn !== 'function' || typeof whereFn !== 'function' || typeof getDocsFn !== 'function') {
+        return 0;
+    }
+    const dayKey = String(localDayKey || getLocalDayKey()).trim();
+    const normUserKey = String(userKey || '').trim().replace(/^@/, '').toLowerCase();
+    const normHandle = String(tiktokHandle || '').trim().replace(/^@/, '').toLowerCase();
+    const keysToQuery = [];
+    if (normUserKey) keysToQuery.push(normUserKey);
+    if (normHandle && normHandle !== normUserKey) keysToQuery.push(normHandle);
+    if (keysToQuery.length === 0) return 0;
+
+    const validStatuses = new Set(['approved', 'pending', 'completed', 'delivered']);
+    const seenDocIds = new Set();
+    let totalBought = 0;
+
+    const snaps = await Promise.all(
+        keysToQuery.map((k) => getDocsFn(queryFn(collectionFn(db, 'rewardRequests'), whereFn('userKey', '==', k))))
+    );
+
+    for (const snap of snaps) {
+        if (!snap || typeof snap.forEach !== 'function') continue;
+        snap.forEach((docSnap) => {
+            if (!docSnap || seenDocIds.has(docSnap.id)) return;
+            seenDocIds.add(docSnap.id);
+            const d = (typeof docSnap.data === 'function' ? docSnap.data() : null) || {};
+            const rewardId = String(d.rewardId || '');
+            if (rewardId !== 'roulette_spin_1' && rewardId !== 'roulette_spin_3') return;
+            if (!validStatuses.has(String(d.status || ''))) return;
+            if (String(d.day || '') !== dayKey) return;
+            const rawSpins = Number(d.rouletteSpinsTotal || d.rouletteSpinsRemaining || 1);
+            const spins = Number.isFinite(rawSpins) ? Math.max(1, Math.floor(rawSpins)) : 1;
+            totalBought += spins;
+        });
+    }
+
+    return totalBought;
+}
+
+function setRouletteDeniedSpamEntry(userKey, entry) {
+    if (!userKey) return;
+    if (rouletteDeniedSpamMap.has(userKey)) {
+        rouletteDeniedSpamMap.delete(userKey);
+    } else if (rouletteDeniedSpamMap.size >= ROULETTE_DENIED_SPAM_MAP_MAX) {
+        const oldestKey = rouletteDeniedSpamMap.keys().next().value;
+        if (oldestKey !== undefined) {
+            rouletteDeniedSpamMap.delete(oldestKey);
+        }
+    }
+    rouletteDeniedSpamMap.set(userKey, entry);
+}
+
+async function handleRouletteTicketDenied({
+    userKey,
+    displayNameBest,
+    tiktokHandle,
+    profilePic,
+    reason,
+    currentPoints,
+    nextCost,
+    alreadyBought,
+    localDayKey
+}) {
+    const now = Date.now();
+    const entry = rouletteDeniedSpamMap.get(userKey);
+
+    if ((entry && now < entry.mutedUntil) || (now - lastGlobalDeniedAlertAt) < GLOBAL_DENIED_ALERT_COOLDOWN_MS) {
+        if (entry && now < entry.mutedUntil) {
+            entry.lastCheckedAt = now;
+            if (reason === 'limit_reached') {
+                entry.reason = 'limit_reached';
+                entry.day = localDayKey;
+            }
+        }
+        console.log(`🔇 [!zr ticket] Anti-spam silencioso para @${displayNameBest}`);
+        return;
+    }
+
+    const strikes = (entry ? entry.strikes : 0) + 1;
+    const muteMs = strikes === 1 ? 60000 : (strikes === 2 ? 180000 : 600000);
+    setRouletteDeniedSpamEntry(userKey, {
+        strikes,
+        lastNotifiedAt: now,
+        lastCheckedAt: now,
+        mutedUntil: now + muteMs,
+        reason,
+        day: localDayKey
+    });
+    lastGlobalDeniedAlertAt = now;
+
+    const message = reason === 'limit_reached'
+        ? `✕ @${displayNameBest} · Límite ${MAX_ROULETTE_TICKETS_PER_DAY}/${MAX_ROULETTE_TICKETS_PER_DAY} alcanzado`
+        : `✕ @${displayNameBest} · Puntos insuficientes (${currentPoints}/${nextCost} pts)`;
+
+    console.log(`🎟️ [!zr ticket] ✕ Denegado (${reason} | strike ${strikes} | mute ${Math.round(muteMs / 1000)}s): ${message}`);
+
+    if (db && typeof addDocFn === 'function' && typeof collectionFn === 'function' && typeof serverTimestampFn === 'function') {
+        await addDocFn(collectionFn(db, 'notifications'), {
+            type: 'roulette_ticket_denied',
+            reason: reason,
+            user: displayNameBest,
+            uniqueId: tiktokHandle,
+            profilePic: profilePic || '',
+            currentPoints: currentPoints,
+            cost: nextCost,
+            boughtCount: alreadyBought,
+            maxTickets: MAX_ROULETTE_TICKETS_PER_DAY,
+            message: message,
+            timestamp: serverTimestampFn()
+        });
+    }
+}
 
 /**
  * Ejecuta el comando 'say' de macOS de forma asíncrona (no bloqueante) con timeout.
@@ -662,6 +906,7 @@ let bypassInvalidEulerKey = false;
 let badgeRefreshInterval = null;
 let likeFlushInterval = null;
 let unsubOverlayConfig = null;
+let unsubRouletteLiveStatus = null;
 let unsubNotifications = null;
 let unsubSolicitudes = null;
 
@@ -3006,6 +3251,8 @@ function startBot() {
             // Si el toggle de la ruleta cambió, sincronizar también en system/status
             // para que el overlay de la ruleta lo detecte en tiempo real.
             if (typeof newConfig.rouletteOverlayEnabled === 'boolean') {
+                _rouletteActiveCache = { value: newConfig.rouletteOverlayEnabled === true, ts: Date.now() };
+                _rouletteLiveRealtimeActive = newConfig.rouletteOverlayEnabled === true;
                 await setDoc(docFn(db, 'system', 'status'), {
                     rouletteOverlayEnabled: newConfig.rouletteOverlayEnabled,
                     lastUpdate: serverTimestamp()
@@ -4024,10 +4271,31 @@ function setupNotificationListener() {
     if (!db) return;
 
     if (unsubOverlayConfig) { try { unsubOverlayConfig(); } catch (_) {} unsubOverlayConfig = null; }
+    if (unsubRouletteLiveStatus) { try { unsubRouletteLiveStatus(); } catch (_) {} unsubRouletteLiveStatus = null; }
     if (unsubNotifications) { try { unsubNotifications(); } catch (_) {} unsubNotifications = null; }
     if (unsubSolicitudes) { try { unsubSolicitudes(); } catch (_) {} unsubSolicitudes = null; }
     
     console.log("👂 Iniciando listener de notificaciones de Firebase...");
+
+    // Escuchar estado en vivo de visibilidad de la ruleta (sessionData/rouletteLive)
+    // para que !zr ticket reaccione al instante (<100ms) si el streamer la activa u oculta desde cualquier panel.
+    try {
+        unsubRouletteLiveStatus = onSnapshot(docFn(db, 'sessionData', 'rouletteLive'), (docSnap) => {
+            if (docSnap && typeof docSnap.exists === 'function' && docSnap.exists()) {
+                const liveData = docSnap.data() || {};
+                if (typeof liveData.overlayEnabled === 'boolean') {
+                    _rouletteLiveRealtimeActive = liveData.overlayEnabled === true;
+                    _rouletteActiveCache = { value: _rouletteLiveRealtimeActive, ts: Date.now() };
+                }
+            } else {
+                _rouletteLiveRealtimeActive = null;
+            }
+        }, (err) => {
+            console.warn("⚠️ No se pudo escuchar sessionData/rouletteLive:", err.message);
+        });
+    } catch (e) {
+        console.warn("⚠️ Error configurando listener de sessionData/rouletteLive:", e.message);
+    }
 
     // Escuchar la configuración dinámica de los overlays
     try {
@@ -4035,7 +4303,12 @@ function setupNotificationListener() {
         unsubOverlayConfig = onSnapshot(doc(db, 'systemConfig', 'overlayAlertsConfig'), (docSnap) => {
             if (docSnap.exists()) {
                 console.log("📺 Configuración dinámica de overlays actualizada desde Firebase.");
-                overlayAlertsConfig = { ...overlayAlertsConfig, ...docSnap.data() };
+                const prevRouletteEnabled = overlayAlertsConfig.rouletteOverlayEnabled;
+                const nextOverlayData = docSnap.data() || {};
+                overlayAlertsConfig = { ...overlayAlertsConfig, ...nextOverlayData };
+                if (typeof nextOverlayData.rouletteOverlayEnabled === 'boolean' && nextOverlayData.rouletteOverlayEnabled !== prevRouletteEnabled) {
+                    _rouletteActiveCache = { value: null, ts: 0 };
+                }
             }
         }, (err) => {
             console.warn("⚠️ No se pudo cargar la configuración de overlays desde Firebase:", err.message);
@@ -5474,6 +5747,201 @@ function setupListeners() {
                 }
             } catch (e) {
                 console.error('Error al procesar comando de reset_likes:', e);
+            }
+            return;
+        }
+
+        // --- COMANDO DE TICKET DE RULETA (!zr ticket) ---
+        const trimmedChatMsg = String(msg || '').trim();
+        if (/^!zr\s+ticket$/i.test(trimmedChatMsg)) {
+            try {
+                const rouletteActive = await isRouletteActiveForTicket();
+                if (!rouletteActive) {
+                    console.log(`🎟️ [!zr ticket] Ignorado: la ruleta no está activa (@${displayName || userId})`);
+                    return;
+                }
+
+                if (!db || typeof getDoc !== 'function' || typeof doc !== 'function' || typeof collection !== 'function' || typeof writeBatch !== 'function') {
+                    console.warn(`⚠️ [!zr ticket] Firestore no disponible para procesar ticket de @${displayName || userId}`);
+                    return;
+                }
+
+                const resolvedUser = await getCanonicalUserKey(userId, displayName);
+                const userKey = String((resolvedUser && resolvedUser.userKey) || userId || '').trim().replace(/^@/, '').toLowerCase();
+                const displayNameBest = String((resolvedUser && resolvedUser.displayName) || displayName || userKey).trim();
+                const tiktokHandle = String(userId || '').trim().replace(/^@/, '').toLowerCase();
+
+                if (!userKey) return;
+
+                const now = Date.now();
+                const localDayKey = getLocalDayKey();
+                const existingSpamEntry = rouletteDeniedSpamMap.get(userKey);
+                if (existingSpamEntry && now < existingSpamEntry.mutedUntil) {
+                    if (existingSpamEntry.reason === 'limit_reached' && existingSpamEntry.day === localDayKey) {
+                        console.log(`🔇 [!zr ticket] Anti-spam silencioso para @${displayNameBest}`);
+                        return;
+                    }
+                    const lastGateAt = Math.max(existingSpamEntry.lastNotifiedAt || 0, existingSpamEntry.lastCheckedAt || 0);
+                    if (existingSpamEntry.reason === 'insufficient_points' && (now - lastGateAt) < ROULETTE_INSUFFICIENT_RECHECK_MS) {
+                        console.log(`🔇 [!zr ticket] Anti-spam silencioso para @${displayNameBest}`);
+                        return;
+                    }
+                }
+
+                if (rouletteTicketLocks.has(userKey)) {
+                    console.log(`⏳ [!zr ticket] Solicitud concurrente ignorada para @${displayNameBest} (${userKey})`);
+                    return;
+                }
+
+                rouletteTicketLocks.add(userKey);
+                try {
+                    const ticketCfg = await getRouletteTicketConfig();
+                    const baseCost = Math.max(1, Math.floor(Number(ticketCfg && ticketCfg.cost) || 75));
+                    const ticketRewardName = String((ticketCfg && ticketCfg.name) || 'ESPACIO EN RULETA').trim() || 'ESPACIO EN RULETA';
+
+                    const alreadyBought = await getUserRouletteTicketsToday(userKey, tiktokHandle, localDayKey);
+                    if (alreadyBought >= MAX_ROULETTE_TICKETS_PER_DAY) {
+                        const limitNextCost = Math.round(baseCost * (1 + ROULETTE_TICKET_STEP_PCT * alreadyBought));
+                        await handleRouletteTicketDenied({
+                            userKey,
+                            displayNameBest,
+                            tiktokHandle,
+                            profilePic,
+                            reason: 'limit_reached',
+                            currentPoints: 0,
+                            nextCost: limitNextCost,
+                            alreadyBought,
+                            localDayKey
+                        });
+                        return;
+                    }
+
+                    const nextCost = Math.round(baseCost * (1 + ROULETTE_TICKET_STEP_PCT * alreadyBought));
+
+                    const userRef = doc(db, 'userStats', userKey);
+                    const userSnap = await getDoc(userRef);
+                    const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
+                    const rawPoints = Number(userData.totalPoints || 0);
+                    const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
+
+                    if (currentPoints < nextCost) {
+                        await handleRouletteTicketDenied({
+                            userKey,
+                            displayNameBest,
+                            tiktokHandle,
+                            profilePic,
+                            reason: 'insufficient_points',
+                            currentPoints,
+                            nextCost,
+                            alreadyBought,
+                            localDayKey
+                        });
+                        return;
+                    }
+
+                    // Re-verificar en fresco que la ruleta siga activa justo antes de cobrar (cero cobros si se ocultó en el último instante)
+                    const stillActiveBeforeCommit = await isRouletteActiveForTicket({ fresh: true });
+                    if (!stillActiveBeforeCommit) {
+                        console.log(`🎟️ [!zr ticket] Cancelado antes de cobrar: la ruleta se desactivó (@${displayNameBest})`);
+                        return;
+                    }
+
+                    const newTotalPoints = Math.max(0, currentPoints - nextCost);
+                    const ticketNumber = alreadyBought + 1;
+                    const priceStepPct = Math.round(ROULETTE_TICKET_STEP_PCT * alreadyBought * 100);
+                    const nowIso = new Date().toISOString();
+
+                    const batch = writeBatch(db);
+
+                    // a) Documento en rewardRequests compatible con lista.js y roulette.js
+                    const reqRef = doc(collection(db, 'rewardRequests'));
+                    batch.set(reqRef, {
+                        id: reqRef.id,
+                        userId: displayNameBest,
+                        displayName: displayNameBest,
+                        userKey: userKey,
+                        tiktokId: tiktokHandle,
+                        profilePic: profilePic || '',
+                        rewardId: 'roulette_spin_1',
+                        rewardName: ticketRewardName,
+                        cost: nextCost,
+                        ticketNumber: ticketNumber,
+                        maxTickets: MAX_ROULETTE_TICKETS_PER_DAY,
+                        priceStepPct: priceStepPct,
+                        status: 'approved',
+                        autoApproved: true,
+                        processedAt: nowIso,
+                        timestamp: nowIso,
+                        description: `Compra de 1 espacio en la ruleta mediante !zr ticket (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}, ${nextCost} pts).`,
+                        day: localDayKey,
+                        rouletteSpinsTotal: 1,
+                        rouletteSpinsRemaining: 1,
+                        source: 'tiktok_chat'
+                    });
+
+                    // b) Actualizar saldo en userStats/<userKey> (y en userStats/<tiktokHandle> si existe)
+                    batch.set(userRef, {
+                        totalPoints: newTotalPoints,
+                        lastActiveAt: serverTimestamp(),
+                        updatedAt: serverTimestamp()
+                    }, { merge: true });
+
+                    let syncedTiktokHandle = false;
+                    if (tiktokHandle && tiktokHandle !== userKey) {
+                        try {
+                            const tiktokUserRef = doc(db, 'userStats', tiktokHandle);
+                            const tiktokUserSnap = await getDoc(tiktokUserRef);
+                            if (tiktokUserSnap && typeof tiktokUserSnap.exists === 'function' && tiktokUserSnap.exists()) {
+                                batch.set(tiktokUserRef, {
+                                    totalPoints: newTotalPoints,
+                                    lastActiveAt: serverTimestamp(),
+                                    updatedAt: serverTimestamp()
+                                }, { merge: true });
+                                syncedTiktokHandle = true;
+                            }
+                        } catch (syncHandleErr) {
+                            console.warn(`⚠️ [!zr ticket] No se pudo verificar userStats/${tiktokHandle}:`, syncHandleErr.message);
+                        }
+                    }
+
+                    // c) Notificación visual en notifications
+                    const notifRef = doc(collection(db, 'notifications'));
+                    batch.set(notifRef, {
+                        type: 'reward',
+                        subtype: 'roulette_ticket',
+                        user: displayNameBest,
+                        uniqueId: tiktokHandle,
+                        profilePic: profilePic || '',
+                        points: -nextCost,
+                        cost: nextCost,
+                        remainingPoints: newTotalPoints,
+                        ticketNumber: ticketNumber,
+                        maxTickets: MAX_ROULETTE_TICKETS_PER_DAY,
+                        message: `✓ @${displayNameBest} +1 espacio (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}) · -${nextCost} pts`,
+                        timestamp: serverTimestamp()
+                    });
+
+                    await batch.commit();
+
+                    // Limpiar estado anti-spam al concretar una compra exitosa
+                    rouletteDeniedSpamMap.delete(userKey);
+                    if (tiktokHandle && tiktokHandle !== userKey) {
+                        rouletteDeniedSpamMap.delete(tiktokHandle);
+                    }
+
+                    if (typeof scheduleSyncUserStatsToRtdb === 'function') {
+                        scheduleSyncUserStatsToRtdb(userKey);
+                        if (syncedTiktokHandle) {
+                            scheduleSyncUserStatsToRtdb(tiktokHandle);
+                        }
+                    }
+
+                    console.log(`🎟️ [!zr ticket] ✅ @${displayNameBest} agregó 1 espacio (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}, +${priceStepPct}%) · -${nextCost} pts | saldo: ${currentPoints} -> ${newTotalPoints}`);
+                } finally {
+                    rouletteTicketLocks.delete(userKey);
+                }
+            } catch (e) {
+                console.error(`❌ [!zr ticket] Error procesando compra de espacio para @${displayName || userId}:`, e);
             }
             return;
         }

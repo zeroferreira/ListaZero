@@ -252,6 +252,44 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
     let currentThemeKey = 'minimal';
     let lastLiveTickerName = '';
     let lastMotionTickPulse = 0;
+    let ticketFeedbackTimer = null;
+    let ticketFeedbackHideTimer = null;
+    let lastTicketFeedbackKey = '';
+    let lastTicketFeedbackAt = 0;
+
+    function showRouletteTicketFeedback(status, text) {
+      const box = document.getElementById('roulette-ticket-feedback');
+      const iconEl = document.getElementById('roulette-ticket-feedback-icon');
+      const textEl = document.getElementById('roulette-ticket-feedback-text');
+      if (!box || !textEl) return;
+
+      const cleanText = String(text || '').trim();
+      if (!cleanText) return;
+      const dedupeKey = `${status}:${cleanText.toLowerCase()}`;
+      const now = Date.now();
+      if (dedupeKey === lastTicketFeedbackKey && (now - lastTicketFeedbackAt) < 2500) return;
+      lastTicketFeedbackKey = dedupeKey;
+      lastTicketFeedbackAt = now;
+
+      if (ticketFeedbackTimer) clearTimeout(ticketFeedbackTimer);
+      if (ticketFeedbackHideTimer) clearTimeout(ticketFeedbackHideTimer);
+
+      box.hidden = false;
+      box.classList.remove('ok', 'denied', 'show');
+      if (iconEl) iconEl.textContent = status === 'ok' ? '✓' : '✕';
+      textEl.textContent = cleanText;
+      box.classList.add(status === 'ok' ? 'ok' : 'denied');
+      void box.offsetWidth;
+      box.classList.add('show');
+
+      const durationMs = status === 'ok' ? 3800 : 3000;
+      ticketFeedbackTimer = setTimeout(() => {
+        box.classList.remove('show');
+        ticketFeedbackHideTimer = setTimeout(() => {
+          box.hidden = true;
+        }, 280);
+      }, durationMs);
+    }
 
     function isMotionRouletteTheme(key = currentThemeKey) {
       return !!(THEMES[key] && THEMES[key].motionMode);
@@ -375,9 +413,12 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
     }
 
     function getRewardRequestRemainingSpins(request) {
-      const rawRemaining = Number(request && request.rouletteSpinsRemaining);
-      if (Number.isFinite(rawRemaining) && rawRemaining > 0) return Math.floor(rawRemaining);
-      const rawTotal = Number(request && request.rouletteSpinsTotal);
+      if (!request) return 0;
+      if (request.rouletteSpinsRemaining !== undefined && request.rouletteSpinsRemaining !== null && request.rouletteSpinsRemaining !== '') {
+        const rawRemaining = Number(request.rouletteSpinsRemaining);
+        return Number.isFinite(rawRemaining) ? Math.max(0, Math.floor(rawRemaining)) : 0;
+      }
+      const rawTotal = Number(request.rouletteSpinsTotal);
       return Number.isFinite(rawTotal) && rawTotal > 0 ? Math.floor(rawTotal) : 0;
     }
 
@@ -1113,6 +1154,11 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
           console.warn('Tampoco se pudo sincronizar rouletteOverlayEnabled por REST:', restErr);
         }
       });
+      db.collection('systemConfig').doc('overlayAlertsConfig').set({
+        rouletteOverlayEnabled: enabled
+      }, { merge: true }).catch(err => {
+        console.warn('No se pudo sincronizar rouletteOverlayEnabled en overlayAlertsConfig:', err);
+      });
       db.collection('notifications').add({
         type: 'roulette_overlay_toggle',
         enabled,
@@ -1150,6 +1196,8 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
 
 
       if (unsubRewardRequests) unsubRewardRequests();
+      let initialRewardsLoaded = false;
+      const knownRewardDocIds = new Set();
       unsubRewardRequests = db.collection('rewardRequests')
         .where('status', '==', 'approved')
         .onSnapshot(snap => {
@@ -1160,8 +1208,17 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
             const day = String(data.day || '').trim();
             if (day && day !== currentDay) return;
             if (getRewardRequestRemainingSpins(data) <= 0) return;
+
+            // Si llega un ticket NUEVO en vivo después de la carga inicial, reactivar al usuario
+            // aunque hubiera ganado antes en esta sesión para que su espacio comprado entre de inmediato.
+            if (initialRewardsLoaded && !knownRewardDocIds.has(doc.id)) {
+              const normKey = normalizeParticipantName(data.displayName || data.userId || data.userKey || '');
+              if (normKey) excludedParticipants.delete(normKey);
+            }
+            knownRewardDocIds.add(doc.id);
             rouletteRewardRequests.push(data);
           });
+          initialRewardsLoaded = true;
           recomputeParticipants();
         });
 
@@ -1201,6 +1258,25 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
                 resetWinner();
               } else if (data.type === 'roulette_overlay_toggle') {
                 applyOverlayEnabled(data.enabled !== false, { broadcast: false });
+              } else if (
+                data.type === 'roulette_ticket' ||
+                (data.type === 'reward' && (data.subtype === 'roulette_ticket' || data.rewardId === 'roulette_spin_1' || data.rewardId === 'roulette_spin_3'))
+              ) {
+                if (overlayEnabled !== false) {
+                  const u = String(data.user || data.uniqueId || 'Usuario').trim();
+                  const costTxt = Number(data.cost) > 0 ? ` · -${Math.floor(Number(data.cost))} pts` : '';
+                  const countTxt = Number(data.ticketNumber) > 0 ? ` (${Math.floor(Number(data.ticketNumber))}/${Math.floor(Number(data.maxTickets || 10))})` : '';
+                  const spinsTxt = Number(data.spinsAdded) > 1 ? `+${Math.floor(Number(data.spinsAdded))} tickets` : '+1 ticket';
+                  showRouletteTicketFeedback('ok', `${u} ${spinsTxt}${countTxt}${costTxt}`);
+                }
+              } else if (data.type === 'roulette_ticket_denied') {
+                if (overlayEnabled !== false) {
+                  const u = String(data.user || data.uniqueId || 'Usuario').trim();
+                  const msgText = data.reason === 'limit_reached'
+                    ? `${u} · Límite ${Number(data.maxTickets || 10)}/${Number(data.maxTickets || 10)} alcanzado`
+                    : `${u} · Puntos insuficientes (${Number(data.currentPoints || 0)}/${Number(data.cost || 75)} pts)`;
+                  showRouletteTicketFeedback('denied', msgText);
+                }
               }
             }
           });
@@ -1377,67 +1453,20 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       return Array.from({ length: total }, () => name);
     }
 
-    function recomputeParticipants() {
-      // Hallazgo 3: La ruleta solo gira con los participantes de la pestaña activa.
-      // Si estás en "Canjes" → solo canjes. En "Lista" → solo lista de espera + canjes automáticos.
-      // En "Ruleta nueva" (manual) → solo los que copiaste manualmente.
-      // Esto evita que usuarios borrados de una pestaña "reaparezcan" desde otra.
-      const merged = [];
-      const seen = new Set();
-
-      function addName(name, baseCopies) {
-        const normalized = normalizeParticipantName(name);
-        if (!normalized || excludedParticipants.has(normalized)) return;
-        if (!config.allowDuplicates && seen.has(normalized)) return;
-        seen.add(normalized);
-        merged.push(...expandNameCopies(name, baseCopies));
-      }
-
-      if (activeSourceTab === 'manual') {
-        manualParticipants.forEach(name => addName(name, 1));
-      } else if (activeSourceTab === 'rewards') {
-        rouletteRewardRequests.forEach(request => {
-          const uName = String(request.displayName || request.userId || '').trim();
-          const spins = getRewardRequestRemainingSpins(request);
-          if (!uName || spins <= 0) return;
-          const baseTickets = config.allowDuplicates ? spins : 1;
-          const displayNameWithSpins = `${uName} (${spins}G)`;
-          addName(displayNameWithSpins, baseTickets);
-        });
-      } else {
-        // 'list' tab: solo participantes de Firebase (canciones en espera) + Canjes activos
-        firebaseParticipants.forEach(name => addName(name, 1));
-        
-        // Cargar también Canjes activos automáticamente en la ruleta principal (Lista)
-        rouletteRewardRequests.forEach(request => {
-          const uName = String(request.displayName || request.userId || '').trim();
-          const spins = getRewardRequestRemainingSpins(request);
-          if (!uName || spins <= 0) return;
-          const baseTickets = config.allowDuplicates ? spins : 1;
-          const displayNameWithSpins = `${uName} (${spins}G)`;
-          addName(displayNameWithSpins, baseTickets);
-        });
-      }
-
-      rouletteParticipants = merged;
-      liveSpinEntriesOverride = null; // Important: Clear override when participants change
-      renderParticipantsList();
-      drawWheel();
-      preloadParticipantPhotos();
-    }
-
-
-    function getRewardParticipantNames() {
+    function getRewardParticipantNames(existingDisplayNameByNorm = null) {
+      // Cada espacio comprado (rouletteSpinsRemaining) SIEMPRE agrega +1 espacio real en la ruleta,
+      // aunque el usuario ya esté en "De la lista" o haya comprado varios tickets.
       const rewardEntries = [];
       rouletteRewardRequests.forEach(request => {
-        const uName = String(request.userId || request.displayName || '').trim();
+        const rawName = String(request.displayName || request.userId || '').trim();
         const spins = getRewardRequestRemainingSpins(request);
-        if (!uName || spins <= 0) return;
-        const displayNameWithSpins = `${uName} (${spins}G)`;
-        const normalized = normalizeParticipantName(displayNameWithSpins);
-        const baseTickets = config.allowDuplicates ? spins : 1;
+        if (!rawName || spins <= 0) return;
+        const normalized = normalizeParticipantName(rawName);
         if (!normalized || excludedParticipants.has(normalized)) return;
-        rewardEntries.push(...expandNameCopies(displayNameWithSpins, baseTickets));
+        const displayName = (existingDisplayNameByNorm && existingDisplayNameByNorm.get(normalized)) || rawName;
+        for (let i = 0; i < spins; i++) {
+          rewardEntries.push(displayName);
+        }
       });
       return rewardEntries;
     }
@@ -1445,44 +1474,46 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
     function getParticipantsForActiveTab() {
       if (activeSourceTab === 'manual') {
         const seen = new Set();
-        return manualParticipants.flatMap(name => {
+        const displayNameByNorm = new Map();
+        const baseManual = manualParticipants.flatMap(name => {
           const normalized = normalizeParticipantName(name);
           if (!normalized || excludedParticipants.has(normalized)) return [];
           if (!config.allowDuplicates && seen.has(normalized)) return [];
           seen.add(normalized);
+          if (!displayNameByNorm.has(normalized)) displayNameByNorm.set(normalized, name);
           return expandNameCopies(name, 1);
         });
+        // Los espacios comprados con puntos SIEMPRE entran a la ruleta activa aunque esté en "Ruleta nueva"
+        const boughtSlots = getRewardParticipantNames(displayNameByNorm);
+        return [...baseManual, ...boughtSlots];
       }
       if (activeSourceTab === 'rewards') {
         return getRewardParticipantNames();
       }
       
+      // 'list' tab: 1 espacio base por usuario en lista de espera + 1 espacio extra por cada ticket comprado
       const seen = new Set();
+      const displayNameByNorm = new Map();
       const listParticipants = firebaseParticipants.flatMap(name => {
         const normalized = normalizeParticipantName(name);
         if (!normalized || excludedParticipants.has(normalized)) return [];
         if (!config.allowDuplicates && seen.has(normalized)) return [];
         seen.add(normalized);
+        if (!displayNameByNorm.has(normalized)) displayNameByNorm.set(normalized, name);
         return expandNameCopies(name, 1);
       });
 
-      if (activeSourceTab === 'list') {
-        const rewardEntries = [];
-        rouletteRewardRequests.forEach(request => {
-          const uName = String(request.displayName || request.userId || '').trim();
-          const spins = getRewardRequestRemainingSpins(request);
-          if (!uName || spins <= 0) return;
-          const baseTickets = config.allowDuplicates ? spins : 1;
-          const displayNameWithSpins = `${uName} (${spins}G)`;
-          const normalized = normalizeParticipantName(displayNameWithSpins);
-          if (!normalized || excludedParticipants.has(normalized)) return;
-          if (!config.allowDuplicates && seen.has(normalized)) return;
-          seen.add(normalized);
-          rewardEntries.push(...expandNameCopies(displayNameWithSpins, baseTickets));
-        });
-        return [...listParticipants, ...rewardEntries];
-      }
-      return listParticipants;
+      const boughtSlots = getRewardParticipantNames(displayNameByNorm);
+      return [...listParticipants, ...boughtSlots];
+    }
+
+    function recomputeParticipants() {
+      // Fuente única de verdad: rueda, lista lateral y contador usan exactamente la misma lista
+      rouletteParticipants = getParticipantsForActiveTab();
+      liveSpinEntriesOverride = null; // Important: Clear override when participants change
+      renderParticipantsList();
+      drawWheel();
+      preloadParticipantPhotos();
     }
 
     function renderParticipantsList() {
@@ -1657,6 +1688,13 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         }
       }
 
+      const count = entries.length;
+      const isHighDensity = count > 28;
+      const isUltraDense = count > 42;
+      // Altura geométrica disponible del gajo a la altura del texto (~70% del radio)
+      const sliceChordPx = (radius * 0.7) * arc;
+      const shouldRenderSliceText = !isUltraDense && sliceChordPx >= 10.5;
+
       // Draw shadow for the whole wheel
       ctx.save();
       ctx.translate(cx, cy);
@@ -1666,34 +1704,37 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         const angle = i * arc;
         const isActiveSlice = motionTheme && i === activeIndex;
         
-        // Slice background
+        // Slice background (optimizado para 60 FPS cuando hay muchos participantes)
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.arc(0, 0, radius, angle, angle + arc);
         
         const color = config.colors[i % config.colors.length];
-        const gradient = ctx.createRadialGradient(0, 0, radius * 0.18, 0, 0, radius);
-        if (isActiveSlice) {
-          gradient.addColorStop(0, adjustColor(color, 55));
-          gradient.addColorStop(0.55, adjustColor(color, 25));
-          gradient.addColorStop(1, motionTheme.accentColor);
+        if (isHighDensity && !isActiveSlice) {
+          ctx.fillStyle = color;
         } else {
-          gradient.addColorStop(0, adjustColor(color, 30));
-          gradient.addColorStop(0.5, color);
-          gradient.addColorStop(1, adjustColor(color, -60));
+          const gradient = ctx.createRadialGradient(0, 0, radius * 0.18, 0, 0, radius);
+          if (isActiveSlice) {
+            gradient.addColorStop(0, adjustColor(color, 55));
+            gradient.addColorStop(0.55, adjustColor(color, 25));
+            gradient.addColorStop(1, motionTheme.accentColor);
+          } else {
+            gradient.addColorStop(0, adjustColor(color, 30));
+            gradient.addColorStop(0.5, color);
+            gradient.addColorStop(1, adjustColor(color, -60));
+          }
+          ctx.fillStyle = gradient;
         }
-        
-        ctx.fillStyle = gradient;
         ctx.fill();
         
-        // Edge highlight & 3D beveled groove + physical metallic pin on Motion themes
+        // Edge highlight & 3D beveled groove + physical metallic pin (simplificados si hay alta densidad)
         ctx.strokeStyle = isActiveSlice
-          ? 'rgba(255,255,255,0.88)'
-          : (motionTheme ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.1)');
-        ctx.lineWidth = isActiveSlice ? 3.4 : (motionTheme ? 3.2 : 1);
+          ? 'rgba(255,255,255,0.9)'
+          : (isUltraDense ? 'rgba(255,255,255,0.12)' : (motionTheme ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.1)'));
+        ctx.lineWidth = isActiveSlice ? 3.2 : (isUltraDense ? 0.7 : (isHighDensity ? 1.1 : (motionTheme ? 3.2 : 1)));
         ctx.stroke();
 
-        if (motionTheme) {
+        if (motionTheme && !isHighDensity) {
           // Bisel luminoso lateral 3D
           ctx.save();
           ctx.rotate(angle);
@@ -1718,43 +1759,53 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
           ctx.fill();
         }
 
-        // Slice Glossy Overlay
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.arc(0, 0, radius, angle, angle + arc / 2);
-        const gloss = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-        gloss.addColorStop(0, isActiveSlice ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.15)');
-        gloss.addColorStop(1, 'transparent');
-        ctx.fillStyle = gloss;
-        ctx.fill();
+        // Slice Glossy Overlay (solo cuando no hay alta densidad para mantener 60 FPS)
+        if (!isHighDensity || isActiveSlice) {
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, radius, angle, angle + arc / 2);
+          const gloss = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+          gloss.addColorStop(0, isActiveSlice ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.15)');
+          gloss.addColorStop(1, 'transparent');
+          ctx.fillStyle = gloss;
+          ctx.fill();
+        }
 
-        // Text: auto-fit inteligente para ver casi todo el nombre sin cortarlo a 12 letras
-        ctx.save();
-        ctx.rotate(angle + arc / 2);
-        const lightSlice = motionTheme && isLightHexColor(color) && !isActiveSlice;
-        ctx.fillStyle = lightSlice ? '#09090b' : config.textColor;
-        const count = entries.length;
-        const baseFontSize = motionTheme
-          ? (motionTheme.motionMode === 'broadcast'
-              ? (count <= 10 ? 25 : count <= 16 ? 21 : 17)
-              : (count <= 10 ? 22 : count <= 16 ? 19 : 15))
-          : (count <= 10 ? config.fontSize : count <= 16 ? Math.max(14, config.fontSize - 3) : Math.max(12, config.fontSize - 6));
-        const minFontSize = count <= 12 ? 12 : 10;
-        const fontFamily = motionTheme ? motionTheme.fontFamily : 'Montserrat, sans-serif';
-        const fontWeight = motionTheme ? motionTheme.fontWeight : '900';
+        // Text: auto-fit inteligente cuando caben legibles; con muchos nombres se oculta limpio
+        // (el visor superior y el modal de ganador SIEMPRE muestran el nombre completo!)
+        if (shouldRenderSliceText) {
+          ctx.save();
+          ctx.rotate(angle + arc / 2);
+          const lightSlice = motionTheme && isLightHexColor(color) && !isActiveSlice;
+          ctx.fillStyle = lightSlice ? '#09090b' : config.textColor;
+          const maxByHeight = Math.max(9, Math.floor(sliceChordPx * 0.68));
+          const baseFontSize = Math.min(
+            maxByHeight,
+            motionTheme
+              ? (motionTheme.motionMode === 'broadcast'
+                  ? (count <= 10 ? 25 : count <= 18 ? 21 : count <= 28 ? 16 : 12)
+                  : (count <= 10 ? 22 : count <= 18 ? 18 : count <= 28 ? 14 : 11))
+              : (count <= 10 ? config.fontSize : count <= 18 ? Math.max(14, config.fontSize - 3) : Math.max(10, config.fontSize - 7))
+          );
+          const minFontSize = count <= 14 ? 12 : count <= 28 ? 10 : 8;
+          const fontFamily = motionTheme ? motionTheme.fontFamily : 'Montserrat, sans-serif';
+          const fontWeight = motionTheme ? motionTheme.fontWeight : '900';
 
-        const outerPad = motionTheme ? 26 : 32;
-        const innerPad = 68; // espacio reservado para el medallón central
-        const maxLabelWidth = Math.max(110, radius - outerPad - innerPad);
-        const rawLabel = (motionTheme && !motionTheme.uppercaseText) ? String(p) : String(p).toUpperCase();
-        const fittedText = fitSliceLabel(ctx, rawLabel, maxLabelWidth, isActiveSlice ? baseFontSize + 1 : baseFontSize, minFontSize, fontWeight, fontFamily);
+          const outerPad = isHighDensity ? 18 : (motionTheme ? 26 : 32);
+          const innerPad = 66;
+          const maxLabelWidth = Math.max(105, radius - outerPad - innerPad);
+          const rawLabel = (motionTheme && !motionTheme.uppercaseText) ? String(p) : String(p).toUpperCase();
+          const fittedText = fitSliceLabel(ctx, rawLabel, maxLabelWidth, isActiveSlice ? baseFontSize + 1 : baseFontSize, minFontSize, fontWeight, fontFamily);
 
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.shadowBlur = isActiveSlice ? 18 : 9;
-        ctx.shadowColor = lightSlice ? 'rgba(255,255,255,0.35)' : (isActiveSlice ? motionTheme.accentColor : 'rgba(0,0,0,0.6)');
-        ctx.fillText(fittedText, radius - outerPad, 0);
-        ctx.restore();
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          if (!isHighDensity || isActiveSlice) {
+            ctx.shadowBlur = isActiveSlice ? 18 : 8;
+            ctx.shadowColor = lightSlice ? 'rgba(255,255,255,0.35)' : (isActiveSlice ? motionTheme.accentColor : 'rgba(0,0,0,0.6)');
+          }
+          ctx.fillText(fittedText, radius - outerPad, 0);
+          ctx.restore();
+        }
       });
 
       ctx.restore();
@@ -2084,7 +2135,10 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
     function findApprovedRouletteRequestForWinner(name) {
       const normalized = normalizeParticipantName(name);
       return rouletteRewardRequests
-        .filter(req => normalizeParticipantName(req.userId || req.displayName || '') === normalized)
+        .filter(req => {
+          const cands = [req.userKey, req.userId, req.displayName, req.tiktokId].map(normalizeParticipantName).filter(Boolean);
+          return cands.includes(normalized) && getRewardRequestRemainingSpins(req) > 0;
+        })
         .sort((a, b) => {
           const ta = new Date(a.timestamp || 0).getTime();
           const tb = new Date(b.timestamp || 0).getTime();
