@@ -1387,11 +1387,13 @@ function normalizeCiderMs(v) {
 function normalizeCiderArtwork(u) {
     if (!u) return '';
     return String(u).trim()
-        .replace(/\{w\}x\{h\}/gi, '600x600')
-        .replace(/\{w\}/gi, '600')
-        .replace(/\{h\}/gi, '600')
-        .replace(/100x100bb/gi, '600x600bb')
-        .replace(/100x100/gi, '600x600');
+        .replace(/\{w\}x\{h\}/gi, '1200x1200')
+        .replace(/\{w\}/gi, '1200')
+        .replace(/\{h\}/gi, '1200')
+        .replace(/100x100bb/gi, '1200x1200bb')
+        .replace(/100x100/gi, '1200x1200')
+        .replace(/600x600bb/gi, '1200x1200bb')
+        .replace(/600x600/gi, '1200x1200');
 }
 
 function updateLiveCiderStateFromEvent(raw, type = '') {
@@ -7755,7 +7757,7 @@ async function resolveTrackFromQuery(query) {
 
     const songName = track.trackName;
     const artistName = track.artistName;
-    const artworkUrl = String(track.artworkUrl100 || '').replace('100x100', '600x600');
+    const artworkUrl = String(track.artworkUrl100 || '').replace('100x100', '1200x1200');
     const appleMusicId = track.trackId;
     const trackViewUrl = track.trackViewUrl || '';
     const genre = track.primaryGenreName || ''; // Extract Genre

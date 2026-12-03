@@ -45,6 +45,7 @@
         --widget-layout: horizontal;
         --widget-width: 500px;
         --widget-scale: 1;
+        --widget-zoom: 1;
         --card-radius: 24px;
         --cover-radius: 16px;
         --card-opacity: 0.88;
@@ -82,6 +83,8 @@
         overflow: hidden;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+        text-rendering: geometricPrecision;
+        font-optical-sizing: auto;
         user-select: none;
       }
 
@@ -94,13 +97,12 @@
     }
 
     @layer components {
-      /* ─── Stage Wrapper ─── */
+      /* ─── Stage Wrapper (Render HiDPI nativo vía CSS zoom en vez de transform:scale borroso) ─── */
       #widget-stage {
         position: relative;
         width: var(--widget-width);
-        max-width: calc(100vw - 36px);
-        transform: scale(var(--widget-scale));
-        transform-origin: left center;
+        max-width: calc(100% - 12px);
+        zoom: var(--widget-zoom, var(--widget-scale, 1));
         transition:
           width 0.48s cubic-bezier(0.22, 1, 0.36, 1),
           opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
@@ -109,7 +111,7 @@
 
       #widget-stage.is-hidden-idle {
         opacity: 0;
-        transform: scale(calc(var(--widget-scale) * 0.94)) translateY(10px);
+        transform: scale(0.94) translateY(10px);
         pointer-events: none;
       }
 
@@ -294,6 +296,8 @@
         height: 100%;
         object-fit: cover;
         display: block;
+        image-rendering: -webkit-optimize-contrast;
+        image-rendering: high-quality;
         transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
       }
 
@@ -1973,7 +1977,7 @@
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
       <div class="cfg-row">
         <label><span>Ancho</span><span id="val-width">500px</span></label>
-        <input type="range" id="cfg-width" min="360" max="680" step="10" value="500" />
+        <input type="range" id="cfg-width" min="360" max="960" step="10" value="500" />
       </div>
       <div class="cfg-row">
         <label><span>Opacidad</span><span id="val-opacity">88%</span></label>
@@ -2001,6 +2005,11 @@
         <option value="bar">▬ Barra Luminosa Clásica</option>
         <option value="waveform">〰️ Onda Musical (Waveform)</option>
       </select>
+    </div>
+
+    <div style="font-size:10.5px; line-height:1.45; color:#bae6fd; background:rgba(0,229,255,0.08); border:1px solid rgba(0,229,255,0.3); border-radius:8px; padding:8px 10px;">
+      <strong style="color:#38bdf8;">✨ Modo ULTRA HD 2× Retina en OBS:</strong><br/>
+      Agrega <code>?hd=2</code> al final de la URL y configura la fuente en OBS a <strong>1160 × 380 px</strong> (horizontal) o <strong>760 × 760 px</strong> (cuadrado); luego reduce el tamaño en tu escena.
     </div>
 
     <div style="display:flex; gap:8px; margin-top:4px;">
@@ -2097,6 +2106,16 @@
       if (urlCider) {
         currentConfig.ciderUrl = urlCider;
       }
+      const isPreviewParam = urlParams.get('preview') === 'true' || urlParams.get('preview') === '1';
+      const urlHdRaw = String(urlParams.get('hd') || urlParams.get('dpr') || urlParams.get('quality') || '').trim().toLowerCase();
+      const urlHdMultiplier = (() => {
+        if (isPreviewParam) return 1;
+        if (!urlHdRaw) return 1;
+        if (urlHdRaw === 'uhd' || urlHdRaw === '4k' || urlHdRaw === '2x' || urlHdRaw === 'true' || urlHdRaw === 'retina') return 2;
+        if (urlHdRaw === '3x') return 3;
+        const n = parseFloat(urlHdRaw);
+        return Number.isFinite(n) ? Math.max(0.5, Math.min(3, n)) : 1;
+      })();
 
       // ─── DOM Elements ───
       const stageEl = document.getElementById('widget-stage');
@@ -2366,7 +2385,10 @@
         root.style.setProperty('--widget-theme', theme);
         root.style.setProperty('--widget-layout', layout);
         root.style.setProperty('--widget-width', `${Number(currentConfig.ciderWidgetWidth) || 500}px`);
-        root.style.setProperty('--widget-scale', String(Number(currentConfig.ciderWidgetScale) || 1));
+        const baseScale = isPreviewParam ? 1 : (Number(currentConfig.ciderWidgetScale) || 1);
+        const effectiveZoom = Math.max(0.5, Math.min(3, baseScale * urlHdMultiplier));
+        root.style.setProperty('--widget-scale', String(baseScale));
+        root.style.setProperty('--widget-zoom', String(effectiveZoom));
 
         const { cardRadius, coverRadius } = resolveCornerRadii(
           theme,
@@ -2485,11 +2507,13 @@
         let u = String(rawUrl).trim();
         if (!u) return '';
         u = u
-          .replace(/\{w\}x\{h\}/gi, '600x600')
-          .replace(/\{w\}/gi, '600')
-          .replace(/\{h\}/gi, '600')
-          .replace(/100x100bb/gi, '600x600bb')
-          .replace(/100x100/gi, '600x600');
+          .replace(/\{w\}x\{h\}/gi, '1200x1200')
+          .replace(/\{w\}/gi, '1200')
+          .replace(/\{h\}/gi, '1200')
+          .replace(/100x100bb/gi, '1200x1200bb')
+          .replace(/100x100/gi, '1200x1200')
+          .replace(/600x600bb/gi, '1200x1200bb')
+          .replace(/600x600/gi, '1200x1200');
         return u;
       }
 
@@ -2507,7 +2531,7 @@
           if (data && data.results && data.results.length > 0) {
             const best = data.results[0];
             const art = best.artworkUrl100
-              ? best.artworkUrl100.replace('100x100', '600x600')
+              ? best.artworkUrl100.replace('100x100', '1200x1200')
               : '';
             const previewUrl = best.previewUrl || '';
             const result = { artworkUrl: art, previewUrl };
