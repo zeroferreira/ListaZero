@@ -62,6 +62,7 @@
         --accent-sec-rgb: 0, 229, 255;
         --text-color: #ffffff;
         --widget-scale: 1;
+        --widget-zoom: 1;
       }
 
       @supports (background: linear-gradient(in oklab, white, black)) {
@@ -81,6 +82,8 @@
         overflow: hidden;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+        text-rendering: geometricPrecision;
+        font-optical-sizing: auto;
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -91,7 +94,7 @@
     }
 
     @layer components {
-      /* ─── Main Transparent Stage ─── */
+      /* ─── Main Transparent Stage (Render HiDPI nativo vía CSS zoom sin borrosidad) ─── */
       #widget-stage {
         position: relative;
         width: 100%;
@@ -100,8 +103,7 @@
         display: flex;
         flex-direction: column;
         justify-content: center;
-        transform: scale(var(--widget-scale));
-        transform-origin: center center;
+        zoom: var(--widget-zoom, var(--widget-scale, 1));
         contain: layout style;
       }
 
@@ -239,6 +241,8 @@
         height: 100%;
         object-fit: cover;
         aspect-ratio: 1;
+        image-rendering: -webkit-optimize-contrast;
+        image-rendering: high-quality;
       }
 
       .artist-text-col {
@@ -973,6 +977,11 @@
       <label class="cfg-check"><input type="checkbox" id="cfg-fetchArt" checked /> Fotos iTunes</label>
     </div>
 
+    <div style="font-size:10.5px; line-height:1.45; color:#bae6fd; background:rgba(0,229,255,0.08); border:1px solid rgba(0,229,255,0.3); border-radius:8px; padding:8px 10px;">
+      <strong style="color:#38bdf8;">✨ Modo ULTRA HD 2× Retina en OBS:</strong><br/>
+      Agrega <code>?hd=2</code> al final de la URL y configura la fuente en OBS a <strong>1920 × 240 px</strong> (cinta/muro) o <strong>1200 × 900 px</strong> (burbujas/cascada); luego ajusta el tamaño en tu escena.
+    </div>
+
     <div style="display:flex; gap:8px; margin-top:4px;">
       <button type="button" class="ctrl-btn" id="btn-save-cfg" style="flex:1; background:rgba(255,0,85,0.85); border-color:#ff0055;">💾 Guardar y Sincronizar</button>
       <button type="button" class="ctrl-btn" id="btn-reset-cfg">↺ Reset</button>
@@ -1072,6 +1081,17 @@
         currentConfig.artistsWidgetFontSize = uFontSize;
       }
 
+      const isPreviewParam = urlParams.get('preview') === 'true' || urlParams.get('preview') === '1';
+      const urlHdRaw = String(urlParams.get('hd') || urlParams.get('dpr') || urlParams.get('quality') || '').trim().toLowerCase();
+      const urlHdMultiplier = (() => {
+        if (isPreviewParam) return 1;
+        if (!urlHdRaw) return 1;
+        if (urlHdRaw === 'uhd' || urlHdRaw === '4k' || urlHdRaw === '2x' || urlHdRaw === 'true' || urlHdRaw === 'retina') return 2;
+        if (urlHdRaw === '3x') return 3;
+        const n = parseFloat(urlHdRaw);
+        return Number.isFinite(n) ? Math.max(0.5, Math.min(3, n)) : 1;
+      })();
+
       if (urlParams.get('config') === '1') {
         document.body.classList.add('config-open');
         document.getElementById('settings-drawer')?.classList.add('open');
@@ -1152,7 +1172,7 @@
             const json = await res.json();
             const first = json && json.results && json.results[0];
             if (first && first.artworkUrl100) {
-              const url = first.artworkUrl100.replace('100x100', '200x200');
+              const url = first.artworkUrl100.replace('100x100', '600x600');
               artistArtCache.set(normKey, url);
               updateArtistImagesInDOM(normKey, url);
               return url;
@@ -1171,6 +1191,7 @@
           img.src = url;
           img.alt = '';
           img.loading = 'lazy';
+          img.decoding = 'async';
           img.onerror = () => { b.textContent = b.dataset.initial || '🎤'; };
           b.innerHTML = '';
           b.appendChild(img);
@@ -1811,6 +1832,7 @@
         const root = document.documentElement;
         const fontPx = Math.max(12, Math.min(48, Number(currentConfig.artistsWidgetFontSize) || 20));
         root.style.setProperty('--artist-font-size', `${(fontPx / 16).toFixed(3)}rem`);
+        root.style.setProperty('--widget-zoom', String(urlHdMultiplier));
 
         const speedSec = Math.max(8, Math.min(120, Number(currentConfig.artistsWidgetSpeed) || 32));
         root.style.setProperty('--marquee-duration', `${speedSec}s`);

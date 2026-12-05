@@ -1881,24 +1881,53 @@
       if(empty) empty.hidden=true;
       if(err)   err.hidden=true;
 
-      // Deduplicar por apodo/nickname normalizado manteniendo mayor puntaje (y mayor actividad en empate)
+      // Deduplicar por apodo/nickname normalizado:
+      // - Para Miembros: tomar el nivel máximo (Nv.X no se suma)
+      // - Para Likers, Donadores y Quiéreme: SUMAR cuentas divididas del mismo usuario (sin duplicar mismo docId)
       const unique = {};
+      const seenDocIds = new Set();
       rawList.forEach(u => {
+        if (u.docId) {
+          if (seenDocIds.has(u.docId)) return;
+          seenDocIds.add(u.docId);
+        }
         const nick = (u.nickname || u.username || 'Anónimo').toLowerCase()
           .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
           .replace(/[^a-z0-9]/g, '');
         const key = nick || u.username || 'anon';
         const prev = unique[key];
+        const uAmt = Number(u.totalAmount || 0);
         const uTie = Number(u.tieBreaker || 0);
-        const pTie = Number(prev?.tieBreaker || 0);
-        if (!prev || u.totalAmount > prev.totalAmount || (u.totalAmount === prev.totalAmount && uTie > pTie)) {
+        if (!prev) {
+          unique[key] = { ...u, totalAmount: uAmt, _maxSingleAmt: uAmt, tieBreaker: uTie };
+          return;
+        }
+        const pTie = Number(prev.tieBreaker || 0);
+        if (type === 'member') {
+          if (uAmt > prev.totalAmount || (uAmt === prev.totalAmount && uTie > pTie)) {
+            unique[key] = {
+              ...u,
+              totalAmount: uAmt,
+              _maxSingleAmt: uAmt,
+              profilePictureUrl: u.profilePictureUrl || prev.profilePictureUrl || '',
+              tieBreaker: Math.max(uTie, pTie)
+            };
+          } else {
+            if (!prev.profilePictureUrl && u.profilePictureUrl) prev.profilePictureUrl = u.profilePictureUrl;
+            prev.tieBreaker = Math.max(uTie, pTie);
+          }
+        } else {
+          const isPrimary = uAmt > Number(prev._maxSingleAmt || 0);
+          const mergedAmt = Number(prev.totalAmount || 0) + uAmt;
           unique[key] = {
-            ...u,
-            profilePictureUrl: u.profilePictureUrl || prev?.profilePictureUrl || '',
-            tieBreaker: Math.max(uTie, pTie)
+            ...(isPrimary ? u : prev),
+            totalAmount: mergedAmt,
+            _maxSingleAmt: Math.max(Number(prev._maxSingleAmt || 0), uAmt),
+            profilePictureUrl: (isPrimary ? (u.profilePictureUrl || prev.profilePictureUrl) : (prev.profilePictureUrl || u.profilePictureUrl)) || '',
+            tieBreaker: pTie + uTie,
+            memberLevel: Math.max(Number(prev.memberLevel || 0), Number(u.memberLevel || 0)),
+            isSubscriber: Boolean(prev.isSubscriber || u.isSubscriber)
           };
-        } else if (prev && !prev.profilePictureUrl && u.profilePictureUrl) {
-          prev.profilePictureUrl = u.profilePictureUrl;
         }
       });
       const list = Object.values(unique).sort((a, b) => {
@@ -2078,13 +2107,14 @@
           await authReadyPromise;
           const snap = await db.collection('userStats')
             .orderBy('totalLikes', 'desc')
-            .limit(50)
+            .limit(80)
             .get();
           const list = [];
           snap.forEach(doc => {
             const data = doc.data();
             if ((data.totalLikes || 0) > 0) {
               list.push({
+                docId: doc.id,
                 username: data.tiktokId || doc.id,
                 nickname: data.displayName || doc.id,
                 profilePictureUrl: data.profilePic || '',
@@ -2110,13 +2140,14 @@
           await authReadyPromise;
           const snap = await db.collection('userStats')
             .orderBy('totalCoinsDonated', 'desc')
-            .limit(50)
+            .limit(80)
             .get();
           const list = [];
           snap.forEach(doc => {
             const data = doc.data();
             if ((data.totalCoinsDonated || 0) > 0) {
               list.push({
+                docId: doc.id,
                 username: data.tiktokId || doc.id,
                 nickname: data.displayName || doc.id,
                 profilePictureUrl: data.profilePic || '',
@@ -2155,6 +2186,7 @@
                 const prev = byDocId.get(doc.id);
                 if (!prev || totalQuiere > prev.totalAmount) {
                   byDocId.set(doc.id, {
+                    docId: doc.id,
                     username: data.tiktokId || doc.id,
                     nickname: data.displayName || doc.id,
                     profilePictureUrl: data.profilePic || '',
@@ -2196,6 +2228,7 @@
             const quiereAct = Math.max(Number(data.quiereCount || 0), Number(data.totalQuiereCoins || 0));
             const tieBreaker = (quiereAct * 100000) + Number(data.totalCoinsDonated || 0) + (Number(data.totalLikes || 0) / 10000);
             const u = {
+              docId: doc.id,
               username: data.tiktokId || doc.id,
               nickname: data.displayName || doc.id,
               profilePictureUrl: data.profilePic || '',

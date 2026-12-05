@@ -6727,6 +6727,16 @@ function setupListeners() {
         // Marcar presencia activa en el live
         markUserPresent(uniqueId);
 
+        // Capturar nivel real de miembro/donador también al dar likes (updateUserProfilePic usa caché, 0 escrituras redundantes)
+        const likeLevels = extractUserLevels(data);
+        if (likeLevels.memberLevel > 0 || likeLevels.gifterLevel > 0 || likeLevels.isSubscriber || likeLevels.isFansClub) {
+            const likeExtra = {};
+            if (likeLevels.isSubscriber || likeLevels.isFansClub) likeExtra.isSubscriber = true;
+            if (likeLevels.memberLevel > 0) likeExtra.memberLevel = likeLevels.memberLevel;
+            if (likeLevels.gifterLevel > 0) likeExtra.gifterLevel = likeLevels.gifterLevel;
+            updateUserProfilePic(uniqueId, nickname || uniqueId, profilePic || null, likeExtra);
+        }
+
         // Acumular likes en buffer para Firestore (se guarda cada 5 segundos)
         const current = likeBuffer.get(uniqueId) || {
             userId: uniqueId,
