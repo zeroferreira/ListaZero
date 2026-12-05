@@ -7216,7 +7216,7 @@ function shouldShowStatsTicker() {
         {
           id: 'roulette_spin_1',
           name: 'ESPACIO EN RULETA',
-          description: 'Compra 1 espacio extra en la ruleta (75 pts). Aprobación automática: agrega tu nombre a la ruleta al instante.',
+          description: 'Compra 1 espacio extra en la ruleta actual. Válido solo para 1 ruleta (máx. 10 espacios por ruleta).',
           cost: 75,
           icon: '🎡',
           cooldownType: 'none'
@@ -7224,7 +7224,7 @@ function shouldShowStatsTicker() {
         {
           id: 'roulette_spin_3',
           name: '3 ESPACIOS EN RULETA',
-          description: 'Compra 3 espacios extra en la ruleta (200 pts). Aprobación automática: agrega 3 espacios de tu nombre al instante.',
+          description: 'Compra 3 espacios extra en la ruleta actual. Válido solo para 1 ruleta (máx. 10 espacios por ruleta).',
           cost: 200,
           icon: '🎡',
           cooldownType: 'none'
@@ -15461,23 +15461,25 @@ function shouldShowStatsTicker() {
         // Verdad matemática estricta: nunca dejar que localStorage viejo infle el saldo real después de un canje o !zr ticket
         const effectivePoints = breakdownSucceeded ? breakdownPoints : cloudPoints;
 
-        // Contar cuántos espacios de ruleta compró hoy este usuario (máx 10, precio sube +6% por cada espacio adicional)
-        // y verificar si la ruleta está activa y visible en el LIVE (fail-closed: nunca cobrar si está oculta)
+        // Contar cuántos espacios de ruleta compró este usuario EN LA RULETA ACTUAL (máx 10 por ruleta, precio sube +6% dentro de la misma ruleta)
+        // y verificar si la ruleta está activa, visible y sin girar en el LIVE (fail-closed: nunca cobrar si está oculta o girando)
         const MAX_ROULETTE_TICKETS = 10;
         const ROULETTE_STEP_PCT = 0.06;
-        let rouletteTicketsToday = 0;
+        let rouletteTicketsInRound = 0;
         let rouletteIsActive = false;
+        let rouletteIsSpinning = false;
         try {
-          const [ticketsCount, activeFlag] = await Promise.all([
-            typeof window.getUserRouletteTicketsToday === 'function'
-              ? window.getUserRouletteTicketsToday(targetUser)
-              : Promise.resolve(0),
-            typeof window.isRouletteActiveWeb === 'function'
-              ? window.isRouletteActiveWeb()
-              : Promise.resolve(false)
-          ]);
-          rouletteTicketsToday = Number(ticketsCount || 0) || 0;
-          rouletteIsActive = activeFlag === true;
+          const liveState = typeof window.getRouletteLiveStateWeb === 'function'
+            ? await window.getRouletteLiveStateWeb()
+            : { active: false, roundId: '', isSpinningNow: false };
+          rouletteIsActive = liveState.active === true;
+          rouletteIsSpinning = liveState.isSpinningNow === true;
+          const ticketsCount = typeof window.getUserRouletteTicketsInRound === 'function'
+            ? await window.getUserRouletteTicketsInRound(targetUser, liveState.roundId)
+            : (typeof window.getUserRouletteTicketsToday === 'function'
+              ? await window.getUserRouletteTicketsToday(targetUser, liveState.roundId)
+              : 0);
+          rouletteTicketsInRound = Number(ticketsCount || 0) || 0;
         } catch (_) { }
 
         if (rewardsUserPoints) rewardsUserPoints.textContent = String(effectivePoints);
@@ -15498,17 +15500,18 @@ function shouldShowStatsTicker() {
         REWARDS.forEach(reward => {
           const isRouletteItem = reward.id === 'roulette_spin_1' || reward.id === 'roulette_spin_3';
           const itemSpins = reward.id === 'roulette_spin_3' ? 3 : 1;
-          const remainingSlots = Math.max(0, MAX_ROULETTE_TICKETS - rouletteTicketsToday);
-          const exceedsLimit = isRouletteItem && (rouletteTicketsToday + itemSpins > MAX_ROULETTE_TICKETS);
+          const remainingSlots = Math.max(0, MAX_ROULETTE_TICKETS - rouletteTicketsInRound);
+          const exceedsLimit = isRouletteItem && (rouletteTicketsInRound + itemSpins > MAX_ROULETTE_TICKETS);
           const blockedByInactiveRoulette = isRouletteItem && !rouletteIsActive;
-          const stepPctInt = Math.round(ROULETTE_STEP_PCT * rouletteTicketsToday * 100);
+          const blockedBySpinningRoulette = isRouletteItem && rouletteIsActive && rouletteIsSpinning;
+          const stepPctInt = Math.round(ROULETTE_STEP_PCT * rouletteTicketsInRound * 100);
           const effectiveCost = isRouletteItem
-            ? Math.round(Math.max(1, Number(reward.cost || 0)) * (1 + ROULETTE_STEP_PCT * rouletteTicketsToday))
+            ? Math.round(Math.max(1, Number(reward.cost || 0)) * (1 + ROULETTE_STEP_PCT * rouletteTicketsInRound))
             : Math.max(0, Math.floor(Number(reward.cost || 0)));
 
           const canAfford = effectivePoints >= effectiveCost;
 
-          // Determinar Cooldown (los espacios de ruleta SIEMPRE permiten múltiples canjes hasta el límite de 10/día)
+          // Determinar Cooldown (los espacios de ruleta SIEMPRE permiten múltiples canjes hasta el límite de 10 por ruleta)
           const cooldownType = isRouletteItem ? 'none' : (reward.cooldownType || window.rewardsCooldownType || '36_hours');
 
           let isOnCooldown = false;
@@ -15556,7 +15559,7 @@ function shouldShowStatsTicker() {
           }
 
           const rewardCard = document.createElement('div');
-          rewardCard.className = `reward-card ${canAfford && !exceedsLimit && !blockedByInactiveRoulette ? 'affordable' : 'expensive'} ${isOnCooldown || exceedsLimit || blockedByInactiveRoulette ? 'cooldown-active' : ''}`;
+          rewardCard.className = `reward-card ${canAfford && !exceedsLimit && !blockedByInactiveRoulette && !blockedBySpinningRoulette ? 'affordable' : 'expensive'} ${isOnCooldown || exceedsLimit || blockedByInactiveRoulette || blockedBySpinningRoulette ? 'cooldown-active' : ''}`;
 
           let btnText = canAfford ? 'Canjear' : 'Insuficiente';
           let btnDisabled = !canAfford;
@@ -15566,17 +15569,21 @@ function shouldShowStatsTicker() {
             btnText = 'Ruleta inactiva';
             btnDisabled = true;
             extraInfo = `<div class="reward-cooldown-info">🎡 Disponible solo cuando la ruleta está activa y visible en el LIVE.</div>`;
+          } else if (blockedBySpinningRoulette) {
+            btnText = 'Girando...';
+            btnDisabled = true;
+            extraInfo = `<div class="reward-cooldown-info">🎡 La ruleta está girando ahora mismo. Espera al siguiente giro para comprar.</div>`;
           } else if (exceedsLimit) {
             btnText = remainingSlots === 0 ? `Límite ${MAX_ROULETTE_TICKETS}/${MAX_ROULETTE_TICKETS}` : `Quedan ${remainingSlots}/10`;
             btnDisabled = true;
-            extraInfo = `<div class="reward-cooldown-info">🎡 Llevas ${rouletteTicketsToday}/${MAX_ROULETTE_TICKETS} espacios comprados hoy (máximo ${MAX_ROULETTE_TICKETS}).</div>`;
+            extraInfo = `<div class="reward-cooldown-info">🎡 Llevas ${rouletteTicketsInRound}/${MAX_ROULETTE_TICKETS} espacios en esta ruleta (máximo ${MAX_ROULETTE_TICKETS} por ruleta).</div>`;
           } else if (isOnCooldown) {
             btnText = cooldownLabel || 'En espera';
             btnDisabled = true;
             extraInfo = `<div class="reward-cooldown-info">⚠️ Esta recompensa tiene un tiempo de espera de ${cooldownDetailMsg}</div>`;
           } else if (isRouletteItem) {
-            const pctNote = stepPctInt > 0 ? ` · +${stepPctInt}% por compra #${rouletteTicketsToday + 1}` : ' · Precio base';
-            extraInfo = `<div class="reward-hint-info">🎡 Espacios comprados hoy: ${rouletteTicketsToday}/${MAX_ROULETTE_TICKETS}${pctNote}</div>`;
+            const pctNote = stepPctInt > 0 ? ` · +${stepPctInt}% por espacio #${rouletteTicketsInRound + 1}` : ' · Precio base';
+            extraInfo = `<div class="reward-hint-info">🎡 Esta ruleta: ${rouletteTicketsInRound}/${MAX_ROULETTE_TICKETS}${pctNote} · Válido solo 1 ruleta</div>`;
           } else if (reward.description && (reward.description.includes('prioridad') || reward.description.includes('siguiente'))) {
             extraInfo = `<div class="reward-hint-info">ℹ️ Esta acción puede tardar unos minutos en procesarse.</div>`;
           }
@@ -15603,15 +15610,22 @@ function shouldShowStatsTicker() {
         await renderPendingRequests(targetUser);
       }
 
-      // Helper: verificar si la ruleta está activa y visible en el LIVE (fail-closed: nunca cobrar si está oculta)
-      window.isRouletteActiveWeb = async function () {
-        if (!window.db) return false;
+      // Helper: obtener estado live completo de la ruleta (activa, roundId, girando) — fail-closed
+      window.getRouletteLiveStateWeb = async function () {
+        const result = { active: false, roundId: '', isSpinning: false, spinStartedAtMs: 0, isSpinningNow: false };
+        if (!window.db) return result;
+        const SPIN_GUARD_MS = 20000;
         try {
           const liveSnap = await window.db.collection('sessionData').doc('rouletteLive').get();
           if (liveSnap && liveSnap.exists) {
             const liveData = liveSnap.data() || {};
+            if (typeof liveData.roundId === 'string') result.roundId = liveData.roundId.trim();
+            if (typeof liveData.isSpinning === 'boolean') result.isSpinning = liveData.isSpinning;
+            if (Number.isFinite(Number(liveData.spinStartedAtMs))) result.spinStartedAtMs = Number(liveData.spinStartedAtMs);
+            result.isSpinningNow = Boolean(result.isSpinning && (!result.spinStartedAtMs || (Date.now() - result.spinStartedAtMs) < SPIN_GUARD_MS));
             if (typeof liveData.overlayEnabled === 'boolean') {
-              return liveData.overlayEnabled === true;
+              result.active = liveData.overlayEnabled === true;
+              return result;
             }
           }
         } catch (e) {
@@ -15622,7 +15636,8 @@ function shouldShowStatsTicker() {
           if (statusSnap && statusSnap.exists) {
             const statusData = statusSnap.data() || {};
             if (typeof statusData.rouletteOverlayEnabled === 'boolean') {
-              return statusData.rouletteOverlayEnabled === true;
+              result.active = statusData.rouletteOverlayEnabled === true;
+              return result;
             }
           }
         } catch (e) {
@@ -15633,18 +15648,25 @@ function shouldShowStatsTicker() {
           if (cfgSnap && cfgSnap.exists) {
             const cfgData = cfgSnap.data() || {};
             if (typeof cfgData.rouletteOverlayEnabled === 'boolean') {
-              return cfgData.rouletteOverlayEnabled === true;
+              result.active = cfgData.rouletteOverlayEnabled === true;
+              return result;
             }
           }
         } catch (e) {
           console.warn('No se pudo leer overlayAlertsConfig para ruleta:', e);
         }
-        return false;
+        return result;
       };
 
-      // Helper: contar cuántos espacios de ruleta compró hoy este usuario (sumando cuentas vinculadas/alias y tiktokId)
-      window.getUserRouletteTicketsToday = async function (username) {
+      window.isRouletteActiveWeb = async function () {
+        const st = await window.getRouletteLiveStateWeb();
+        return st.active === true;
+      };
+
+      // Helper: contar cuántos espacios de ruleta compró este usuario EN LA RULETA ACTUAL (sumando alias/tiktokId)
+      window.getUserRouletteTicketsInRound = async function (username, activeRoundId = '') {
         if (!window.db || !username) return 0;
+        const roundId = String(activeRoundId || '').trim();
         const dayKey = (typeof window.getLocalDateKey === 'function') ? window.getLocalDateKey() : (() => {
           const d = new Date(); const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const dd = String(d.getDate()).padStart(2, '0'); return `${y}-${m}-${dd}`;
         })();
@@ -15692,11 +15714,26 @@ function shouldShowStatsTicker() {
           if (d.rewardId !== 'roulette_spin_1' && d.rewardId !== 'roulette_spin_3') return;
           if (!['approved', 'pending', 'completed', 'delivered'].includes(String(d.status || ''))) return;
           if (String(d.day || '') !== dayKey) return;
-          const cnt = Math.max(1, Math.floor(Number(d.rouletteSpinsTotal || d.rouletteSpinsRemaining || 1)));
+          const remainingRaw = d.rouletteSpinsRemaining !== undefined && d.rouletteSpinsRemaining !== null
+            ? Number(d.rouletteSpinsRemaining)
+            : Number(d.rouletteSpinsTotal || 0);
+          const remaining = Number.isFinite(remainingRaw) ? Math.max(0, Math.floor(remainingRaw)) : 0;
+          const docRoundId = String(d.rouletteRoundId || '').trim();
+          if (roundId) {
+            if (docRoundId) {
+              if (docRoundId !== roundId) return;
+            } else {
+              if (remaining <= 0) return;
+            }
+          } else {
+            if (remaining <= 0) return;
+          }
+          const cnt = Math.max(1, Math.floor(Number(d.rouletteSpinsTotal || remaining || 1)));
           totalBought += cnt;
         });
         return totalBought;
       };
+      window.getUserRouletteTicketsToday = window.getUserRouletteTicketsInRound;
 
       // Función para solicitar una recompensa (global)
       window.__redeemInFlight = false;
@@ -15756,41 +15793,50 @@ function shouldShowStatsTicker() {
             return;
           }
 
-          // Usar siempre el costo oficial de la definición de recompensa (con +6% acumulativo por espacio extra en ruleta)
+          // Usar siempre el costo oficial de la definición de recompensa (con +6% acumulativo por espacio en esta ruleta)
           const MAX_ROULETTE_TICKETS = 10;
           const ROULETTE_STEP_PCT = 0.06;
           const isRouletteReward = (rewardId === 'roulette_spin_1' || rewardId === 'roulette_spin_3');
           const spinsToAdd = rewardId === 'roulette_spin_3' ? 3 : 1;
-          let rouletteBoughtToday = 0;
+          let rouletteBoughtInRound = 0;
+          let rouletteRoundIdAtStart = '';
           let baseCost = Math.max(0, Math.floor(Number(reward.cost !== undefined ? reward.cost : cost) || 0));
           let actualCost = baseCost;
 
           if (isRouletteReward) {
-            const rouletteActiveNow = (typeof window.isRouletteActiveWeb === 'function')
-              ? await window.isRouletteActiveWeb()
-              : false;
-            if (!rouletteActiveNow) {
+            const rouletteStateNow = (typeof window.getRouletteLiveStateWeb === 'function')
+              ? await window.getRouletteLiveStateWeb()
+              : { active: false, roundId: '', isSpinningNow: false };
+            if (!rouletteStateNow.active) {
               showErrorNotification('La ruleta no está activa ni visible en el LIVE. No se descontaron puntos.');
               if (btn) { btn.disabled = true; btn.textContent = 'Ruleta inactiva'; }
               shouldReenableBtn = false;
               try { await renderRewardsModal(); } catch (_) { }
               return;
             }
-            rouletteBoughtToday = await window.getUserRouletteTicketsToday(username);
-            if (rouletteBoughtToday + spinsToAdd > MAX_ROULETTE_TICKETS) {
-              const left = Math.max(0, MAX_ROULETTE_TICKETS - rouletteBoughtToday);
+            if (rouletteStateNow.isSpinningNow) {
+              showErrorNotification('La ruleta está girando en este momento. Espera al siguiente giro. No se descontaron puntos.');
+              if (btn) { btn.disabled = true; btn.textContent = 'Girando...'; }
+              shouldReenableBtn = false;
+              try { await renderRewardsModal(); } catch (_) { }
+              return;
+            }
+            rouletteRoundIdAtStart = String(rouletteStateNow.roundId || '').trim();
+            rouletteBoughtInRound = await window.getUserRouletteTicketsInRound(username, rouletteRoundIdAtStart);
+            if (rouletteBoughtInRound + spinsToAdd > MAX_ROULETTE_TICKETS) {
+              const left = Math.max(0, MAX_ROULETTE_TICKETS - rouletteBoughtInRound);
               showErrorNotification(left === 0
-                ? `Ya alcanzaste el límite máximo de ${MAX_ROULETTE_TICKETS} espacios en la ruleta hoy.`
-                : `Solo te quedan ${left} espacio(s) disponibles (máximo ${MAX_ROULETTE_TICKETS} por día).`);
+                ? `Ya alcanzaste el límite máximo de ${MAX_ROULETTE_TICKETS} espacios en esta ruleta.`
+                : `Solo te quedan ${left} espacio(s) disponibles en esta ruleta (máximo ${MAX_ROULETTE_TICKETS} por ruleta).`);
               shouldReenableBtn = false;
               return;
             }
-            actualCost = Math.round(baseCost * (1 + ROULETTE_STEP_PCT * rouletteBoughtToday));
+            actualCost = Math.round(baseCost * (1 + ROULETTE_STEP_PCT * rouletteBoughtInRound));
           }
           const confirmedCost = actualCost;
           cost = actualCost;
 
-          // Validación de Cooldown dinámico en el momento del canje (espacios de ruleta siempre usan límite 10/día, nunca cooldown global)
+          // Validación de Cooldown dinámico en el momento del canje (espacios de ruleta siempre usan límite 10 por ruleta, nunca cooldown global)
           const cooldownType = isRouletteReward ? 'none' : (reward.cooldownType || window.rewardsCooldownType || '36_hours');
           if (cooldownType !== 'disabled' && cooldownType !== 'none') {
             if (cooldownType === 'once_per_live') {
@@ -15839,11 +15885,11 @@ function shouldShowStatsTicker() {
           let extraFields = {};
           if (isRouletteReward) {
             const spins = spinsToAdd;
-            const pctLabel = rouletteBoughtToday > 0 ? ` (+${Math.round(ROULETTE_STEP_PCT * rouletteBoughtToday * 100)}% por compra #${rouletteBoughtToday + 1})` : '';
+            const pctLabel = rouletteBoughtInRound > 0 ? ` (+${Math.round(ROULETTE_STEP_PCT * rouletteBoughtInRound * 100)}% por espacio #${rouletteBoughtInRound + 1})` : '';
             const confirmed = await showConfirmation({
               icon: reward.icon || '🎡',
               title: `Canjear ${reward.name}`,
-              message: `¿Confirmas comprar ${spins === 1 ? '1 espacio extra' : `${spins} espacios extra`} en la ruleta por ${cost} puntos${pctLabel}?\n\nEspacios hoy tras esta compra: ${rouletteBoughtToday + spins}/${MAX_ROULETTE_TICKETS}\nSaldo restante: ${currentPoints - cost} pts`,
+              message: `¿Confirmas comprar ${spins === 1 ? '1 espacio extra' : `${spins} espacios extra`} en esta ruleta por ${cost} puntos${pctLabel}?\n\n🎟️ Válido solo para 1 ruleta (al salir ganador, los tickets se reinician).\nEspacios en esta ruleta tras la compra: ${rouletteBoughtInRound + spins}/${MAX_ROULETTE_TICKETS}\nSaldo restante: ${currentPoints - cost} pts`,
               confirmText: 'Sí, Comprar Espacio',
               cancelText: 'Cancelar'
             });
@@ -15858,11 +15904,13 @@ function shouldShowStatsTicker() {
               day: dayKey,
               displayName: username,
               profilePic: profilePic || '',
+              rouletteRoundId: rouletteRoundIdAtStart,
+              rouletteTicketScope: 'single_round',
               rouletteSpinsTotal: spins,
               rouletteSpinsRemaining: spins,
-              ticketNumber: rouletteBoughtToday + spins,
+              ticketNumber: rouletteBoughtInRound + spins,
               maxTickets: MAX_ROULETTE_TICKETS,
-              priceStepPct: Math.round(ROULETTE_STEP_PCT * rouletteBoughtToday * 100),
+              priceStepPct: Math.round(ROULETTE_STEP_PCT * rouletteBoughtInRound * 100),
               autoApproved: true,
               processedAt: new Date().toISOString(),
               source: 'web'
@@ -15891,19 +15939,33 @@ function shouldShowStatsTicker() {
           } catch (_) { }
 
           if (isRouletteReward) {
-            const stillActiveBeforeCommit = (typeof window.isRouletteActiveWeb === 'function')
-              ? await window.isRouletteActiveWeb()
-              : false;
-            if (!stillActiveBeforeCommit) {
+            const freshStateBeforeCommit = (typeof window.getRouletteLiveStateWeb === 'function')
+              ? await window.getRouletteLiveStateWeb()
+              : { active: false, roundId: '', isSpinningNow: false };
+            if (!freshStateBeforeCommit.active) {
               showErrorNotification('La ruleta se ocultó o desactivó antes de confirmar. No se descontaron puntos.');
               if (btn) { btn.disabled = true; btn.textContent = 'Ruleta inactiva'; }
               shouldReenableBtn = false;
               try { await renderRewardsModal(); } catch (_) { }
               return;
             }
-            const freshBought = await window.getUserRouletteTicketsToday(username);
+            if (freshStateBeforeCommit.isSpinningNow) {
+              showErrorNotification('La ruleta empezó a girar antes de confirmar. No se descontaron puntos; espera al siguiente giro.');
+              if (btn) { btn.disabled = true; btn.textContent = 'Girando...'; }
+              shouldReenableBtn = false;
+              try { await renderRewardsModal(); } catch (_) { }
+              return;
+            }
+            const freshRoundId = String(freshStateBeforeCommit.roundId || rouletteRoundIdAtStart || '').trim();
+            if (rouletteRoundIdAtStart && freshRoundId && freshRoundId !== rouletteRoundIdAtStart) {
+              showErrorNotification('La ruleta anterior terminó y comenzó una nueva. No se descontaron puntos; confirma de nuevo para esta ruleta.');
+              shouldReenableBtn = false;
+              try { await renderRewardsModal(); } catch (_) { }
+              return;
+            }
+            const freshBought = await window.getUserRouletteTicketsInRound(username, freshRoundId);
             if (freshBought + spinsToAdd > MAX_ROULETTE_TICKETS) {
-              showErrorNotification(`Ya alcanzaste el límite máximo de ${MAX_ROULETTE_TICKETS} espacios en la ruleta hoy.`);
+              showErrorNotification(`Ya alcanzaste el límite máximo de ${MAX_ROULETTE_TICKETS} espacios en esta ruleta.`);
               shouldReenableBtn = false;
               return;
             }
@@ -15914,10 +15976,11 @@ function shouldShowStatsTicker() {
               try { await renderRewardsModal(); } catch (_) { }
               return;
             }
-            rouletteBoughtToday = freshBought;
+            rouletteBoughtInRound = freshBought;
             cost = freshCost;
-            extraFields.ticketNumber = rouletteBoughtToday + spinsToAdd;
-            extraFields.priceStepPct = Math.round(ROULETTE_STEP_PCT * rouletteBoughtToday * 100);
+            extraFields.rouletteRoundId = freshRoundId;
+            extraFields.ticketNumber = rouletteBoughtInRound + spinsToAdd;
+            extraFields.priceStepPct = Math.round(ROULETTE_STEP_PCT * rouletteBoughtInRound * 100);
           }
 
           if (currentPoints < cost) {
@@ -15992,11 +16055,12 @@ function shouldShowStatsTicker() {
             spinsAdded: isRouletteReward ? (extraFields.rouletteSpinsTotal || 1) : 0,
             ticketNumber: isRouletteReward ? (extraFields.ticketNumber || 1) : 0,
             maxTickets: isRouletteReward ? MAX_ROULETTE_TICKETS : 0,
+            roundId: isRouletteReward ? (extraFields.rouletteRoundId || '') : '',
             user: username,
             uniqueId: normUser,
             profilePic: profilePic || '',
             message: isRouletteReward
-              ? `🎡 ¡Compró ${extraFields.rouletteSpinsTotal === 1 ? '1 espacio' : `${extraFields.rouletteSpinsTotal} espacios`} en la ruleta (${extraFields.ticketNumber}/${MAX_ROULETTE_TICKETS})! (-${cost} pts)`
+              ? `🎡 ¡Compró ${extraFields.rouletteSpinsTotal === 1 ? '1 espacio' : `${extraFields.rouletteSpinsTotal} espacios`} en esta ruleta (${extraFields.ticketNumber}/${MAX_ROULETTE_TICKETS})! (-${cost} pts)`
               : `¡Canjeó ${reward.name}! 🎁`,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
           };

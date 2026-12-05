@@ -61,6 +61,9 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
     let manualParticipants = [];
     let firebaseParticipants = [];
     let rouletteRewardRequests = [];
+    let rawApprovedRewardDocs = [];
+    let currentRouletteRoundId = '';
+    let rouletteRoundInitialized = false;
     let rouletteParticipants = [];
     let excludedParticipants = new Set(); // Nombres normalizados para excluir temporalmente
     let extraDuplicateCounts = new Map();
@@ -405,6 +408,28 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       const hora = String(req && req.hora || toHour(ts) || '').trim();
 
       return `${usuario}-${cancion}-${artista}-${hora}`.replace(/[^a-zA-Z0-9-]/g, '');
+    }
+
+    function generateRouletteRoundId() {
+      return `round_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function isRewardDocInActiveRound(data) {
+      if (!data) return false;
+      if (!isRouletteSpinReward(data)) return false;
+      const day = String(data.day || '').trim();
+      if (day && day !== currentDay) return false;
+      if (getRewardRequestRemainingSpins(data) <= 0) return false;
+      const docRoundId = String(data.rouletteRoundId || '').trim();
+      if (currentRouletteRoundId && docRoundId && docRoundId !== currentRouletteRoundId) {
+        return false;
+      }
+      return true;
+    }
+
+    function syncActiveRoundRewardRequests() {
+      rouletteRewardRequests = rawApprovedRewardDocs.filter(isRewardDocInActiveRound);
+      recomputeParticipants();
     }
 
     function isRouletteSpinReward(request) {
@@ -1201,7 +1226,7 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       unsubRewardRequests = db.collection('rewardRequests')
         .where('status', '==', 'approved')
         .onSnapshot(snap => {
-          rouletteRewardRequests = [];
+          rawApprovedRewardDocs = [];
           snap.forEach(doc => {
             const data = { ...doc.data(), id: doc.id };
             if (!isRouletteSpinReward(data)) return;
@@ -1212,14 +1237,17 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
             // Si llega un ticket NUEVO en vivo después de la carga inicial, reactivar al usuario
             // aunque hubiera ganado antes en esta sesión para que su espacio comprado entre de inmediato.
             if (initialRewardsLoaded && !knownRewardDocIds.has(doc.id)) {
-              const normKey = normalizeParticipantName(data.displayName || data.userId || data.userKey || '');
-              if (normKey) excludedParticipants.delete(normKey);
+              const docRoundId = String(data.rouletteRoundId || '').trim();
+              if (!currentRouletteRoundId || !docRoundId || docRoundId === currentRouletteRoundId) {
+                const normKey = normalizeParticipantName(data.displayName || data.userId || data.userKey || '');
+                if (normKey) excludedParticipants.delete(normKey);
+              }
             }
             knownRewardDocIds.add(doc.id);
-            rouletteRewardRequests.push(data);
+            rawApprovedRewardDocs.push(data);
           });
           initialRewardsLoaded = true;
-          recomputeParticipants();
+          syncActiveRoundRewardRequests();
         });
 
       // Listener para comandos remotos (bot)
@@ -1265,7 +1293,7 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
                 if (overlayEnabled !== false) {
                   const u = String(data.user || data.uniqueId || 'Usuario').trim();
                   const costTxt = Number(data.cost) > 0 ? ` · -${Math.floor(Number(data.cost))} pts` : '';
-                  const countTxt = Number(data.ticketNumber) > 0 ? ` (${Math.floor(Number(data.ticketNumber))}/${Math.floor(Number(data.maxTickets || 10))})` : '';
+                  const countTxt = Number(data.ticketNumber) > 0 ? ` (${Math.floor(Number(data.ticketNumber))}/${Math.floor(Number(data.maxTickets || 10))} · 1 ruleta)` : '';
                   const spinsTxt = Number(data.spinsAdded) > 1 ? `+${Math.floor(Number(data.spinsAdded))} tickets` : '+1 ticket';
                   showRouletteTicketFeedback('ok', `${u} ${spinsTxt}${countTxt}${costTxt}`);
                 }
@@ -1275,9 +1303,11 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
                   const maxT = Number(data.maxTickets || 10);
                   let msgText = `${u} · Puntos insuficientes (${Number(data.currentPoints || 0)}/${Number(data.cost || 75)} pts)`;
                   if (data.reason === 'limit_reached') {
-                    msgText = `${u} · Límite ${maxT}/${maxT} alcanzado`;
+                    msgText = `${u} · Límite ${maxT}/${maxT} en esta ruleta`;
                   } else if (data.reason === 'limit_exceeded_pack') {
-                    msgText = `${u} · Solo quedan ${Number(data.remainingSlots || 0)}/${maxT} (usa !zr ticket)`;
+                    msgText = `${u} · Solo quedan ${Number(data.remainingSlots || 0)}/${maxT} en esta ruleta (usa !zr ticket)`;
+                  } else if (data.reason === 'wheel_spinning') {
+                    msgText = `${u} · Ruleta girando, espera al siguiente tiro`;
                   }
                   showRouletteTicketFeedback('denied', msgText);
                 }
@@ -1354,8 +1384,33 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
 
       if (unsubRouletteLive) unsubRouletteLive();
       unsubRouletteLive = getRouletteLiveRef().onSnapshot(doc => {
-        if (!doc.exists) return;
+        if (!doc.exists) {
+          if (!isOverlayMode && !rouletteRoundInitialized) {
+            rouletteRoundInitialized = true;
+            currentRouletteRoundId = generateRouletteRoundId();
+            publishRouletteLiveState({
+              roundId: currentRouletteRoundId,
+              isSpinning: false,
+              spinStartedAtMs: 0
+            });
+          }
+          return;
+        }
         const data = doc.data() || {};
+        const incomingRoundId = String(data.roundId || '').trim();
+        if (incomingRoundId && incomingRoundId !== currentRouletteRoundId) {
+          currentRouletteRoundId = incomingRoundId;
+          rouletteRoundInitialized = true;
+          syncActiveRoundRewardRequests();
+        } else if (!incomingRoundId && !isOverlayMode && !rouletteRoundInitialized) {
+          rouletteRoundInitialized = true;
+          currentRouletteRoundId = generateRouletteRoundId();
+          publishRouletteLiveState({
+            roundId: currentRouletteRoundId,
+            isSpinning: false,
+            spinStartedAtMs: 0
+          });
+        }
         if (data.themeKey && THEMES[data.themeKey] && data.updatedBy !== rouletteLiveClientId) {
           applyTheme(data.themeKey, { broadcast: false });
         }
@@ -1511,12 +1566,36 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       return [...listParticipants, ...boughtSlots];
     }
 
+    function updateRouletteRoundIndicator() {
+      const badge = document.getElementById('roulette-round-indicator');
+      if (!badge) return;
+      let totalActiveTickets = 0;
+      rouletteRewardRequests.forEach(req => {
+        const norm = normalizeParticipantName(req.displayName || req.userId || '');
+        if (!norm || excludedParticipants.has(norm)) return;
+        totalActiveTickets += getRewardRequestRemainingSpins(req);
+      });
+      if (totalActiveTickets > 0) {
+        badge.textContent = `🎟️ ${totalActiveTickets} ${totalActiveTickets === 1 ? 'ticket' : 'tickets'} · Solo esta ruleta (máx. 10/u)`;
+        badge.classList.add('has-tickets');
+      } else {
+        badge.textContent = '🎟️ !zr ticket · Válido 1 ruleta (máx. 10/u)';
+        badge.classList.remove('has-tickets');
+      }
+    }
+
     function recomputeParticipants() {
       // Fuente única de verdad: rueda, lista lateral y contador usan exactamente la misma lista
       rouletteParticipants = getParticipantsForActiveTab();
-      liveSpinEntriesOverride = null; // Important: Clear override when participants change
+      const winnerShown = !!(winnerOverlay && winnerOverlay.classList.contains('show'));
+      if (!isSpinning && !winnerShown) {
+        liveSpinEntriesOverride = null; // Important: Clear override when participants change
+      }
       renderParticipantsList();
-      drawWheel();
+      updateRouletteRoundIndicator();
+      if (!isSpinning && !winnerShown) {
+        drawWheel();
+      }
       preloadParticipantPhotos();
     }
 
@@ -1530,16 +1609,28 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         counts[name] = (counts[name] || 0) + 1;
       });
 
+      const boughtSpinsByNorm = new Map();
+      rouletteRewardRequests.forEach(req => {
+        const norm = normalizeParticipantName(req.displayName || req.userId || '');
+        const spins = getRewardRequestRemainingSpins(req);
+        if (!norm || spins <= 0 || excludedParticipants.has(norm)) return;
+        boughtSpinsByNorm.set(norm, (boughtSpinsByNorm.get(norm) || 0) + spins);
+      });
+
       const manualSet = new Set(manualParticipants.map(n => normalizeParticipantName(n)));
       
       Object.keys(counts).forEach(name => {
         const count = counts[name];
-        const source = manualSet.has(name.toLowerCase().trim()) ? 'manual' : 'firebase';
+        const norm = normalizeParticipantName(name);
+        const boughtCount = boughtSpinsByNorm.get(norm) || 0;
+        const source = manualSet.has(norm) ? 'manual' : 'firebase';
         const row = document.createElement('div');
         row.className = 'participant-row';
         const label = document.createElement('span');
         label.className = 'participant-name';
-        label.textContent = count > 1 ? `${name} (x${count})` : name;
+        const countSuffix = count > 1 ? ` (x${count})` : '';
+        const ticketBadge = boughtCount > 0 ? ` · 🎟️${boughtCount} (1 giro)` : '';
+        label.textContent = `${name}${countSuffix}${ticketBadge}`;
         
         const actions = document.createElement('div');
         actions.className = 'participant-actions';
@@ -2014,6 +2105,12 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       const spinPayload = remotePayload || buildSpinPayload();
       if (!spinPayload || !Array.isArray(spinPayload.entries) || spinPayload.entries.length === 0) return;
 
+      if (!remotePayload && !currentRouletteRoundId) {
+        currentRouletteRoundId = generateRouletteRoundId();
+        rouletteRoundInitialized = true;
+      }
+      const activeRoundIdAtSpin = currentRouletteRoundId;
+
       resetWinner({ broadcast: false });
       isSpinning = true;
       wrapper.classList.add('spinning');
@@ -2033,7 +2130,10 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         publishRouletteLiveState({
           type: 'spin',
           spin: spinPayload,
-          winner: null
+          winner: null,
+          roundId: activeRoundIdAtSpin,
+          isSpinning: true,
+          spinStartedAtMs: Date.now()
         });
       }
 
@@ -2081,6 +2181,7 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
               determineWinner({
                 entries,
                 spinId: spinPayload.spinId,
+                roundId: activeRoundIdAtSpin,
                 sideEffects: options.sideEffects !== false,
                 broadcastWinner: !remotePayload && options.broadcast !== false,
                 autoFollowSpinAgain: remotePayload ? false : options.autoFollowSpinAgain !== false,
@@ -2119,12 +2220,21 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       if (config.removeWinnerEnabled && options.applyWinnerRemoval !== false) {
         removeWinnerFromFutureSpins(winner);
       }
+      const completedRoundId = String(options.roundId || currentRouletteRoundId || '').trim();
+      let nextRoundId = currentRouletteRoundId;
+      if (options.sideEffects !== false) {
+        nextRoundId = generateRouletteRoundId();
+        currentRouletteRoundId = nextRoundId;
+        rouletteRoundInitialized = true;
+      }
       showWinner(winner, {
         sideEffects: options.sideEffects !== false,
         broadcast: options.broadcastWinner !== false,
         winnerToken: options.spinId ? `winner_${options.spinId}` : '',
         sourceEntries: entries,
-        finalRotation: currentRotation
+        finalRotation: currentRotation,
+        completedRoundId,
+        nextRoundId
       });
     }
 
@@ -2150,65 +2260,96 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
         })[0] || null;
     }
 
-    async function consumeApprovedRouletteSpin(name) {
+    async function expireRouletteRoundTickets(completedRoundId, winnerName) {
       if (!db) return null;
-      const rewardRequest = findApprovedRouletteRequestForWinner(name);
-      if (!rewardRequest || !rewardRequest.id) return null;
+      const normalizedWinner = normalizeParticipantName(winnerName);
+      const roundKey = String(completedRoundId || '').trim();
 
-      const remainingBefore = getRewardRequestRemainingSpins(rewardRequest);
-      if (remainingBefore <= 0) return null;
+      // Expirar TODOS los tickets comprados que participaron en esta ruleta (duración = 1 ruleta con ganador)
+      const roundDocs = rawApprovedRewardDocs.filter(req => {
+        if (!req || !req.id) return false;
+        if (!isRouletteSpinReward(req)) return false;
+        if (getRewardRequestRemainingSpins(req) <= 0) return false;
+        const docRoundId = String(req.rouletteRoundId || '').trim();
+        if (roundKey && docRoundId && docRoundId !== roundKey) return false;
+        return true;
+      });
 
-      const requestRef = db.collection('rewardRequests').doc(rewardRequest.id);
-      const nextRemaining = Math.max(0, remainingBefore - 1);
-      const batch = db.batch();
+      if (roundDocs.length === 0) return { expiredCount: 0, queuedSong: false };
 
-      batch.set(requestRef, {
-        rouletteSpinsRemaining: nextRemaining,
-        lastSpinUsedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
+      // Si el ganador tenía una canción adjunta en su ticket más viejo, mantener la cola automática
+      const winnerDocWithSong = roundDocs
+        .filter(req => {
+          const cands = [req.userKey, req.userId, req.displayName, req.tiktokId].map(normalizeParticipantName).filter(Boolean);
+          return cands.includes(normalizedWinner) && String(req.rouletteSong || '').trim();
+        })
+        .sort((a, b) => new Date(a.timestamp || 0).getTime() - new Date(b.timestamp || 0).getTime())[0] || null;
 
-      const song = String(rewardRequest.rouletteSong || '').trim();
-      const artist = String(rewardRequest.rouletteArtist || '').trim();
       let queuedSong = false;
+      let song = '';
+      let artist = '';
 
-      if (song) {
-        const requestDoc = db.collection('solicitudes').doc();
-        batch.set(requestDoc, {
-          usuario: name,
-          displayName: name,
-          user: name,
-          cancion: song,
-          artista: artist,
-          day: String(rewardRequest.day || currentDay || '').trim() || currentDay,
-          ts: firebase.firestore.FieldValue.serverTimestamp(),
-          rewardRequestId: rewardRequest.id,
-          source: 'web',
-          subsource: 'roulette_reward',
-          approvedByRoulette: true
-        }, { merge: true });
-        queuedSong = true;
+      // Procesar en lotes de hasta 400 escrituras (límite Firestore = 500)
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < roundDocs.length; i += CHUNK_SIZE) {
+        const chunk = roundDocs.slice(i, i + CHUNK_SIZE);
+        const batch = db.batch();
+
+        chunk.forEach(req => {
+          const cands = [req.userKey, req.userId, req.displayName, req.tiktokId].map(normalizeParticipantName).filter(Boolean);
+          const isWinnerDoc = cands.includes(normalizedWinner);
+          const requestRef = db.collection('rewardRequests').doc(req.id);
+          batch.set(requestRef, {
+            rouletteSpinsRemaining: 0,
+            roundCompletedId: roundKey || 'legacy',
+            roundWinner: winnerName,
+            roundOutcome: isWinnerDoc ? 'won' : 'expired',
+            lastSpinUsedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+          }, { merge: true });
+        });
+
+        if (i === 0 && winnerDocWithSong) {
+          song = String(winnerDocWithSong.rouletteSong || '').trim();
+          artist = String(winnerDocWithSong.rouletteArtist || '').trim();
+          if (song) {
+            const requestDoc = db.collection('solicitudes').doc();
+            batch.set(requestDoc, {
+              usuario: winnerName,
+              displayName: winnerName,
+              user: winnerName,
+              cancion: song,
+              artista: artist,
+              day: String(winnerDocWithSong.day || currentDay || '').trim() || currentDay,
+              ts: firebase.firestore.FieldValue.serverTimestamp(),
+              rewardRequestId: winnerDocWithSong.id,
+              source: 'web',
+              subsource: 'roulette_reward',
+              approvedByRoulette: true
+            }, { merge: true });
+            queuedSong = true;
+          }
+        }
+
+        await batch.commit();
       }
 
-      await batch.commit();
-
-      if (queuedSong) {
+      if (queuedSong && song) {
         await db.collection('notifications').add({
           type: 'roulette_song_queued',
-          user: name,
+          user: winnerName,
           song,
           artist,
-          message: artist ? `🎶 ${name} ganó con ${song} - ${artist}` : `🎶 ${name} ganó con ${song}`,
+          message: artist ? `🎶 ${winnerName} ganó con ${song} - ${artist}` : `🎶 ${winnerName} ganó con ${song}`,
           timestamp: firebase.firestore.FieldValue.serverTimestamp()
         });
       }
 
       return {
-        requestId: rewardRequest.id,
+        expiredCount: roundDocs.length,
         queuedSong,
         song,
-        artist,
-        remainingSpins: nextRemaining
+        artist
       };
     }
 
@@ -2294,8 +2435,10 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
 
       if (options.broadcast !== false && options.winnerToken) {
         lastHandledLiveWinnerToken = options.winnerToken;
-        publishRouletteLiveState({
+        const winnerStatePayload = {
           type: 'winner',
+          isSpinning: false,
+          spinStartedAtMs: 0,
           winner: {
             token: options.winnerToken,
             name,
@@ -2303,10 +2446,15 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
             entries: Array.isArray(options.sourceEntries) ? options.sourceEntries.slice() : getWheelEntries(),
             finalRotation: Number.isFinite(options.finalRotation) ? options.finalRotation : currentRotation
           }
-        });
+        };
+        if (options.nextRoundId) {
+          winnerStatePayload.roundId = options.nextRoundId;
+          winnerStatePayload.lastCompletedRoundId = options.completedRoundId || '';
+        }
+        publishRouletteLiveState(winnerStatePayload);
       }
 
-      // Notify bot via Firebase
+      // Notify bot via Firebase y expirar todos los tickets de la ruleta recién terminada
       if (db && options.sideEffects !== false) {
         db.collection('notifications').add({
           type: 'roulette_winner',
@@ -2317,9 +2465,16 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
           console.error('Error notifying bot of winner:', err);
         });
 
-        consumeApprovedRouletteSpin(name).catch(err => {
-          console.error('Error procesando canje aprobado de ruleta:', err);
-        });
+        expireRouletteRoundTickets(options.completedRoundId, name)
+          .then(() => {
+            // Re-sincronizar lista local para la siguiente ruleta (sin romper la rueda visible mientras el modal de ganador sigue abierto)
+            rouletteRewardRequests = rawApprovedRewardDocs.filter(isRewardDocInActiveRound);
+            rouletteParticipants = getParticipantsForActiveTab();
+            renderParticipantsList();
+          })
+          .catch(err => {
+            console.error('Error expirando tickets de la ruleta terminada:', err);
+          });
       }
     }
 
@@ -2450,11 +2605,15 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
       if (bounceTimeout2) { clearTimeout(bounceTimeout2); bounceTimeout2 = null; }
       if (autoFollowTimeout) { clearTimeout(autoFollowTimeout); autoFollowTimeout = null; }
       winnerOverlay.classList.remove('show');
+      liveSpinEntriesOverride = null;
+      syncActiveRoundRewardRequests();
       if (options.broadcast !== false) {
         const closeToken = `close_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         lastHandledLiveCloseToken = closeToken;
         publishRouletteLiveState({
           type: 'idle',
+          isSpinning: false,
+          spinStartedAtMs: 0,
           closeToken,
           winner: null
         });

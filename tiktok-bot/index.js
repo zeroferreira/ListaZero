@@ -577,16 +577,66 @@ let overlayAlertsConfig = {
 
 // --- HELPERS PARA !zr ticket (COMPRA DE ESPACIO EN RULETA DESDE CHAT) ---
 const rouletteTicketLocks = new Set();
-const MAX_ROULETTE_TICKETS_PER_DAY = 10;
+const rouletteTicketQueues = new Map(); // userKey -> Array<async () => void>
+const MAX_QUEUED_TICKETS_PER_USER = 4;
+const MAX_ROULETTE_TICKETS_PER_ROUND = 10;
+const MAX_ROULETTE_TICKETS_PER_DAY = MAX_ROULETTE_TICKETS_PER_ROUND;
 const ROULETTE_TICKET_STEP_PCT = 0.06;
 const ROULETTE_DENIED_SPAM_MAP_MAX = 2000;
 const GLOBAL_DENIED_ALERT_COOLDOWN_MS = 4000;
 const ROULETTE_INSUFFICIENT_RECHECK_MS = 15000;
+const ROULETTE_SPIN_LOCK_MAX_MS = 20000;
 const rouletteDeniedSpamMap = new Map();
 let lastGlobalDeniedAlertAt = 0;
 let _rouletteActiveCache = { value: null, ts: 0 };
 let _rouletteLiveRealtimeActive = null;
+let _rouletteLiveRoundId = '';
+let _rouletteLiveIsSpinning = false;
+let _rouletteLiveSpinStartedAtMs = 0;
 const ROULETTE_ACTIVE_CACHE_TTL_MS = 5000;
+
+function enqueueRouletteTicketTask(userKey, taskFn) {
+    if (!userKey || typeof taskFn !== 'function') return { accepted: false, queued: 0 };
+    if (!rouletteTicketLocks.has(userKey)) {
+        rouletteTicketLocks.add(userKey);
+        (async () => {
+            try {
+                await taskFn();
+                while (true) {
+                    const q = rouletteTicketQueues.get(userKey);
+                    if (!q || q.length === 0) {
+                        rouletteTicketQueues.delete(userKey);
+                        break;
+                    }
+                    const nextTask = q.shift();
+                    if (q.length === 0) rouletteTicketQueues.delete(userKey);
+                    try {
+                        await nextTask();
+                    } catch (err) {
+                        console.error(`❌ [!zr ticket] Error en tarea encolada (${userKey}):`, err);
+                    }
+                }
+            } finally {
+                rouletteTicketLocks.delete(userKey);
+            }
+        })();
+        return { accepted: true, queued: 0 };
+    }
+    const q = rouletteTicketQueues.get(userKey) || [];
+    if (q.length >= MAX_QUEUED_TICKETS_PER_USER) {
+        return { accepted: false, queued: q.length };
+    }
+    q.push(taskFn);
+    rouletteTicketQueues.set(userKey, q);
+    return { accepted: true, queued: q.length };
+}
+
+function isRouletteSpinInProgress(state) {
+    if (!state || state.isSpinning !== true) return false;
+    const startedAt = Number(state.spinStartedAtMs || 0);
+    if (!startedAt) return true;
+    return (Date.now() - startedAt) < ROULETTE_SPIN_LOCK_MAX_MS;
+}
 let _rouletteTicketConfigCache = {
     roulette_spin_1: { cost: 75, name: 'ESPACIO EN RULETA' },
     roulette_spin_3: { cost: 200, name: '3 ESPACIOS EN RULETA' },
@@ -616,28 +666,58 @@ function getLocalDayKey() {
     return `${y}-${m}-${day}`;
 }
 
-async function isRouletteActiveForTicket(opts = {}) {
+async function getRouletteLiveStateForTicket(opts = {}) {
     const forceFresh = Boolean(opts && opts.fresh === true);
     const now = Date.now();
     if (!forceFresh && typeof _rouletteLiveRealtimeActive === 'boolean') {
-        return _rouletteLiveRealtimeActive;
+        return {
+            active: _rouletteLiveRealtimeActive,
+            roundId: _rouletteLiveRoundId,
+            isSpinning: _rouletteLiveIsSpinning,
+            spinStartedAtMs: _rouletteLiveSpinStartedAtMs
+        };
     }
     if (!forceFresh && _rouletteActiveCache.ts && (now - _rouletteActiveCache.ts) < ROULETTE_ACTIVE_CACHE_TTL_MS && typeof _rouletteActiveCache.value === 'boolean') {
-        return _rouletteActiveCache.value;
+        return {
+            active: _rouletteActiveCache.value,
+            roundId: _rouletteLiveRoundId,
+            isSpinning: _rouletteLiveIsSpinning,
+            spinStartedAtMs: _rouletteLiveSpinStartedAtMs
+        };
     }
 
     let resolvedActive = Boolean(overlayAlertsConfig && overlayAlertsConfig.rouletteOverlayEnabled === true);
+    let resolvedRoundId = _rouletteLiveRoundId;
+    let resolvedIsSpinning = _rouletteLiveIsSpinning;
+    let resolvedSpinStartedAtMs = _rouletteLiveSpinStartedAtMs;
 
     if (db && typeof getDocFn === 'function' && typeof docFn === 'function') {
         try {
             const liveSnap = await getDocFn(docFn(db, 'sessionData', 'rouletteLive'));
             if (liveSnap && typeof liveSnap.exists === 'function' && liveSnap.exists()) {
                 const liveData = liveSnap.data() || {};
+                if (typeof liveData.roundId === 'string') {
+                    resolvedRoundId = liveData.roundId.trim();
+                    _rouletteLiveRoundId = resolvedRoundId;
+                }
+                if (typeof liveData.isSpinning === 'boolean') {
+                    resolvedIsSpinning = liveData.isSpinning;
+                    _rouletteLiveIsSpinning = resolvedIsSpinning;
+                }
+                if (Number.isFinite(Number(liveData.spinStartedAtMs))) {
+                    resolvedSpinStartedAtMs = Number(liveData.spinStartedAtMs);
+                    _rouletteLiveSpinStartedAtMs = resolvedSpinStartedAtMs;
+                }
                 if (typeof liveData.overlayEnabled === 'boolean') {
                     resolvedActive = liveData.overlayEnabled === true;
                     _rouletteActiveCache = { value: resolvedActive, ts: Date.now() };
                     _rouletteLiveRealtimeActive = resolvedActive;
-                    return resolvedActive;
+                    return {
+                        active: resolvedActive,
+                        roundId: resolvedRoundId,
+                        isSpinning: resolvedIsSpinning,
+                        spinStartedAtMs: resolvedSpinStartedAtMs
+                    };
                 }
             }
         } catch (e) {
@@ -651,7 +731,12 @@ async function isRouletteActiveForTicket(opts = {}) {
                 if (typeof statusData.rouletteOverlayEnabled === 'boolean') {
                     resolvedActive = statusData.rouletteOverlayEnabled === true;
                     _rouletteActiveCache = { value: resolvedActive, ts: Date.now() };
-                    return resolvedActive;
+                    return {
+                        active: resolvedActive,
+                        roundId: resolvedRoundId,
+                        isSpinning: resolvedIsSpinning,
+                        spinStartedAtMs: resolvedSpinStartedAtMs
+                    };
                 }
             }
         } catch (e) {
@@ -661,7 +746,17 @@ async function isRouletteActiveForTicket(opts = {}) {
 
     resolvedActive = Boolean(overlayAlertsConfig && overlayAlertsConfig.rouletteOverlayEnabled === true);
     _rouletteActiveCache = { value: resolvedActive, ts: Date.now() };
-    return resolvedActive;
+    return {
+        active: resolvedActive,
+        roundId: resolvedRoundId,
+        isSpinning: resolvedIsSpinning,
+        spinStartedAtMs: resolvedSpinStartedAtMs
+    };
+}
+
+async function isRouletteActiveForTicket(opts = {}) {
+    const state = await getRouletteLiveStateForTicket(opts);
+    return state.active === true;
 }
 
 async function getRouletteTicketConfig(rewardId = 'roulette_spin_1') {
@@ -718,11 +813,12 @@ async function getRouletteTicketCost(rewardId = 'roulette_spin_1') {
     return cfg.cost;
 }
 
-async function getUserRouletteTicketsToday(userKey, tiktokHandle, localDayKey) {
+async function getUserRouletteTicketsInRound(userKey, tiktokHandle, localDayKey, activeRoundId = '') {
     if (!db || typeof queryFn !== 'function' || typeof collectionFn !== 'function' || typeof whereFn !== 'function' || typeof getDocsFn !== 'function') {
         return 0;
     }
     const dayKey = String(localDayKey || getLocalDayKey()).trim();
+    const roundId = String(activeRoundId || '').trim();
     const normUserKey = String(userKey || '').trim().replace(/^@/, '').toLowerCase();
     const normHandle = String(tiktokHandle || '').trim().replace(/^@/, '').toLowerCase();
     const keysToQuery = [];
@@ -748,7 +844,25 @@ async function getUserRouletteTicketsToday(userKey, tiktokHandle, localDayKey) {
             if (rewardId !== 'roulette_spin_1' && rewardId !== 'roulette_spin_3') return;
             if (!validStatuses.has(String(d.status || ''))) return;
             if (String(d.day || '') !== dayKey) return;
-            const rawSpins = Number(d.rouletteSpinsTotal || d.rouletteSpinsRemaining || 1);
+
+            const remainingRaw = d.rouletteSpinsRemaining !== undefined && d.rouletteSpinsRemaining !== null
+                ? Number(d.rouletteSpinsRemaining)
+                : Number(d.rouletteSpinsTotal || 0);
+            const remaining = Number.isFinite(remainingRaw) ? Math.max(0, Math.floor(remainingRaw)) : 0;
+            const docRoundId = String(d.rouletteRoundId || '').trim();
+
+            if (roundId) {
+                if (docRoundId) {
+                    if (docRoundId !== roundId) return;
+                } else {
+                    // Compatibilidad con tickets legacy sin roundId: solo cuentan si siguen activos
+                    if (remaining <= 0) return;
+                }
+            } else {
+                if (remaining <= 0) return;
+            }
+
+            const rawSpins = Number(d.rouletteSpinsTotal || remaining || 1);
             const spins = Number.isFinite(rawSpins) ? Math.max(1, Math.floor(rawSpins)) : 1;
             totalBought += spins;
         });
@@ -756,6 +870,8 @@ async function getUserRouletteTicketsToday(userKey, tiktokHandle, localDayKey) {
 
     return totalBought;
 }
+
+const getUserRouletteTicketsToday = getUserRouletteTicketsInRound;
 
 function setRouletteDeniedSpamEntry(userKey, entry) {
     if (!userKey) return;
@@ -781,43 +897,53 @@ async function handleRouletteTicketDenied({
     alreadyBought,
     spinsRequested = 1,
     remainingSlots = 0,
-    localDayKey
+    localDayKey,
+    roundId = ''
 }) {
     const now = Date.now();
     const entry = rouletteDeniedSpamMap.get(userKey);
 
+    // Si cambió de ronda de ruleta, limpiar el estado anti-spam del usuario automáticamente
+    const activeEntry = (entry && (!roundId || !entry.roundId || entry.roundId === roundId)) ? entry : null;
+
     // Si estaba silenciado por intentar pack x3 y ahora intenta x1 (o viceversa y ya pasó el cooldown global), permitir re-evaluar
-    const isSameOrHigherTier = !entry || !entry.lastDeniedSpins || spinsRequested >= entry.lastDeniedSpins;
-    if ((entry && now < entry.mutedUntil && isSameOrHigherTier) || (now - lastGlobalDeniedAlertAt) < GLOBAL_DENIED_ALERT_COOLDOWN_MS) {
-        if (entry && now < entry.mutedUntil) {
-            entry.lastCheckedAt = now;
+    const isSameOrHigherTier = !activeEntry || !activeEntry.lastDeniedSpins || spinsRequested >= activeEntry.lastDeniedSpins;
+    if ((activeEntry && now < activeEntry.mutedUntil && isSameOrHigherTier) || (now - lastGlobalDeniedAlertAt) < GLOBAL_DENIED_ALERT_COOLDOWN_MS) {
+        if (activeEntry && now < activeEntry.mutedUntil) {
+            activeEntry.lastCheckedAt = now;
             if (reason === 'limit_reached') {
-                entry.reason = 'limit_reached';
-                entry.day = localDayKey;
+                activeEntry.reason = 'limit_reached';
+                activeEntry.day = localDayKey;
+                activeEntry.roundId = roundId;
             }
         }
         console.log(`🔇 [!zr ticket] Anti-spam silencioso para @${displayNameBest}`);
         return;
     }
 
-    const strikes = (entry ? entry.strikes : 0) + 1;
-    const muteMs = strikes === 1 ? 60000 : (strikes === 2 ? 180000 : 600000);
+    const strikes = (activeEntry ? activeEntry.strikes : 0) + 1;
+    const muteMs = reason === 'wheel_spinning'
+        ? 5000
+        : (strikes === 1 ? 60000 : (strikes === 2 ? 180000 : 600000));
     setRouletteDeniedSpamEntry(userKey, {
-        strikes,
+        strikes: reason === 'wheel_spinning' ? 0 : strikes,
         lastNotifiedAt: now,
         lastCheckedAt: now,
         mutedUntil: now + muteMs,
         reason,
         lastDeniedSpins: spinsRequested,
-        day: localDayKey
+        day: localDayKey,
+        roundId
     });
     lastGlobalDeniedAlertAt = now;
 
     let message = `✕ @${displayNameBest} · Puntos insuficientes (${currentPoints}/${nextCost} pts)`;
     if (reason === 'limit_reached') {
-        message = `✕ @${displayNameBest} · Límite ${MAX_ROULETTE_TICKETS_PER_DAY}/${MAX_ROULETTE_TICKETS_PER_DAY} alcanzado`;
+        message = `✕ @${displayNameBest} · Límite ${MAX_ROULETTE_TICKETS_PER_ROUND}/${MAX_ROULETTE_TICKETS_PER_ROUND} en esta ruleta`;
     } else if (reason === 'limit_exceeded_pack') {
-        message = `✕ @${displayNameBest} · Solo quedan ${remainingSlots}/${MAX_ROULETTE_TICKETS_PER_DAY} (usa !zr ticket)`;
+        message = `✕ @${displayNameBest} · Solo quedan ${remainingSlots}/${MAX_ROULETTE_TICKETS_PER_ROUND} en esta ruleta (usa !zr ticket)`;
+    } else if (reason === 'wheel_spinning') {
+        message = `✕ @${displayNameBest} · Ruleta girando, espera al siguiente tiro`;
     }
 
     console.log(`🎟️ [!zr ticket] ✕ Denegado (${reason} | x${spinsRequested} | strike ${strikes} | mute ${Math.round(muteMs / 1000)}s): ${message}`);
@@ -834,7 +960,8 @@ async function handleRouletteTicketDenied({
             spinsRequested: spinsRequested,
             remainingSlots: remainingSlots,
             boughtCount: alreadyBought,
-            maxTickets: MAX_ROULETTE_TICKETS_PER_DAY,
+            maxTickets: MAX_ROULETTE_TICKETS_PER_ROUND,
+            roundId: roundId,
             message: message,
             timestamp: serverTimestampFn()
         });
@@ -4494,8 +4621,24 @@ function setupNotificationListener() {
                     _rouletteLiveRealtimeActive = liveData.overlayEnabled === true;
                     _rouletteActiveCache = { value: _rouletteLiveRealtimeActive, ts: Date.now() };
                 }
+                if (typeof liveData.roundId === 'string') {
+                    const nextRoundId = liveData.roundId.trim();
+                    if (nextRoundId && nextRoundId !== _rouletteLiveRoundId) {
+                        _rouletteLiveRoundId = nextRoundId;
+                        rouletteDeniedSpamMap.clear();
+                        console.log(`🎡 Nueva ronda de ruleta detectada (${nextRoundId}) · límite de tickets reiniciado a 0/${MAX_ROULETTE_TICKETS_PER_ROUND}`);
+                    }
+                }
+                if (typeof liveData.isSpinning === 'boolean') {
+                    _rouletteLiveIsSpinning = liveData.isSpinning;
+                }
+                if (Number.isFinite(Number(liveData.spinStartedAtMs))) {
+                    _rouletteLiveSpinStartedAtMs = Number(liveData.spinStartedAtMs);
+                }
             } else {
                 _rouletteLiveRealtimeActive = null;
+                _rouletteLiveIsSpinning = false;
+                _rouletteLiveSpinStartedAtMs = 0;
             }
         }, (err) => {
             console.warn("⚠️ No se pudo escuchar sessionData/rouletteLive:", err.message);
@@ -6065,17 +6208,17 @@ function setupListeners() {
             return;
         }
 
-        // --- COMANDOS DE TICKET DE RULETA (!zr ticket / !zr ticketx3 / !zr tickerx3) ---
+        // --- COMANDOS DE TICKET DE RULETA (!zr ticket / !zr ticker / !zr ticketx3 / !zr tickerx3) ---
         const trimmedChatMsg = String(msg || '').trim();
-        const isSingleTicketCmd = /^!zr\s+ticket$/i.test(trimmedChatMsg);
-        const isTripleTicketCmd = /^!zr\s+ticke[tr]\s*x\s*3$/i.test(trimmedChatMsg);
+        const isSingleTicketCmd = /^!zr\s+ticke[tr]s?$/i.test(trimmedChatMsg);
+        const isTripleTicketCmd = /^!zr\s+ticke[tr]s?\s*x\s*3$/i.test(trimmedChatMsg);
         if (isSingleTicketCmd || isTripleTicketCmd) {
             const rewardId = isTripleTicketCmd ? 'roulette_spin_3' : 'roulette_spin_1';
             const spinsToAdd = isTripleTicketCmd ? 3 : 1;
             const cmdLabel = isTripleTicketCmd ? '!zr ticketx3' : '!zr ticket';
             try {
-                const rouletteActive = await isRouletteActiveForTicket();
-                if (!rouletteActive) {
+                const initialLiveState = await getRouletteLiveStateForTicket();
+                if (!initialLiveState.active) {
                     console.log(`🎟️ [${cmdLabel}] Ignorado: la ruleta no está activa (@${displayName || userId})`);
                     return;
                 }
@@ -6092,42 +6235,63 @@ function setupListeners() {
 
                 if (!userKey) return;
 
-                const now = Date.now();
-                const localDayKey = getLocalDayKey();
-                const existingSpamEntry = rouletteDeniedSpamMap.get(userKey);
-                if (existingSpamEntry && now < existingSpamEntry.mutedUntil) {
-                    if (existingSpamEntry.reason === 'limit_reached' && existingSpamEntry.day === localDayKey) {
-                        console.log(`🔇 [${cmdLabel}] Anti-spam silencioso para @${displayNameBest}`);
+                const enqueueRes = enqueueRouletteTicketTask(userKey, async () => {
+                    const liveState = await getRouletteLiveStateForTicket();
+                    if (!liveState.active) {
+                        console.log(`🎟️ [${cmdLabel}] Ignorado en cola: la ruleta se desactivó (@${displayNameBest})`);
                         return;
                     }
-                    const lastGateAt = Math.max(existingSpamEntry.lastNotifiedAt || 0, existingSpamEntry.lastCheckedAt || 0);
-                    const sameOrHigherTier = !existingSpamEntry.lastDeniedSpins || spinsToAdd >= existingSpamEntry.lastDeniedSpins;
-                    if (
-                        sameOrHigherTier &&
-                        (existingSpamEntry.reason === 'insufficient_points' || existingSpamEntry.reason === 'limit_exceeded_pack') &&
-                        (now - lastGateAt) < ROULETTE_INSUFFICIENT_RECHECK_MS
-                    ) {
-                        console.log(`🔇 [${cmdLabel}] Anti-spam silencioso para @${displayNameBest}`);
+
+                    const now = Date.now();
+                    const localDayKey = getLocalDayKey();
+                    const activeRoundId = String(liveState.roundId || '').trim();
+
+                    if (isRouletteSpinInProgress(liveState)) {
+                        await handleRouletteTicketDenied({
+                            userKey,
+                            displayNameBest,
+                            tiktokHandle,
+                            profilePic,
+                            reason: 'wheel_spinning',
+                            currentPoints: 0,
+                            nextCost: 0,
+                            alreadyBought: 0,
+                            spinsRequested: spinsToAdd,
+                            remainingSlots: MAX_ROULETTE_TICKETS_PER_ROUND,
+                            localDayKey,
+                            roundId: activeRoundId
+                        });
                         return;
                     }
-                }
 
-                if (rouletteTicketLocks.has(userKey)) {
-                    console.log(`⏳ [${cmdLabel}] Solicitud concurrente ignorada para @${displayNameBest} (${userKey})`);
-                    return;
-                }
+                    const existingSpamEntry = rouletteDeniedSpamMap.get(userKey);
+                    const sameRoundSpam = existingSpamEntry && (!activeRoundId || !existingSpamEntry.roundId || existingSpamEntry.roundId === activeRoundId);
+                    if (sameRoundSpam && now < existingSpamEntry.mutedUntil) {
+                        if (existingSpamEntry.reason === 'limit_reached' && existingSpamEntry.day === localDayKey) {
+                            console.log(`🔇 [${cmdLabel}] Anti-spam silencioso para @${displayNameBest}`);
+                            return;
+                        }
+                        const lastGateAt = Math.max(existingSpamEntry.lastNotifiedAt || 0, existingSpamEntry.lastCheckedAt || 0);
+                        const sameOrHigherTier = !existingSpamEntry.lastDeniedSpins || spinsToAdd >= existingSpamEntry.lastDeniedSpins;
+                        if (
+                            sameOrHigherTier &&
+                            (existingSpamEntry.reason === 'insufficient_points' || existingSpamEntry.reason === 'limit_exceeded_pack') &&
+                            (now - lastGateAt) < ROULETTE_INSUFFICIENT_RECHECK_MS
+                        ) {
+                            console.log(`🔇 [${cmdLabel}] Anti-spam silencioso para @${displayNameBest}`);
+                            return;
+                        }
+                    }
 
-                rouletteTicketLocks.add(userKey);
-                try {
                     const ticketCfg = await getRouletteTicketConfig(rewardId);
                     const fallbackBaseCost = isTripleTicketCmd ? 200 : 75;
                     const fallbackRewardName = isTripleTicketCmd ? '3 ESPACIOS EN RULETA' : 'ESPACIO EN RULETA';
                     const baseCost = Math.max(1, Math.floor(Number(ticketCfg && ticketCfg.cost) || fallbackBaseCost));
                     const ticketRewardName = String((ticketCfg && ticketCfg.name) || fallbackRewardName).trim() || fallbackRewardName;
 
-                    const alreadyBought = await getUserRouletteTicketsToday(userKey, tiktokHandle, localDayKey);
-                    const remainingSlots = Math.max(0, MAX_ROULETTE_TICKETS_PER_DAY - alreadyBought);
-                    if (alreadyBought + spinsToAdd > MAX_ROULETTE_TICKETS_PER_DAY) {
+                    const alreadyBought = await getUserRouletteTicketsInRound(userKey, tiktokHandle, localDayKey, activeRoundId);
+                    const remainingSlots = Math.max(0, MAX_ROULETTE_TICKETS_PER_ROUND - alreadyBought);
+                    if (alreadyBought + spinsToAdd > MAX_ROULETTE_TICKETS_PER_ROUND) {
                         const limitNextCost = Math.round(baseCost * (1 + ROULETTE_TICKET_STEP_PCT * alreadyBought));
                         const limitReason = remainingSlots === 0 ? 'limit_reached' : 'limit_exceeded_pack';
                         await handleRouletteTicketDenied({
@@ -6141,7 +6305,8 @@ function setupListeners() {
                             alreadyBought,
                             spinsRequested: spinsToAdd,
                             remainingSlots,
-                            localDayKey
+                            localDayKey,
+                            roundId: activeRoundId
                         });
                         return;
                     }
@@ -6166,15 +6331,38 @@ function setupListeners() {
                             alreadyBought,
                             spinsRequested: spinsToAdd,
                             remainingSlots,
-                            localDayKey
+                            localDayKey,
+                            roundId: activeRoundId
                         });
                         return;
                     }
 
-                    // Re-verificar en fresco que la ruleta siga activa justo antes de cobrar (cero cobros si se ocultó en el último instante)
-                    const stillActiveBeforeCommit = await isRouletteActiveForTicket({ fresh: true });
-                    if (!stillActiveBeforeCommit) {
+                    // Re-verificar en fresco que la ruleta siga activa, no esté girando y siga en la misma ronda justo antes de cobrar
+                    const freshLiveState = await getRouletteLiveStateForTicket({ fresh: true });
+                    if (!freshLiveState.active) {
                         console.log(`🎟️ [${cmdLabel}] Cancelado antes de cobrar: la ruleta se desactivó (@${displayNameBest})`);
+                        return;
+                    }
+                    if (isRouletteSpinInProgress(freshLiveState)) {
+                        await handleRouletteTicketDenied({
+                            userKey,
+                            displayNameBest,
+                            tiktokHandle,
+                            profilePic,
+                            reason: 'wheel_spinning',
+                            currentPoints,
+                            nextCost,
+                            alreadyBought,
+                            spinsRequested: spinsToAdd,
+                            remainingSlots,
+                            localDayKey,
+                            roundId: freshLiveState.roundId || activeRoundId
+                        });
+                        return;
+                    }
+                    const finalRoundId = String(freshLiveState.roundId || activeRoundId || '').trim();
+                    if (activeRoundId && finalRoundId && finalRoundId !== activeRoundId) {
+                        console.log(`🎟️ [${cmdLabel}] Cancelado sin cobro: la ronda cambió justo antes de confirmar (@${displayNameBest})`);
                         return;
                     }
 
@@ -6185,7 +6373,7 @@ function setupListeners() {
 
                     const batch = writeBatch(db);
 
-                    // a) Documento en rewardRequests compatible con lista.js y roulette.js
+                    // a) Documento en rewardRequests compatible con lista.js y roulette.js (vigencia: 1 ruleta)
                     const reqRef = doc(collection(db, 'rewardRequests'));
                     batch.set(reqRef, {
                         id: reqRef.id,
@@ -6198,14 +6386,16 @@ function setupListeners() {
                         rewardName: ticketRewardName,
                         cost: nextCost,
                         ticketNumber: ticketNumber,
-                        maxTickets: MAX_ROULETTE_TICKETS_PER_DAY,
+                        maxTickets: MAX_ROULETTE_TICKETS_PER_ROUND,
                         priceStepPct: priceStepPct,
                         status: 'approved',
                         autoApproved: true,
                         processedAt: nowIso,
                         timestamp: nowIso,
-                        description: `Compra de ${spinsToAdd === 1 ? '1 espacio' : `${spinsToAdd} espacios`} en la ruleta mediante ${cmdLabel} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}, ${nextCost} pts).`,
+                        description: `Compra de ${spinsToAdd === 1 ? '1 espacio' : `${spinsToAdd} espacios`} para esta ruleta mediante ${cmdLabel} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_ROUND}, ${nextCost} pts · válido 1 ruleta).`,
                         day: localDayKey,
+                        rouletteRoundId: finalRoundId,
+                        rouletteTicketScope: 'single_round',
                         rouletteSpinsTotal: spinsToAdd,
                         rouletteSpinsRemaining: spinsToAdd,
                         source: 'tiktok_chat'
@@ -6250,8 +6440,9 @@ function setupListeners() {
                         cost: nextCost,
                         remainingPoints: newTotalPoints,
                         ticketNumber: ticketNumber,
-                        maxTickets: MAX_ROULETTE_TICKETS_PER_DAY,
-                        message: `✓ @${displayNameBest} +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}) · -${nextCost} pts`,
+                        maxTickets: MAX_ROULETTE_TICKETS_PER_ROUND,
+                        roundId: finalRoundId,
+                        message: `✓ @${displayNameBest} +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_ROUND} · esta ruleta) · -${nextCost} pts`,
                         timestamp: serverTimestamp()
                     });
 
@@ -6270,9 +6461,11 @@ function setupListeners() {
                         }
                     }
 
-                    console.log(`🎟️ [${cmdLabel}] ✅ @${displayNameBest} agregó +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_DAY}, +${priceStepPct}%) · -${nextCost} pts | saldo: ${currentPoints} -> ${newTotalPoints}`);
-                } finally {
-                    rouletteTicketLocks.delete(userKey);
+                    console.log(`🎟️ [${cmdLabel}] ✅ @${displayNameBest} agregó +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_ROUND} en ronda ${finalRoundId || 'actual'}, +${priceStepPct}%) · -${nextCost} pts | saldo: ${currentPoints} -> ${newTotalPoints}`);
+                });
+
+                if (!enqueueRes.accepted) {
+                    console.log(`⏳ [${cmdLabel}] Cola llena (${enqueueRes.queued}) para @${displayNameBest} (${userKey})`);
                 }
             } catch (e) {
                 console.error(`❌ [${cmdLabel}] Error procesando compra de espacio para @${displayName || userId}:`, e);
