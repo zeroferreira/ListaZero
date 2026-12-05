@@ -1039,6 +1039,52 @@
       align-self: flex-start;
     }
 
+    /* Sub-filtro Miembros: Club de Fans vs SuperFans reales */
+    .members-subtabs {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin: 0 auto 20px;
+      flex-wrap: wrap;
+    }
+    .msub-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-muted);
+      font-family: var(--font-title);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+    .msub-btn:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .msub-btn.active {
+      color: #fff;
+      border-color: rgba(168, 85, 247, 0.6);
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.35), rgba(251, 191, 36, 0.28));
+      box-shadow: 0 4px 16px rgba(168, 85, 247, 0.28);
+    }
+    .msub-btn.active[data-filter="superfans"] {
+      border-color: rgba(253, 187, 45, 0.7);
+      background: linear-gradient(135deg, rgba(253, 187, 45, 0.35), rgba(255, 77, 157, 0.28));
+      box-shadow: 0 4px 16px rgba(253, 187, 45, 0.28);
+    }
+    .msub-count {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+    }
+
     /* Update bar & Debug */
     .ubar {
       display: none;
@@ -1673,6 +1719,10 @@
       </div>
       <!-- Miembros Panel -->
       <div class="panel" id="panel-members" role="tabpanel">
+        <div class="members-subtabs" id="members-subtabs" role="group" aria-label="Filtrar miembros">
+          <button type="button" class="msub-btn active" id="msub-fans" data-filter="fans">⭐ Club de Fans <span class="msub-count" id="msub-fans-count"></span></button>
+          <button type="button" class="msub-btn" id="msub-superfans" data-filter="superfans">👑 SuperFans reales <span class="msub-count" id="msub-sf-count"></span></button>
+        </div>
         <div class="st-load" id="members-loading"><div class="spin"></div><span>Cargando miembros...</span></div>
         <div id="members-body" hidden></div>
         <div class="st-empty" id="members-empty" hidden><span class="eico">⭐</span><strong>Aún no hay miembros registrados</strong>Los miembros aparecen aquí cuando interactúan en el live</div>
@@ -1910,11 +1960,13 @@
               totalAmount: uAmt,
               _maxSingleAmt: uAmt,
               profilePictureUrl: u.profilePictureUrl || prev.profilePictureUrl || '',
-              tieBreaker: Math.max(uTie, pTie)
+              tieBreaker: Math.max(uTie, pTie),
+              isRealSuperFan: Boolean(prev.isRealSuperFan || u.isRealSuperFan)
             };
           } else {
             if (!prev.profilePictureUrl && u.profilePictureUrl) prev.profilePictureUrl = u.profilePictureUrl;
             prev.tieBreaker = Math.max(uTie, pTie);
+            prev.isRealSuperFan = Boolean(prev.isRealSuperFan || u.isRealSuperFan);
           }
         } else {
           const isPrimary = uAmt > Number(prev._maxSingleAmt || 0);
@@ -1926,7 +1978,8 @@
             profilePictureUrl: (isPrimary ? (u.profilePictureUrl || prev.profilePictureUrl) : (prev.profilePictureUrl || u.profilePictureUrl)) || '',
             tieBreaker: pTie + uTie,
             memberLevel: Math.max(Number(prev.memberLevel || 0), Number(u.memberLevel || 0)),
-            isSubscriber: Boolean(prev.isSubscriber || u.isSubscriber)
+            isSubscriber: Boolean(prev.isSubscriber || u.isSubscriber),
+            isRealSuperFan: Boolean(prev.isRealSuperFan || u.isRealSuperFan)
           };
         }
       });
@@ -1946,16 +1999,16 @@
             ? '<span style="font-size:13px;line-height:1;display:inline-block;vertical-align:middle;margin-top:-2px;">⭐</span>'
             : '<i data-lucide="gem" style="width: 13px; height: 13px; stroke-width: 3; display: inline-block; vertical-align: middle; margin-top: -2px;"></i>';
 
-      // Para miembros, mostrar "Nv.X" en vez de número crudo
-      const fmtScore = (amt) => type === 'member'
-        ? (amt > 0 ? `Nv.${amt}` : 'Miembro')
+      // Para miembros, mostrar "Nv.X" o "SuperFan" si aún no tiene nivel de club de fans
+      const fmtScore = (amt, u) => type === 'member'
+        ? (amt > 0 ? `Nv.${amt}` : (u && u.isRealSuperFan ? 'SuperFan' : 'Miembro'))
         : fmt(amt);
 
       const top3 = list.slice(0,3);
       const rest = list.slice(3,18);
 
       /* ── Smart reconciliation: compare user-key signature ── */
-      const newSig = list.slice(0,18).map(u => u.username||u.uniqueId||'').join('|');
+      const newSig = list.slice(0,18).map(u => `${u.username||u.uniqueId||''}:${u.isRealSuperFan?1:0}`).join('|');
       const prevSig = body.dataset.sig || '';
       const alreadyRendered = !body.hidden && body.innerHTML !== '' && prevSig === newSig;
 
@@ -1964,7 +2017,7 @@
         list.slice(0,18).forEach(u => {
           const uid  = u.username || u.uniqueId || '';
           const amt  = u.totalAmount != null ? u.totalAmount : 0;
-          const fmtAmt = fmtScore(amt);
+          const fmtAmt = fmtScore(amt, u);
           /* Try podium score el */
           let scoreEl = body.querySelector(`.pitem[data-uid="${uid}"] .pscore-compact`);
           /* Try rest list score el */
@@ -1998,12 +2051,14 @@
           const uname = esc(unameRaw);
           const amt   = u.totalAmount!=null?u.totalAmount:0;
           const crown = r===1?'<span class="pcrown">👑</span>':'';
+          const sfBadge = (type === 'member' && u.isRealSuperFan) ? '<span class="member-badge"><span class="mb-star">👑</span>SUPERFAN</span>' : '';
           html+=`<div class="pitem ${c}" data-uid="${uname}">
             <div class="pmed-ribbon r-${r}"><span class="pmed-num">${r}</span></div>
             <div class="pawrap">${crown}${avImg(u.profilePictureUrl,nickRaw,'pav')}</div>
             <div class="pdetails">
               <span class="pname" title="${nick}">${nick}</span>
-              <span class="pscore-compact ${sc}" data-val="${amt}">${ico} ${fmtScore(amt)}</span>
+              ${sfBadge}
+              <span class="pscore-compact ${sc}" data-val="${amt}">${ico} ${fmtScore(amt, u)}</span>
             </div>
           </div>`;
         });
@@ -2020,14 +2075,16 @@
           const unameRaw = u.username||u.uniqueId||'';
           const uname = esc(unameRaw);
           const amt   = u.totalAmount!=null?u.totalAmount:0;
+          const sfBadge = (type === 'member' && u.isRealSuperFan) ? '<span class="member-badge"><span class="mb-star">👑</span>SUPERFAN</span>' : '';
           html+=`<div class="rcard" data-uid="${uname}">
             <span class="rnum">#${rank}</span>
             ${avImg(u.profilePictureUrl,nickRaw,'rav')}
             <div class="rinfo">
               <span class="rnick" title="${nick}">${nick}</span>
+              ${sfBadge}
               ${uname?`<span class="ruser">@${uname}</span>`:''}
             </div>
-            <span class="rscore ${sc}" data-val="${amt}">${ico} ${fmtScore(amt)}</span>
+            <span class="rscore ${sc}" data-val="${amt}">${ico} ${fmtScore(amt, u)}</span>
             <i data-lucide="more-vertical" style="color: var(--text-muted); opacity: 0.4; width: 18px; height: 18px; cursor: pointer; flex-shrink: 0; margin-left: 8px;"></i>
           </div>`;
         });
@@ -2211,22 +2268,81 @@
         }
       }
 
+      let membersFilterMode = 'fans'; // 'fans' (Club de Fans) | 'superfans' (Solo SuperFans pagados reales)
+      let cachedFansClubList = [];
+      let cachedRealSuperFansList = [];
+
+      function renderActiveMembersView() {
+        const btnFans = document.getElementById('msub-fans');
+        const btnSf = document.getElementById('msub-superfans');
+        if (btnFans) btnFans.classList.toggle('active', membersFilterMode === 'fans');
+        if (btnSf) btnSf.classList.toggle('active', membersFilterMode === 'superfans');
+
+        const activeList = membersFilterMode === 'superfans' ? cachedRealSuperFansList : cachedFansClubList;
+        const emptyEl = document.getElementById('members-empty');
+        if (emptyEl) {
+          emptyEl.innerHTML = membersFilterMode === 'superfans'
+            ? '<span class="eico">👑</span><strong>Aún no hay SuperFans registrados</strong>Los suscriptores SuperFan reales aparecen aquí automáticamente'
+            : '<span class="eico">⭐</span><strong>Aún no hay miembros registrados</strong>Los miembros del Club de Fans aparecen aquí cuando interactúan en el live';
+        }
+        renderPanel('members-body', 'members-loading', 'members-empty', 'members-error', activeList, 'member');
+      }
+
+      document.getElementById('msub-fans')?.addEventListener('click', () => {
+        if (membersFilterMode === 'fans') return;
+        membersFilterMode = 'fans';
+        renderActiveMembersView();
+      });
+      document.getElementById('msub-superfans')?.addEventListener('click', () => {
+        if (membersFilterMode === 'superfans') return;
+        membersFilterMode = 'superfans';
+        renderActiveMembersView();
+      });
+
       async function loadMembersTab() {
         try {
           await authReadyPromise;
-          const [lvlSnap, subSnap] = await Promise.all([
+          const [lvlSnap, fansSnap, paidSnap, subSnap, sfColSnap] = await Promise.all([
             db.collection('userStats').orderBy('memberLevel', 'desc').limit(100).get().catch(() => null),
-            db.collection('userStats').where('isSubscriber', '==', true).limit(100).get()
+            db.collection('userStats').where('isFansClub', '==', true).limit(100).get().catch(() => null),
+            db.collection('userStats').where('isPaidSubscriber', '==', true).limit(50).get().catch(() => null),
+            db.collection('userStats').where('isSubscriber', '==', true).limit(100).get().catch(() => null),
+            db.collection('superfanUsers').get().catch(() => null)
           ]);
+
+          const normKey = (s) => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+          const superfanExact = new Set();
+          const superfanNorm = new Set();
+          const superfanRawNames = [];
+          if (sfColSnap) {
+            sfColSnap.forEach(doc => {
+              const d = doc.data() || {};
+              const rawName = String(d.name || doc.id || '').trim();
+              if (!rawName) return;
+              superfanRawNames.push(rawName);
+              superfanExact.add(rawName.toLowerCase());
+              const nk = normKey(rawName);
+              if (nk) superfanNorm.add(nk);
+            });
+          }
+
+          const matchesSuperFan = (id, data) => {
+            if (data && (data.isPaidSubscriber === true || data.isSuperFan === true)) return true;
+            const cands = [id, data && data.tiktokId, data && data.displayName].filter(Boolean);
+            return cands.some(c => superfanExact.has(String(c).trim().toLowerCase()) || superfanNorm.has(normKey(c)));
+          };
+
           const uniqueUsers = {};
-          const ingestMemberDoc = (doc, forceSub) => {
+          const ingestMemberDoc = (doc, opts = {}) => {
+            if (!doc || !doc.exists) return;
             const data = doc.data() || {};
             const mLvl = Number(data.memberLevel || 0);
-            const isSub = forceSub || data.isSubscriber === true;
-            if (!isSub && mLvl <= 0) return;
-            const effectiveLvl = mLvl > 0 ? mLvl : 1;
+            const isRealSf = opts.forceRealSf === true || matchesSuperFan(doc.id, data);
+            const isFans = opts.forceFans === true || data.isFansClub === true || mLvl > 0 || data.isSubscriber === true;
+            if (!isFans && !isRealSf) return;
+            const effectiveLvl = mLvl > 0 ? mLvl : (isRealSf ? 0 : 1);
             const quiereAct = Math.max(Number(data.quiereCount || 0), Number(data.totalQuiereCoins || 0));
-            const tieBreaker = (quiereAct * 100000) + Number(data.totalCoinsDonated || 0) + (Number(data.totalLikes || 0) / 10000);
+            const tieBreaker = (isRealSf ? 500000000 : 0) + (quiereAct * 100000) + Number(data.totalCoinsDonated || 0) + (Number(data.totalLikes || 0) / 10000);
             const u = {
               docId: doc.id,
               username: data.tiktokId || doc.id,
@@ -2235,19 +2351,71 @@
               totalAmount: effectiveLvl,
               tieBreaker: tieBreaker,
               memberLevel: effectiveLvl,
-              isSubscriber: isSub
+              isSubscriber: isFans || isRealSf,
+              isFansClub: isFans,
+              isRealSuperFan: isRealSf
             };
             const prev = uniqueUsers[doc.id];
             if (!prev || u.totalAmount > prev.totalAmount || (u.totalAmount === prev.totalAmount && u.tieBreaker > prev.tieBreaker)) {
-              uniqueUsers[doc.id] = u;
+              uniqueUsers[doc.id] = {
+                ...u,
+                isRealSuperFan: Boolean(prev?.isRealSuperFan || u.isRealSuperFan),
+                isFansClub: Boolean(prev?.isFansClub || u.isFansClub)
+              };
+            } else {
+              prev.isRealSuperFan = Boolean(prev.isRealSuperFan || u.isRealSuperFan);
+              prev.isFansClub = Boolean(prev.isFansClub || u.isFansClub);
             }
           };
-          if (lvlSnap) lvlSnap.forEach(doc => ingestMemberDoc(doc, false));
-          if (subSnap) subSnap.forEach(doc => ingestMemberDoc(doc, true));
 
-          // Enviar lista completa a renderPanel para que deduplicar por nickname ocurra ANTES de recortar a Top 18
-          const list = Object.values(uniqueUsers);
-          renderPanel('members-body','members-loading','members-empty','members-error', list, 'member');
+          if (lvlSnap) lvlSnap.forEach(doc => ingestMemberDoc(doc, { forceFans: false }));
+          if (fansSnap) fansSnap.forEach(doc => ingestMemberDoc(doc, { forceFans: true }));
+          if (paidSnap) paidSnap.forEach(doc => ingestMemberDoc(doc, { forceRealSf: true }));
+          if (subSnap) subSnap.forEach(doc => ingestMemberDoc(doc, { forceFans: true }));
+
+          // Asegurar que todos los usuarios de superfanUsers tengan su perfil cargado aunque no hayan entrado en los primeros 100
+          for (const rawName of superfanRawNames) {
+            const lc = rawName.toLowerCase();
+            const alreadyLoaded = Object.values(uniqueUsers).some(u =>
+              String(u.docId || '').toLowerCase() === lc ||
+              String(u.username || '').toLowerCase() === lc ||
+              normKey(u.nickname) === normKey(rawName)
+            );
+            if (!alreadyLoaded) {
+              try {
+                const sfDoc = await db.collection('userStats').doc(lc).get();
+                if (sfDoc && sfDoc.exists) {
+                  ingestMemberDoc(sfDoc, { forceRealSf: true });
+                } else {
+                  uniqueUsers[`sf_${lc}`] = {
+                    docId: `sf_${lc}`,
+                    username: lc,
+                    nickname: rawName,
+                    profilePictureUrl: '',
+                    totalAmount: 0,
+                    tieBreaker: 500000000,
+                    memberLevel: 0,
+                    isSubscriber: true,
+                    isFansClub: false,
+                    isRealSuperFan: true
+                  };
+                }
+              } catch (_) {}
+            }
+          }
+
+          const allMembers = Object.values(uniqueUsers);
+          cachedFansClubList = allMembers.filter(u => u.isFansClub || u.memberLevel > 0);
+          cachedRealSuperFansList = allMembers.filter(u => u.isRealSuperFan);
+
+          // Contadores deduplicados por apodo para los badges de los botones
+          const countUnique = (arr) => new Set(arr.map(u => normKey(u.nickname || u.username) || u.docId)).size;
+          const fansCntEl = document.getElementById('msub-fans-count');
+          const sfCntEl = document.getElementById('msub-sf-count');
+          if (fansCntEl) fansCntEl.textContent = String(countUnique(cachedFansClubList));
+          if (sfCntEl) sfCntEl.textContent = String(countUnique(cachedRealSuperFansList));
+
+          renderActiveMembersView();
           setUbar(new Date());
         } catch (err) {
           delete tabLoadedAt.members;

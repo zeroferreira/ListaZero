@@ -66,8 +66,9 @@ function extractRawV2UserMeta(rawUser) {
         }
     } catch (_) {}
     try {
+        // Solo marcar suscriptor pagado real de ESTE canal (evita falsos positivos de suscripciones a otros streamers)
         if (rawUser.isSubscriberOfAnchor === true) isSubscriber = true;
-        if (rawUser.subscribeInfo && (rawUser.subscribeInfo.isSubscribedToAnchor === true || rawUser.subscribeInfo.isSubscribe === true)) {
+        if (rawUser.subscribeInfo && rawUser.subscribeInfo.isSubscribedToAnchor === true) {
             isSubscriber = true;
         }
     } catch (_) {}
@@ -1546,6 +1547,42 @@ async function grantZ0FanFromTikTok(userId, displayName) {
     if (norm) badgeSets.z0Fan.add(norm);
     console.log(`⚡ z0-Fan otorgado: ${userKey}`);
     return true;
+}
+
+const grantedSuperFansSession = new Set();
+async function grantSuperFanFromTikTok(userId, displayName) {
+    if (!db) return false;
+    const normIn = normalizeUserKeyForBadges(userId) || normalizeUserKeyForBadges(displayName);
+    if (normIn && (grantedSuperFansSession.has(normIn) || badgeSets.superfan.has(normIn))) {
+        runtimeSuperfanUsers.add(normIn);
+        return false;
+    }
+    try {
+        const resolved = await getCanonicalUserKey(userId, displayName);
+        const userKey = String(resolved.userKey || userId || '').trim();
+        if (!userKey) return false;
+        const normKey = normalizeUserKeyForBadges(userKey);
+        if (normKey && (grantedSuperFansSession.has(normKey) || badgeSets.superfan.has(normKey))) {
+            if (normIn) grantedSuperFansSession.add(normIn);
+            runtimeSuperfanUsers.add(normKey);
+            return false;
+        }
+        await setDoc(docFn(db, 'superfanUsers', userKey), { name: userKey }, { merge: true });
+        if (normKey) {
+            badgeSets.superfan.add(normKey);
+            runtimeSuperfanUsers.add(normKey);
+            grantedSuperFansSession.add(normKey);
+        }
+        if (normIn) {
+            runtimeSuperfanUsers.add(normIn);
+            grantedSuperFansSession.add(normIn);
+        }
+        console.log(`👑 SuperFan pagado real registrado en superfanUsers: ${userKey}`);
+        return true;
+    } catch (e) {
+        console.warn(`⚠️ No se pudo registrar SuperFan real (${userId}):`, e.message);
+        return false;
+    }
 }
 
 async function refreshBadgeSets() {
@@ -4780,11 +4817,13 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
     const hasMlChanged = fields.memberLevel !== undefined && (!cached || cached.memberLevel !== fields.memberLevel);
     const hasGlChanged = fields.gifterLevel !== undefined && (!cached || cached.gifterLevel !== fields.gifterLevel);
     const hasSubChanged = fields.isSubscriber !== undefined && (!cached || cached.isSubscriber !== fields.isSubscriber);
+    const hasPaidSubChanged = fields.isPaidSubscriber === true && (!cached || cached.isPaidSubscriber !== true);
+    const hasFansChanged = fields.isFansClub === true && (!cached || cached.isFansClub !== true);
     const hasNameChanged = !cached || cached.displayName !== displayName;
     const hasPicChanged = url && (!cached || cached.profilePic !== url);
     
     // Si nada relevante ha cambiado y el usuario ya está cacheado, evitar escritura
-    if (cached && !hasMlChanged && !hasGlChanged && !hasSubChanged && !hasNameChanged && !hasPicChanged) {
+    if (cached && !hasMlChanged && !hasGlChanged && !hasSubChanged && !hasPaidSubChanged && !hasFansChanged && !hasNameChanged && !hasPicChanged) {
         return;
     }
     
@@ -4839,6 +4878,9 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
             memberLevel: Math.max(Number(fields.memberLevel || 0), Number(cached?.memberLevel || 0)),
             gifterLevel: Math.max(Number(fields.gifterLevel || 0), Number(cached?.gifterLevel || 0)),
             isSubscriber: Boolean(fields.isSubscriber || cached?.isSubscriber),
+            isPaidSubscriber: Boolean(fields.isPaidSubscriber || cached?.isPaidSubscriber),
+            isSuperFan: Boolean(fields.isSuperFan || cached?.isSuperFan),
+            isFansClub: Boolean(fields.isFansClub || cached?.isFansClub),
             displayName: displayName,
             profilePic: url || cached?.profilePic || ''
         };
@@ -4895,6 +4937,16 @@ async function mergeTwoUsers(sourceKey, targetKey) {
             
             if (srcData.isSubscriber === true || tgtData.isSubscriber === true) {
                 updateData.isSubscriber = true;
+            }
+            if (srcData.isPaidSubscriber === true || tgtData.isPaidSubscriber === true) {
+                updateData.isPaidSubscriber = true;
+                updateData.isSuperFan = true;
+            }
+            if (srcData.isSuperFan === true || tgtData.isSuperFan === true) {
+                updateData.isSuperFan = true;
+            }
+            if (srcData.isFansClub === true || tgtData.isFansClub === true) {
+                updateData.isFansClub = true;
             }
             
             updateData.memberLevel = Math.max(Number(srcData.memberLevel || 0), Number(tgtData.memberLevel || 0));
@@ -4989,6 +5041,8 @@ function setupListeners() {
                 const nextMemberLevel = Math.max(subLevel || 0, existingLvl, 1);
                 const memberData = {
                     isSubscriber: true,
+                    isPaidSubscriber: true,
+                    isSuperFan: true,
                     lastSeen: sts(),
                     displayName,
                     memberLevel: nextMemberLevel
@@ -4996,16 +5050,19 @@ function setupListeners() {
                 if (parsedGifterLevel > 0) memberData.gifterLevel = parsedGifterLevel;
                 if (profilePic) memberData.profilePic = profilePic;
                 await setDoc(userRef, memberData, { merge: true });
+                await grantSuperFanFromTikTok(uid, displayName);
 
                 userMetadataCache.set(key, {
                     memberLevel: nextMemberLevel,
                     gifterLevel: Math.max(parsedGifterLevel || 0, Number(cached?.gifterLevel || 0)),
                     isSubscriber: true,
+                    isPaidSubscriber: true,
+                    isSuperFan: true,
                     displayName,
                     profilePic: profilePic || cached?.profilePic || ''
                 });
 
-                console.log(`💾 Membresía guardada para @${uid} (memberLevel: ${memberData.memberLevel})`);
+                console.log(`💾 Suscripción SuperFan real guardada para @${uid} (memberLevel: ${memberData.memberLevel})`);
             } catch (e) {
                 console.error('Error guardando membresía en userStats:', e);
             }
@@ -5367,7 +5424,8 @@ function setupListeners() {
             markUserPresent(uid);
 
             if (db && typeof addDoc === 'function' && typeof collection === 'function' && overlayAlertsConfig && overlayAlertsConfig.welcomeOverlayEnabled !== false) {
-                const isSubscriber = Boolean(data.isSubscriber);
+                const welcomeLevels = extractUserLevels(data);
+                const isSubscriber = Boolean(welcomeLevels.isSubscriber);
                 const isModerator = Boolean(data.isModerator);
                 const isFollower = Boolean(data.isFollower || (data.followInfo && (data.followInfo.followStatus === 1 || data.followInfo.followStatus === 2)));
                 const isStreamer = uid.replace(/^@/, '').toLowerCase() === String(TIKTOK_USERNAME || '').replace(/^@/, '').toLowerCase();
@@ -5507,10 +5565,17 @@ function setupListeners() {
             console.log(`⏱️ Timer extendido +${secondsToAdd.toFixed(2)}s por mensaje de chat de @${userId}`);
             saveTimerToFirestore().catch(() => {});
         }
-        // Actualizar foto de perfil y metadatos de membresía en segundo plano
-        const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsSubscriber, isFansClub: parsedIsFansClub } = extractUserLevels(data);
+        // Actualizar foto de perfil y metadatos de membresía en segundo plano (separando SuperFan/Suscriptor pagado vs Club de Fans)
+        const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsPaidSub, isFansClub: parsedIsFansClub } = extractUserLevels(data);
+        const parsedIsTeamMember = Boolean(parsedIsFansClub || parsedMemberLevel > 0);
         const memberFields = {};
-        if (parsedIsSubscriber || parsedIsFansClub) memberFields.isSubscriber = true;
+        if (parsedIsPaidSub) {
+            memberFields.isPaidSubscriber = true;
+            memberFields.isSuperFan = true;
+            memberFields.isSubscriber = true;
+            grantSuperFanFromTikTok(userId, displayName).catch(() => {});
+        }
+        if (parsedIsTeamMember) memberFields.isFansClub = true;
         if (parsedMemberLevel > 0) memberFields.memberLevel = parsedMemberLevel;
         if (parsedGifterLevel > 0) memberFields.gifterLevel = parsedGifterLevel;
         updateUserProfilePic(userId, displayName, profilePic || null, memberFields);
@@ -5520,10 +5585,11 @@ function setupListeners() {
         // console.log(`[CHAT] ${user}: ${msg}`); 
 
         // --- USAR CONFIGURACIÓN DINÁMICA ---
-        const isSubscriber = parsedIsSubscriber && config.allowSubscribers;
+        const isSubscriber = parsedIsPaidSub && config.allowSubscribers;
         const isModerator = data.isModerator && config.allowModerators;
-        const isSuperFanRaw = parsedIsSubscriber || parsedIsFansClub || (parsedMemberLevel > 0);
-        const isSuperFan = isSuperFanRaw && config.allowSuperFans;
+        // Permiso de pedir canciones: mantener acceso para Club de Fans si allowSuperFans ("Nivel > 0") está activado
+        const isTeamOrSubRaw = parsedIsPaidSub || parsedIsTeamMember;
+        const isSuperFan = isTeamOrSubRaw && config.allowSuperFans;
         const isFollower = data.isFollower || (data.followInfo && (data.followInfo.followStatus === 1 || data.followInfo.followStatus === 2));
         
         // FIX: Comparación de usuario insensible a mayúsculas para el streamer
@@ -5535,10 +5601,11 @@ function setupListeners() {
         const isDonador = tempDonadorUsers.has(userId.toLowerCase()) || badgeSets.donador.has(normalizeUserKeyForBadges(userId));
 
         // Resolver insignia registrada de la página para este usuario
+        // La insignia "superfan" ahora es EXCLUSIVA de SuperFans/Suscriptores pagados reales (no de Club de Fans/Quiéreme)
         const userBadge = getBadgeForUser(userId, userId, displayName);
         const isVipFinal = isVip || (badgeSets.vip && badgeSets.vip.has(normalizeUserKeyForBadges(userId))) || userBadge === 'vip' || userBadge === 'z0-vip' || userBadge === 'z0-platino' || userBadge === 'superfan';
         const isDonadorFinal = isDonador || (badgeSets.donador && badgeSets.donador.has(normalizeUserKeyForBadges(userId))) || (userBadge && userBadge.startsWith('donador'));
-        const isSuperFanFinal = isSuperFan || (badgeSets.superfan && badgeSets.superfan.has(normalizeUserKeyForBadges(userId))) || userBadge === 'superfan';
+        const isSuperFanFinal = parsedIsPaidSub || (badgeSets.superfan && badgeSets.superfan.has(normalizeUserKeyForBadges(userId))) || userBadge === 'superfan';
 
         // ── TRANSMISIÓN EN VIVO A CONTROL DE STREAM, OVERLAY Y VENTANA POPUP ──
         broadcastChatMessage({
@@ -5550,7 +5617,7 @@ function setupListeners() {
             timestamp: Date.now(),
             badge: userBadge || '',
             badgeType: userBadge || '',
-            isSubscriber: !!data.isSubscriber,
+            isSubscriber: parsedIsPaidSub,
             isModerator: !!data.isModerator,
             isSuperFan: isSuperFanFinal,
             isStreamer: isStreamer || false,
@@ -5593,13 +5660,13 @@ function setupListeners() {
                     if (overlayAlertsConfig.chatTtsAllowFollowers === true && isFollower) {
                         userAllowed = true;
                     }
-                    if (overlayAlertsConfig.chatTtsAllowSubscribers === true && data.isSubscriber === true) {
+                    if (overlayAlertsConfig.chatTtsAllowSubscribers === true && parsedIsPaidSub) {
                         userAllowed = true;
                     }
                     if (overlayAlertsConfig.chatTtsAllowModerators === true && data.isModerator === true) {
                         userAllowed = true;
                     }
-                    if (overlayAlertsConfig.chatTtsAllowTeam === true && isSuperFanRaw) {
+                    if (overlayAlertsConfig.chatTtsAllowTeam === true && isTeamOrSubRaw) {
                         userAllowed = true;
                     }
                     if (overlayAlertsConfig.chatTtsAllowTopGifters === true && tempVipUsers.has(userId)) {
@@ -5810,7 +5877,7 @@ function setupListeners() {
             }
         }
 
-        if (isSuperFanRaw) {
+        if (parsedIsPaidSub) {
             try {
                 const k = normalizeUserKeyForBadges(userId) || normalizeUserKeyForBadges(displayName);
                 if (k) runtimeSuperfanUsers.add(k);
@@ -6419,11 +6486,17 @@ function setupListeners() {
             }
         }
         
-        // Actualizar foto de perfil y niveles reales (incluso si profilePic viene vacío)
+        // Actualizar foto de perfil y niveles reales (separando SuperFan/Suscriptor pagado vs Club de Fans)
         const giftLevels = extractUserLevels(data);
         if (profilePic || giftLevels.memberLevel > 0 || giftLevels.gifterLevel > 0 || giftLevels.isSubscriber || giftLevels.isFansClub) {
             const extra = {};
-            if (giftLevels.isSubscriber || giftLevels.isFansClub) extra.isSubscriber = true;
+            if (giftLevels.isSubscriber) {
+                extra.isPaidSubscriber = true;
+                extra.isSuperFan = true;
+                extra.isSubscriber = true;
+                grantSuperFanFromTikTok(uid, displayName).catch(() => {});
+            }
+            if (giftLevels.isFansClub || giftLevels.memberLevel > 0) extra.isFansClub = true;
             if (giftLevels.memberLevel > 0) extra.memberLevel = giftLevels.memberLevel;
             if (giftLevels.gifterLevel > 0) extra.gifterLevel = giftLevels.gifterLevel;
             updateUserProfilePic(uid, displayName, profilePic || null, extra);
@@ -6483,10 +6556,17 @@ function setupListeners() {
                 };
                 if (profilePic) quiereData.profilePic = profilePic;
                 
-                // Marcar membresía activa al mandar Quiéreme (Heart Me) SIN degradar jamás un nivel más alto guardado en Firestore
-                quiereData.isSubscriber = true;
+                // Marcar membresía de Club de Fans al mandar Quiéreme (Heart Me) SIN mezclarlo con Suscriptor/SuperFan pagado
+                // y SIN degradar jamás un nivel más alto guardado en Firestore
+                quiereData.isFansClub = true;
                 
-                const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel } = extractUserLevels(data);
+                const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsPaidSub } = extractUserLevels(data);
+                if (parsedIsPaidSub) {
+                    quiereData.isPaidSubscriber = true;
+                    quiereData.isSuperFan = true;
+                    quiereData.isSubscriber = true;
+                    grantSuperFanFromTikTok(uid, displayName).catch(() => {});
+                }
                 const cached = userMetadataCache.get(userKey) || userMetadataCache.get(uid);
                 let existingMemberLvl = Number(cached?.memberLevel || 0);
                 if (existingMemberLvl === 0) {
@@ -6506,7 +6586,10 @@ function setupListeners() {
                 userMetadataCache.set(userKey, {
                     memberLevel: safeMemberLvl,
                     gifterLevel: Math.max(parsedGifterLevel || 0, Number(cached?.gifterLevel || 0)),
-                    isSubscriber: true,
+                    isSubscriber: Boolean(parsedIsPaidSub || cached?.isSubscriber),
+                    isPaidSubscriber: Boolean(parsedIsPaidSub || cached?.isPaidSubscriber),
+                    isSuperFan: Boolean(parsedIsPaidSub || cached?.isSuperFan),
+                    isFansClub: true,
                     displayName: displayName,
                     profilePic: profilePic || cached?.profilePic || ''
                 });
@@ -6630,9 +6713,14 @@ function setupListeners() {
                     giftUpdateData.totalPoints = increment(pointsFromGift);
                     giftUpdateData.totalGiftPoints = increment(pointsFromGift);
                 }
-                // Persistir membresía si viene en el evento de regalo (sin degradar niveles ya conocidos)
+                // Persistir membresía si viene en el evento de regalo (separando Suscriptor/SuperFan pagado vs Club de Fans)
                 const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsSub, isFansClub: parsedIsFan } = extractUserLevels(data);
-                if (parsedIsSub || parsedIsFan) giftUpdateData.isSubscriber = true;
+                if (parsedIsSub) {
+                    giftUpdateData.isPaidSubscriber = true;
+                    giftUpdateData.isSuperFan = true;
+                    giftUpdateData.isSubscriber = true;
+                }
+                if (parsedIsFan || parsedMemberLevel > 0) giftUpdateData.isFansClub = true;
                 const cachedGiftMeta = userMetadataCache.get(userKey) || userMetadataCache.get(uid);
                 const cachedMl = Number(cachedGiftMeta?.memberLevel || 0);
                 const cachedGl = Number(cachedGiftMeta?.gifterLevel || 0);
@@ -6727,11 +6815,17 @@ function setupListeners() {
         // Marcar presencia activa en el live
         markUserPresent(uniqueId);
 
-        // Capturar nivel real de miembro/donador también al dar likes (updateUserProfilePic usa caché, 0 escrituras redundantes)
+        // Capturar nivel real de miembro/donador y SuperFan pagado también al dar likes (updateUserProfilePic usa caché, 0 escrituras redundantes)
         const likeLevels = extractUserLevels(data);
         if (likeLevels.memberLevel > 0 || likeLevels.gifterLevel > 0 || likeLevels.isSubscriber || likeLevels.isFansClub) {
             const likeExtra = {};
-            if (likeLevels.isSubscriber || likeLevels.isFansClub) likeExtra.isSubscriber = true;
+            if (likeLevels.isSubscriber) {
+                likeExtra.isPaidSubscriber = true;
+                likeExtra.isSuperFan = true;
+                likeExtra.isSubscriber = true;
+                grantSuperFanFromTikTok(uniqueId, nickname || uniqueId).catch(() => {});
+            }
+            if (likeLevels.isFansClub || likeLevels.memberLevel > 0) likeExtra.isFansClub = true;
             if (likeLevels.memberLevel > 0) likeExtra.memberLevel = likeLevels.memberLevel;
             if (likeLevels.gifterLevel > 0) likeExtra.gifterLevel = likeLevels.gifterLevel;
             updateUserProfilePic(uniqueId, nickname || uniqueId, profilePic || null, likeExtra);
