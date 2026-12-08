@@ -1655,8 +1655,7 @@
         </div>
       </div>
       <div class="header-right">
-        <div class="status-indicator-pill"><span class="status-indicator-dot"></span> EN LÍNEA</div>
-        <span class="update-text">• Actualizado en tiempo real</span>
+        <span class="update-text" id="header-update-text">Actualizado en tiempo real</span>
         <div id="zfm-motion-picker-slot"></div>
         <div class="live-badge off" id="live-status">
           <div class="live-dot"></div>
@@ -1843,7 +1842,55 @@
 
 
     /* ─── Helpers ─────────────────────────────── */
-    const FB = "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2264%22 height=%2264%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2232%22 fill=%22%23ffffff10%22/%3E%3Ctext x=%2250%25%22 y=%2255%25%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22 font-size=%2228%22 fill=%22%23ffffff40%22%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
+    const AVATAR_PALETTES = [
+      ['#8a5cff', '#ff4d9d'],
+      ['#06b6d4', '#6366f1'],
+      ['#f59e0b', '#ec4899'],
+      ['#10b981', '#0ea5e9'],
+      ['#a855f7', '#3b82f6'],
+      ['#f43f5e', '#fb923c']
+    ];
+
+    function makeInitialsAvatar(nick) {
+      const clean = String(nick || '').trim();
+      let initials = '';
+      const alphaWords = clean
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9\s]/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (alphaWords.length >= 2) {
+        initials = (alphaWords[0][0] + alphaWords[1][0]).toUpperCase();
+      } else if (alphaWords.length === 1) {
+        initials = alphaWords[0].slice(0, 2).toUpperCase();
+      } else if (clean) {
+        initials = Array.from(clean)[0] || '★';
+      } else {
+        initials = '★';
+      }
+      let hash = 0;
+      for (let i = 0; i < clean.length; i++) hash = ((hash << 5) - hash + clean.charCodeAt(i)) | 0;
+      const [c1, c2] = AVATAR_PALETTES[Math.abs(hash) % AVATAR_PALETTES.length];
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><circle cx="48" cy="48" r="48" fill="url(#g)"/><text x="50%" y="53%" text-anchor="middle" dominant-baseline="middle" font-family="Inter,system-ui,sans-serif" font-weight="800" font-size="34" fill="#ffffff">${esc(initials)}</text></svg>`;
+      return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+    }
+
+    function normalizeAvatarUrl(url) {
+      const s = String(url || '').trim();
+      if (!s) return '';
+      if (/^https?:\/\//i.test(s) || /^data:image\//i.test(s)) return s;
+      // Rutas relativas locales (/avatars/...) solo existen en localhost del bot, no en GitHub Pages
+      const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '');
+      if (isLocalHost && s.startsWith('/')) return s;
+      return '';
+    }
+
+    function safeCssVal(val) {
+      const s = String(val || '');
+      if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(s);
+      return s.replace(/["\\]/g, '\\$&');
+    }
 
     function fmt(n){
       const v=Number(n)||0;
@@ -1862,8 +1909,9 @@
     }
 
     function avImg(url, nick, cls){
-      const s=(url||'').trim();
-      return `<img class="${cls}" src="${s||FB}" alt="${esc(nick)}" loading="lazy" onerror="this.onerror=null;this.src='${FB}'">`;
+      const s = normalizeAvatarUrl(url);
+      const fallback = makeInitialsAvatar(nick);
+      return `<img class="${cls}" src="${esc(s || fallback)}" data-pic="${esc(s)}" data-fb="${esc(fallback)}" alt="${esc(nick)}" loading="lazy" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.onerror=null;this.src=this.dataset.fb;}">`;
     }
 
     function memberBadgeHtml(isSubscriber, memberLevel) {
@@ -1931,10 +1979,11 @@
       if(empty) empty.hidden=true;
       if(err)   err.hidden=true;
 
-      // Deduplicar por apodo/nickname normalizado:
+      // Deduplicar por tiktokId (si existe) y por apodo/nickname normalizado:
       // - Para Miembros: tomar el nivel máximo (Nv.X no se suma)
       // - Para Likers, Donadores y Quiéreme: SUMAR cuentas divididas del mismo usuario (sin duplicar mismo docId)
       const unique = {};
+      const keyByTiktokId = new Map();
       const seenDocIds = new Set();
       rawList.forEach(u => {
         if (u.docId) {
@@ -1944,7 +1993,9 @@
         const nick = (u.nickname || u.username || 'Anónimo').toLowerCase()
           .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
           .replace(/[^a-z0-9]/g, '');
-        const key = nick || u.username || 'anon';
+        const cleanTid = String(u.tiktokId || '').trim().replace(/^@/, '').toLowerCase();
+        let key = (cleanTid && keyByTiktokId.get(cleanTid)) || nick || String(u.username || '').trim().toLowerCase() || 'anon';
+        if (cleanTid && !keyByTiktokId.has(cleanTid)) keyByTiktokId.set(cleanTid, key);
         const prev = unique[key];
         const uAmt = Number(u.totalAmount || 0);
         const uTie = Number(u.tieBreaker || 0);
@@ -1959,23 +2010,28 @@
               ...u,
               totalAmount: uAmt,
               _maxSingleAmt: uAmt,
-              profilePictureUrl: u.profilePictureUrl || prev.profilePictureUrl || '',
+              profilePictureUrl: normalizeAvatarUrl(u.profilePictureUrl) || normalizeAvatarUrl(prev.profilePictureUrl) || '',
               tieBreaker: Math.max(uTie, pTie),
               isRealSuperFan: Boolean(prev.isRealSuperFan || u.isRealSuperFan)
             };
           } else {
-            if (!prev.profilePictureUrl && u.profilePictureUrl) prev.profilePictureUrl = u.profilePictureUrl;
+            if (!normalizeAvatarUrl(prev.profilePictureUrl) && normalizeAvatarUrl(u.profilePictureUrl)) {
+              prev.profilePictureUrl = normalizeAvatarUrl(u.profilePictureUrl);
+            }
             prev.tieBreaker = Math.max(uTie, pTie);
             prev.isRealSuperFan = Boolean(prev.isRealSuperFan || u.isRealSuperFan);
           }
         } else {
           const isPrimary = uAmt > Number(prev._maxSingleAmt || 0);
           const mergedAmt = Number(prev.totalAmount || 0) + uAmt;
+          const primaryPic = isPrimary
+            ? (normalizeAvatarUrl(u.profilePictureUrl) || normalizeAvatarUrl(prev.profilePictureUrl))
+            : (normalizeAvatarUrl(prev.profilePictureUrl) || normalizeAvatarUrl(u.profilePictureUrl));
           unique[key] = {
             ...(isPrimary ? u : prev),
             totalAmount: mergedAmt,
             _maxSingleAmt: Math.max(Number(prev._maxSingleAmt || 0), uAmt),
-            profilePictureUrl: (isPrimary ? (u.profilePictureUrl || prev.profilePictureUrl) : (prev.profilePictureUrl || u.profilePictureUrl)) || '',
+            profilePictureUrl: primaryPic || '',
             tieBreaker: pTie + uTie,
             memberLevel: Math.max(Number(prev.memberLevel || 0), Number(u.memberLevel || 0)),
             isSubscriber: Boolean(prev.isSubscriber || u.isSubscriber),
@@ -2013,20 +2069,32 @@
       const alreadyRendered = !body.hidden && body.innerHTML !== '' && prevSig === newSig;
 
       if(alreadyRendered) {
-        /* Same users in same order — ONLY update numbers, no DOM rebuild */
+        /* Same users in same order — update numbers AND refresh avatar if URL renewed */
         list.slice(0,18).forEach(u => {
           const uid  = u.username || u.uniqueId || '';
+          const escapedUid = safeCssVal(uid);
           const amt  = u.totalAmount != null ? u.totalAmount : 0;
           const fmtAmt = fmtScore(amt, u);
-          /* Try podium score el */
-          let scoreEl = body.querySelector(`.pitem[data-uid="${uid}"] .pscore-compact`);
-          /* Try rest list score el */
-          if(!scoreEl) scoreEl = body.querySelector(`.rcard[data-uid="${uid}"] .rscore`);
+          const cardEl = body.querySelector(`.pitem[data-uid="${escapedUid}"], .rcard[data-uid="${escapedUid}"]`);
+          if (!cardEl) return;
+          const scoreEl = cardEl.querySelector('.pscore-compact, .rscore');
           if(scoreEl && scoreEl.getAttribute('data-val') !== String(amt)) {
             scoreEl.setAttribute('data-val', amt);
             scoreEl.innerHTML = ico + ' ' + fmtAmt;
             scoreEl.classList.add('score-bump');
             setTimeout(() => scoreEl.classList.remove('score-bump'), 600);
+          }
+          const freshPic = normalizeAvatarUrl(u.profilePictureUrl);
+          const imgEl = cardEl.querySelector('img.pav, img.rav');
+          if (imgEl && freshPic && imgEl.dataset.pic !== freshPic) {
+            imgEl.dataset.pic = freshPic;
+            imgEl.onerror = function() {
+              if (this.dataset.fb && this.src !== this.dataset.fb) {
+                this.onerror = null;
+                this.src = this.dataset.fb;
+              }
+            };
+            imgEl.src = freshPic;
           }
         });
         setUbar(new Date());
@@ -2172,6 +2240,7 @@
             if ((data.totalLikes || 0) > 0) {
               list.push({
                 docId: doc.id,
+                tiktokId: data.tiktokId || '',
                 username: data.tiktokId || doc.id,
                 nickname: data.displayName || doc.id,
                 profilePictureUrl: data.profilePic || '',
@@ -2205,6 +2274,7 @@
             if ((data.totalCoinsDonated || 0) > 0) {
               list.push({
                 docId: doc.id,
+                tiktokId: data.tiktokId || '',
                 username: data.tiktokId || doc.id,
                 nickname: data.displayName || doc.id,
                 profilePictureUrl: data.profilePic || '',
@@ -2244,6 +2314,7 @@
                 if (!prev || totalQuiere > prev.totalAmount) {
                   byDocId.set(doc.id, {
                     docId: doc.id,
+                    tiktokId: data.tiktokId || '',
                     username: data.tiktokId || doc.id,
                     nickname: data.displayName || doc.id,
                     profilePictureUrl: data.profilePic || '',
@@ -2345,6 +2416,7 @@
             const tieBreaker = (isRealSf ? 500000000 : 0) + (quiereAct * 100000) + Number(data.totalCoinsDonated || 0) + (Number(data.totalLikes || 0) / 10000);
             const u = {
               docId: doc.id,
+              tiktokId: data.tiktokId || '',
               username: data.tiktokId || doc.id,
               nickname: data.displayName || doc.id,
               profilePictureUrl: data.profilePic || '',
@@ -2467,11 +2539,13 @@
           else if (typeof data.lastUpdate.seconds === 'number') lastMs = data.lastUpdate.seconds * 1000;
           else if (typeof data.lastUpdate === 'number') lastMs = data.lastUpdate;
         }
-        const isFresh = lastMs > 0 ? (Date.now() - lastMs) <= (3 * 60 * 1000) : isLiveFlag;
+        const isFresh = lastMs > 0 ? (Date.now() - lastMs) <= (10 * 60 * 1000) : isLiveFlag;
         const live = isLiveFlag && isFresh;
         badge.className = 'live-badge' + (live ? '' : ' off');
         const txtSpan = badge.querySelector('span:last-child');
         if (txtSpan) txtSpan.textContent = live ? 'En Vivo' : 'Offline';
+        const updTxt = document.getElementById('header-update-text');
+        if (updTxt) updTxt.textContent = live ? '• Actualizado en tiempo real' : '• Ranking histórico';
         document.body.classList.toggle('is-live', live);
         if (socialSection) socialSection.classList.toggle('is-live', live);
       }
