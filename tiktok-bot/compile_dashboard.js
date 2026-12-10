@@ -111,6 +111,8 @@ function syncRootOverlays() {
     'roulette_overlay.html',
     'roulette.js',
     'roulette.css',
+    'ludo_overlay.html',
+    'logo_zerofm.svg',
     'particles.js',
     'tops.html',
     'firebase-config.js',

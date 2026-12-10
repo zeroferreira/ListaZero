@@ -1573,6 +1573,15 @@
                 rouletteBorderStyle: 'solid',
                 rouletteShowShadow: true,
                 rouletteOverlayEnabled: true,
+
+                ludoOverlayEnabled: true,
+                ludoDefaultBet: 30,
+                ludoMinBet: 10,
+                ludoMaxBet: 500,
+                ludoCooldownSeconds: 8,
+                ludoTheme: 'minimal',
+                ludoSoundEnabled: true,
+                ludoLogoUrl: '',
                 
                 alertsOpacity: 0.85,
                 alertsRadius: 22,
@@ -5495,6 +5504,10 @@
                     'rouletteOpacity', 'rouletteShowCardBg', 'rouletteShowShadow', 'rouletteBorderWidth',
                     'rouletteBorderStyle', 'rouletteBorderColor', 'rouletteBorderOpacity'
                 ],
+                'Tragamonedas': [
+                    'ludoOverlayEnabled', 'ludoDefaultBet', 'ludoMinBet', 'ludoMaxBet',
+                    'ludoCooldownSeconds', 'ludoTheme', 'ludoSoundEnabled', 'ludoLogoUrl'
+                ],
                 'Seguidores': [
                     'enableFollowAlert', 'followsAlertMsg', 'followAudioUrl', 'followOpacity',
                     'followRadius', 'followFontSize', 'followShowLottie', 'followPlayAudio',
@@ -7762,6 +7775,10 @@
                                     <span>🎡 Ruleta Zero</span>
                                     <span className="menu-badge">Activo</span>
                                 </button>
+                                <button className={`overlays-menu-item ${activeSub === 'ludo' ? 'active' : ''}`} onClick={() => setActiveSub('ludo')}>
+                                    <span>🎰 Tragamonedas</span>
+                                    <span className="menu-badge" style={{ color: '#facc15' }}>!zr ludo</span>
+                                </button>
                                 <button className={`overlays-menu-item ${activeSub === 'alerts' ? 'active' : ''}`} onClick={() => setActiveSub('alerts')}>
                                     <span>🔔 Alertas Premium</span>
                                     <span className="menu-badge">Activo</span>
@@ -8418,6 +8435,253 @@
                                 {activeSub === 'ads' && renderAdsStudioWorkspace(
                                     'iframe-ads-widget',
                                     '📢 Anuncios Animados (Letras + Fade In/Out)'
+                                )}
+
+                                {/* SUBPANEL 0.9: TRAGAMONEDAS (!zr ludo) */}
+                                {activeSub === 'ludo' && (
+                                    <div className="glass-card">
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+                                            <div>
+                                                <h3 style={{ margin: 0 }}>🎰 Tragamonedas Zero Ludo (<code style={{ color: '#fde047' }}>!zr ludo</code>)</h3>
+                                                <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', margin: '4px 0 0' }}>
+                                                    Barra compacta de 2 líneas a todo lo ancho de tu pantalla vertical (100% transparente cuando nadie juega). Comandos: <strong>!zr ludo</strong> (apuesta {overlays.ludoDefaultBet || 30} pts) o <strong>!zr ludo 60</strong>.
+                                                </p>
+                                            </div>
+                                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', padding: '7px 14px', borderRadius: '999px', background: overlays.ludoOverlayEnabled !== false ? 'rgba(16,185,129,0.16)' : 'rgba(239,68,68,0.16)', border: `1px solid ${overlays.ludoOverlayEnabled !== false ? 'rgba(16,185,129,0.5)' : 'rgba(239,68,68,0.5)'}` }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={overlays.ludoOverlayEnabled !== false}
+                                                    onChange={(e) => {
+                                                        const val = e.target.checked;
+                                                        const next = { ...overlays, ludoOverlayEnabled: val };
+                                                        setOverlays(next);
+                                                        setDirtyKeys(d => ({ ...d, ludoOverlayEnabled: true }));
+                                                        sendConfigToIframe('iframe-ludo-widget', next);
+                                                        saveOverlaysConfig(next, { ludoOverlayEnabled: true }).catch(() => {});
+                                                    }}
+                                                />
+                                                <span style={{ fontSize: '0.82rem', fontWeight: '800', color: overlays.ludoOverlayEnabled !== false ? '#34d399' : '#f87171' }}>
+                                                    {overlays.ludoOverlayEnabled !== false ? '🟢 ACTIVO' : '🔴 APAGADO'}
+                                                </span>
+                                            </label>
+                                        </div>
+
+                                        {/* Vista Previa Interactiva */}
+                                        <div className="preview-panel" style={{ marginBottom: '16px' }}>
+                                            <div className="preview-header">
+                                                <span>📺 Vista Previa Compacta (2 líneas · Fondo Transparente)</span>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                    <div className="preview-live-dot"></div> Zero Ludo HUD
+                                                </div>
+                                            </div>
+                                            <iframe
+                                                id="iframe-ludo-widget"
+                                                src="./ludo_overlay.html?preview=true"
+                                                className="preview-iframe"
+                                                style={{ height: '215px', width: '100%', border: 'none' }}
+                                                onLoad={() => sendConfigToIframe('iframe-ludo-widget', overlays)}
+                                            ></iframe>
+                                        </div>
+
+                                        {/* Botones de Prueba en Vivo (Preview + OBS) */}
+                                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '18px' }}>
+                                            {[
+                                                { mode: 'win', label: '✨ Probar Par ZERO FM en OBS', reels: ['zerofm', 'zerofm', 'fire'], mult: 3.5, bet: 60, tier: 'pair' },
+                                                { mode: 'jackpot', label: '🏆 Probar Jackpot ZERO FM x25 en OBS', reels: ['zerofm', 'zerofm', 'zerofm'], mult: 25, bet: 60, tier: 'jackpot' },
+                                                { mode: 'lose', label: '💀 Probar Sin Premio en OBS', reels: ['cherry', 'crown', 'diamond'], mult: 0, bet: 30, tier: 'lose' }
+                                            ].map((t) => (
+                                                <button
+                                                    key={t.mode}
+                                                    type="button"
+                                                    className="btn btn-secondary"
+                                                    onClick={() => {
+                                                        const iframe = document.getElementById('iframe-ludo-widget');
+                                                        if (iframe && iframe.contentWindow) {
+                                                            iframe.contentWindow.postMessage({ action: 'triggerTestLudo', mode: t.mode, bet: t.bet }, '*');
+                                                        }
+                                                        try {
+                                                            if (typeof firebase !== 'undefined' && firebase.firestore) {
+                                                                firebase.firestore().collection('notifications').add({
+                                                                    type: 'ludo_spin',
+                                                                    isTest: true,
+                                                                    user: 'Prueba Zero FM',
+                                                                    uniqueId: 'zerofm_test',
+                                                                    bet: t.bet,
+                                                                    payout: Math.round(t.bet * t.mult),
+                                                                    netDelta: Math.round(t.bet * t.mult) - t.bet,
+                                                                    multiplier: t.mult,
+                                                                    tier: t.tier,
+                                                                    reels: t.reels,
+                                                                    remainingPoints: 5000 + Math.round(t.bet * t.mult) - t.bet,
+                                                                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                                                                }).catch(() => {});
+                                                            }
+                                                        } catch (_) {}
+                                                        triggerSaveBadge(`🎰 Test enviado a OBS (${t.mode})`);
+                                                    }}
+                                                >
+                                                    {t.label}
+                                                </button>
+                                            ))}
+                                        </div>
+
+                                        {/* Ajustes de Economía, Cooldown y Estilo */}
+                                        <div className="grid-3" style={{ gap: '12px', marginBottom: '16px' }}>
+                                            <div className="form-group" style={{ margin: 0 }}>
+                                                <label>🎯 Apuesta por defecto (!zr ludo)</label>
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="5000"
+                                                    value={overlays.ludoDefaultBet ?? 30}
+                                                    onChange={(e) => {
+                                                        const updated = { ...overlays, ludoDefaultBet: Math.max(1, parseInt(e.target.value, 10) || 30) };
+                                                        setOverlays(updated);
+                                                        setDirtyKeys(d => ({ ...d, ludoDefaultBet: true }));
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="form-group" style={{ margin: 0 }}>
+                                                <label>⬇️ Apuesta mínima (pts)</label>
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="5000"
+                                                    value={overlays.ludoMinBet ?? 10}
+                                                    onChange={(e) => {
+                                                        const updated = { ...overlays, ludoMinBet: Math.max(1, parseInt(e.target.value, 10) || 10) };
+                                                        setOverlays(updated);
+                                                        setDirtyKeys(d => ({ ...d, ludoMinBet: true }));
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="form-group" style={{ margin: 0 }}>
+                                                <label>⬆️ Apuesta máxima (pts)</label>
+                                                <input
+                                                    type="number"
+                                                    min="10"
+                                                    max="50000"
+                                                    value={overlays.ludoMaxBet ?? 500}
+                                                    onChange={(e) => {
+                                                        const updated = { ...overlays, ludoMaxBet: Math.max(10, parseInt(e.target.value, 10) || 500) };
+                                                        setOverlays(updated);
+                                                        setDirtyKeys(d => ({ ...d, ludoMaxBet: true }));
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="form-group" style={{ margin: 0 }}>
+                                                <label>⏱️ Cooldown por usuario (seg)</label>
+                                                <input
+                                                    type="number"
+                                                    min="2"
+                                                    max="120"
+                                                    value={overlays.ludoCooldownSeconds ?? 8}
+                                                    onChange={(e) => {
+                                                        const updated = { ...overlays, ludoCooldownSeconds: Math.max(2, parseInt(e.target.value, 10) || 8) };
+                                                        setOverlays(updated);
+                                                        setDirtyKeys(d => ({ ...d, ludoCooldownSeconds: true }));
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="form-group" style={{ margin: 0 }}>
+                                                <label>🎨 Tema Visual</label>
+                                                <select
+                                                    value={overlays.ludoTheme || 'minimal'}
+                                                    onChange={(e) => {
+                                                        const updated = { ...overlays, ludoTheme: e.target.value };
+                                                        setOverlays(updated);
+                                                        setDirtyKeys(d => ({ ...d, ludoTheme: true }));
+                                                        sendConfigToIframe('iframe-ludo-widget', updated);
+                                                        saveOverlaysConfig(updated, { ludoTheme: true }).catch(() => {});
+                                                    }}
+                                                >
+                                                    <option value="minimal">✨ Minimalista Puro (Solo Figuras + Cinta Arriba)</option>
+                                                    <option value="ticker">🎞️ Cinta Cinematográfica (Cristal Fino + Cartel RTL)</option>
+                                                    <option value="neon">⚡ Cyber Vegas Neon (Rectángulo en Letras)</option>
+                                                    <option value="gold">👑 Luxury VIP Gold (Rectángulo en Letras)</option>
+                                                    <option value="glass">🪟 Vision Glass (Solo Rectángulo Transparente en Letras)</option>
+                                                </select>
+                                            </div>
+                                            <div className="form-group" style={{ margin: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                                                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginTop: '18px' }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={overlays.ludoSoundEnabled !== false}
+                                                        onChange={(e) => {
+                                                            const updated = { ...overlays, ludoSoundEnabled: e.target.checked };
+                                                            setOverlays(updated);
+                                                            setDirtyKeys(d => ({ ...d, ludoSoundEnabled: true }));
+                                                            sendConfigToIframe('iframe-ludo-widget', updated);
+                                                            saveOverlaysConfig(updated, { ludoSoundEnabled: true }).catch(() => {});
+                                                        }}
+                                                    />
+                                                    <span>🔊 Efectos de sonido (SFX)</span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+                                        <div className="form-group" style={{ marginBottom: '14px' }}>
+                                            <label>🖼️ URL del Logo oficial Zero FM (opcional — si lo dejas vacío usa el emblema neón ZERO FM vectorial)</label>
+                                            <input
+                                                type="text"
+                                                placeholder="https://... (pega aquí el enlace PNG/WebP de tu logo Zero FM si quieres usar tu imagen exacta)"
+                                                value={overlays.ludoLogoUrl || ''}
+                                                onChange={(e) => {
+                                                    const updated = { ...overlays, ludoLogoUrl: e.target.value };
+                                                    setOverlays(updated);
+                                                    setDirtyKeys(d => ({ ...d, ludoLogoUrl: true }));
+                                                    sendConfigToIframe('iframe-ludo-widget', updated);
+                                                }}
+                                            />
+                                        </div>
+
+                                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
+                                            <button
+                                                type="button"
+                                                className="btn btn-primary"
+                                                onClick={() => saveOverlaysConfig(overlays, { ludoDefaultBet: true, ludoMinBet: true, ludoMaxBet: true, ludoCooldownSeconds: true, ludoTheme: true, ludoSoundEnabled: true, ludoOverlayEnabled: true, ludoLogoUrl: true })}
+                                            >
+                                                💾 Guardar Configuración de Tragamonedas
+                                            </button>
+                                        </div>
+
+                                        {/* Tabla rápida de premios */}
+                                        <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-glass)', borderRadius: '12px', padding: '12px 14px', marginBottom: '16px', fontSize: '0.8rem', color: '#cbd5e1' }}>
+                                            <strong style={{ color: '#fde047', display: 'block', marginBottom: '6px' }}>📊 Tabla de Multiplicadores (3 iguales / 2 iguales):</strong>
+                                            <span style={{ color: '#fde047', fontWeight: '800' }}>[ZERO FM] x25</span> / x3.5 · 7️⃣ <strong>x15</strong> / x2.5 · 💎 <strong>x10</strong> / x2 · 👑 <strong>x6</strong> / x1.6 · 🔥 <strong>x4</strong> / x1.3 · 🍒 <strong>x3</strong> / x1.1
+                                        </div>
+
+                                        {/* Enlaces Directos para OBS */}
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                            <div className="form-group" style={{ margin: 0, background: 'rgba(250, 204, 21, 0.10)', padding: '14px', borderRadius: '12px', border: '1px solid rgba(250, 204, 21, 0.5)' }}>
+                                                <label style={{ fontWeight: '800', color: '#fde047', marginBottom: '6px', display: 'block' }}>
+                                                    ✨ Enlace ULTRA HD 2× Retina para OBS (Sincronizado con el tema elegido arriba · Pon en OBS: 2160 × 380 px y ajústalo al ancho de tu escena vertical)
+                                                </label>
+                                                <div className="copy-url-row">
+                                                    <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/ludo_overlay.html?hd=2`} onClick={(e) => e.target.select()} />
+                                                    <button className="btn btn-primary" onClick={() => handleCopyUrl(`${currentOrigin}/ludo_overlay.html?hd=2`)}>Copiar Ultra HD</button>
+                                                </div>
+                                            </div>
+                                            <div className="form-group" style={{ margin: 0, background: 'rgba(16, 185, 129, 0.08)', padding: '14px', borderRadius: '12px', border: '1px dashed rgba(52, 211, 153, 0.45)' }}>
+                                                <label style={{ fontWeight: '700', color: '#34d399', marginBottom: '6px', display: 'block' }}>
+                                                    ✨ Enlace directo Minimalista Puro (Solo Figuras + Cartel RTL · Ultra HD 2×)
+                                                </label>
+                                                <div className="copy-url-row">
+                                                    <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/ludo_overlay.html?theme=minimal&hd=2`} onClick={(e) => e.target.select()} />
+                                                    <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/ludo_overlay.html?theme=minimal&hd=2`)}>Copiar Minimal</button>
+                                                </div>
+                                            </div>
+                                            <div className="form-group" style={{ margin: 0, background: 'rgba(56, 189, 248, 0.06)', padding: '14px', borderRadius: '12px', border: '1px dashed rgba(56, 189, 248, 0.4)' }}>
+                                                <label style={{ fontWeight: '700', color: '#38bdf8', marginBottom: '6px', display: 'block' }}>
+                                                    🔗 Enlace Estándar 1× para OBS (Pon en OBS: 1080 × 190 px)
+                                                </label>
+                                                <div className="copy-url-row">
+                                                    <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/ludo_overlay.html`} onClick={(e) => e.target.select()} />
+                                                    <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/ludo_overlay.html`)}>Copiar URL</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 )}
                                 
                                 {/* SUBPANEL 1: PLAYER */}

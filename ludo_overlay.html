@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zero FM — Tragamonedas (!zr ludo)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <style>
+    :root {
+      --ludo-accent: #00e5ff;
+      --ludo-accent-2: #ec4899;
+      --ludo-gold: #facc15;
+      --ludo-win: #10b981;
+      --ludo-lose: #f43f5e;
+      --ludo-bg: rgba(9, 11, 24, 0.90);
+      --ludo-reel-h: 92px;
+      --ludo-reel-w: 84px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #ffffff;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: geometricPrecision;
+    }
+
+    /* Ultra HD 2x Retina Mode (?hd=2) */
+    body.hd-2x {
+      zoom: 2;
+    }
+
+    .stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 16px;
+      position: relative;
+      pointer-events: none;
+    }
+
+    /* Micro particle canvas strictly localized around the 2-line bar */
+    #spark-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    /* ── 2-LINE BROADCAST SLOT BAR (Full vertical-screen width, ~126px height) ── */
+    .ludo-bar-wrap {
+      position: relative;
+      width: min(1020px, 100%);
+      opacity: 0;
+      transform: translate3d(0, -26px, 0) scale(0.95);
+      filter: drop-shadow(0 16px 36px rgba(0, 0, 0, 0.72));
+      transition:
+        opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.44s cubic-bezier(0.34, 1.56, 0.64, 1);
+      will-change: transform, opacity;
+      z-index: 10;
+    }
+
+    .ludo-bar-wrap.visible {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .ludo-bar-wrap.state-jackpot {
+      animation: jackpotPulse 0.55s ease-in-out 3;
+    }
+
+    .ludo-bar-wrap.state-denied {
+      animation: deniedShake 0.36s ease-out;
+    }
+
+    @keyframes jackpotPulse {
+      0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+      45% { transform: translate3d(0, -3px, 0) scale(1.022); }
+    }
+
+    @keyframes deniedShake {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      22% { transform: translate3d(-8px, 0, 0); }
+      52% { transform: translate3d(8px, 0, 0); }
+      78% { transform: translate3d(-4px, 0, 0); }
+    }
+
+    /* Outer wrapper — SIN rectángulo contenedor global en ningún tema */
+    .ludo-bar-rim {
+      position: relative;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    /* Inner layout — transparente, solo alinea texto y figuras flotantes */
+    .ludo-bar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      min-height: 112px;
+      padding: 6px 10px;
+      background: transparent;
+      overflow: visible;
+    }
+
+    /* Caja estilizada SOLO detrás de las letras (temas neon / gold / glass) */
+    .info-text-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1 1 auto;
+      padding: 9px 16px;
+      border-radius: 16px;
+      background:
+        radial-gradient(circle at 12% 50%, rgba(168, 85, 247, 0.16), transparent 55%),
+        var(--ludo-bg);
+      border: 1.5px solid rgba(0, 229, 255, 0.48);
+      backdrop-filter: blur(18px) saturate(170%);
+      -webkit-backdrop-filter: blur(18px) saturate(170%);
+      box-shadow:
+        0 8px 26px rgba(0, 0, 0, 0.55),
+        0 0 22px rgba(0, 229, 255, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      overflow: hidden;
+      z-index: 2;
+      transition: border-color 0.28s ease, box-shadow 0.28s ease;
+    }
+
+    .ludo-bar-wrap.state-tension .info-text-box {
+      border-color: rgba(250, 204, 21, 0.9);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.58), 0 0 28px rgba(250, 204, 21, 0.55);
+    }
+    .ludo-bar-wrap.state-win .info-text-box {
+      border-color: rgba(52, 211, 153, 0.88);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.58), 0 0 28px rgba(16, 185, 129, 0.48);
+    }
+    .ludo-bar-wrap.state-jackpot .info-text-box {
+      border-color: #fde047;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.62), 0 0 36px rgba(250, 204, 21, 0.72);
+    }
+    .ludo-bar-wrap.state-lose .info-text-box,
+    .ludo-bar-wrap.state-denied .info-text-box {
+      border-color: rgba(251, 113, 133, 0.78);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), 0 0 22px rgba(244, 63, 94, 0.38);
+    }
+
+    body[data-theme="gold"] {
+      --ludo-accent: #facc15;
+      --ludo-accent-2: #f59e0b;
+      --ludo-bg: rgba(18, 13, 6, 0.86);
+    }
+    body[data-theme="gold"] .info-text-box {
+      border-color: rgba(250, 204, 21, 0.6);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55), 0 0 22px rgba(250, 204, 21, 0.22);
+    }
+    body[data-theme="glass"] {
+      --ludo-accent: #38bdf8;
+      --ludo-accent-2: #8b5cf6;
+      --ludo-bg: rgba(14, 18, 38, 0.28);
+    }
+    body[data-theme="glass"] .info-text-box {
+      background: rgba(14, 18, 38, 0.28);
+      border: 1.5px solid rgba(255, 255, 255, 0.26);
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+
+    /* ── Top RTL Marquee Bar — rectángulo fino SOLO detrás de las letras ── */
+    .ludo-marquee-bar {
+      display: none;
+      width: 100%;
+      overflow: hidden;
+      height: 30px;
+      align-items: center;
+      position: relative;
+      border-radius: 999px;
+      background: rgba(8, 10, 22, 0.76);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(14px) saturate(150%);
+      -webkit-backdrop-filter: blur(14px) saturate(150%);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      transition: border-color 0.28s ease, box-shadow 0.28s ease, background 0.28s ease;
+    }
+
+    .ludo-bar-wrap.state-tension .ludo-marquee-bar {
+      border-color: rgba(250, 204, 21, 0.85);
+      box-shadow: 0 6px 22px rgba(250, 204, 21, 0.35);
+    }
+    .ludo-bar-wrap.state-win .ludo-marquee-bar {
+      border-color: rgba(52, 211, 153, 0.82);
+      box-shadow: 0 6px 22px rgba(16, 185, 129, 0.32);
+    }
+    .ludo-bar-wrap.state-jackpot .ludo-marquee-bar {
+      border-color: #fde047;
+      background: rgba(16, 12, 24, 0.84);
+      box-shadow: 0 6px 26px rgba(250, 204, 21, 0.55);
+    }
+    .ludo-bar-wrap.state-lose .ludo-marquee-bar,
+    .ludo-bar-wrap.state-denied .ludo-marquee-bar {
+      border-color: rgba(251, 113, 133, 0.72);
+      box-shadow: 0 6px 20px rgba(244, 63, 94, 0.3);
+    }
+
+    .ludo-marquee-inner {
+      width: 100%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
+    }
+
+    .ludo-marquee-track {
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      will-change: transform;
+      animation: ludoMarqueeRtl 13s linear infinite;
+    }
+
+    @keyframes ludoMarqueeRtl {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
+    }
+
+    .ludo-marquee-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding-right: 44px;
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 15.5px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.95);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+    }
+
+    .ludo-marquee-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.42);
+      display: inline-block;
+    }
+
+    .ludo-marquee-accent {
+      color: #fde047;
+    }
+
+    .ludo-bar-wrap.state-win .ludo-marquee-accent {
+      color: #6ee7b7;
+    }
+    .ludo-bar-wrap.state-jackpot .ludo-marquee-accent {
+      color: #fde047;
+      text-shadow: 0 0 12px rgba(250, 204, 21, 0.85);
+    }
+    .ludo-bar-wrap.state-lose .ludo-marquee-accent,
+    .ludo-bar-wrap.state-denied .ludo-marquee-accent {
+      color: #fda4af;
+    }
+
+    /* ── TEMA: MINIMALISTA PURO (Rectángulo fino SOLO detrás del cartel arriba + Figuras 100% libres) ── */
+    body[data-theme="minimal"] {
+      --ludo-reel-h: 78px;
+      --ludo-reel-w: 78px;
+    }
+    body[data-theme="minimal"] .ludo-bar {
+      flex-direction: column;
+      gap: 6px;
+      min-height: 112px;
+      padding: 4px 6px;
+    }
+    body[data-theme="minimal"] .info-text-box {
+      display: none !important;
+    }
+    body[data-theme="minimal"] .ludo-marquee-bar {
+      display: flex;
+    }
+    body[data-theme="minimal"] .reels-cabinet {
+      gap: 26px;
+    }
+    body[data-theme="minimal"] .reel-mult {
+      display: none;
+    }
+
+    /* ── TEMA: CINTA CINEMATOGRÁFICA (Rectángulo degradado fino SOLO detrás del texto + Figuras 100% libres) ── */
+    body[data-theme="ticker"] {
+      --ludo-reel-h: 78px;
+      --ludo-reel-w: 78px;
+    }
+    body[data-theme="ticker"] .ludo-bar {
+      flex-direction: column;
+      gap: 6px;
+      min-height: 112px;
+      padding: 4px 6px;
+    }
+    body[data-theme="ticker"] .info-text-box {
+      display: none !important;
+    }
+    body[data-theme="ticker"] .ludo-marquee-bar {
+      display: flex;
+      border-radius: 10px;
+      background: linear-gradient(90deg, rgba(9, 11, 24, 0.15) 0%, rgba(12, 16, 36, 0.84) 16%, rgba(12, 16, 36, 0.84) 84%, rgba(9, 11, 24, 0.15) 100%);
+      border-left: none;
+      border-right: none;
+      border-top: 1px solid rgba(56, 189, 248, 0.4);
+      border-bottom: 1px solid rgba(236, 72, 153, 0.4);
+    }
+    body[data-theme="ticker"] .reels-cabinet {
+      gap: 24px;
+    }
+    body[data-theme="ticker"] .reel-mult {
+      display: none;
+    }
+
+    /* Left: User Avatar (solo en neon/gold/glass dentro de info-text-box) */
+    .user-avatar-wrap {
+      position: relative;
+      width: 54px;
+      height: 54px;
+      flex-shrink: 0;
+      z-index: 2;
+    }
+
+    .user-avatar-ring {
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, var(--ludo-accent), var(--ludo-accent-2), var(--ludo-gold), var(--ludo-accent));
+      animation: avatarSpin 5s linear infinite;
+    }
+    @keyframes avatarSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    .user-avatar {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2.5px solid #0b0e1d;
+      background: #141830;
+      display: block;
+    }
+
+    .user-slot-tag {
+      position: absolute;
+      bottom: -3px;
+      right: -4px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #1e1b4b, #0f172a);
+      border: 1.5px solid rgba(250, 204, 21, 0.85);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+    }
+
+    /* Center: STRICTLY 2 CRISP LINES */
+    .info-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 9px;
+      min-width: 0;
+      z-index: 2;
+    }
+
+    /* Line 1: Brand tag + Username + Queue pill */
+    .info-line-1 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #090b16;
+      background: linear-gradient(135deg, #fde047, #f59e0b);
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.45);
+      flex-shrink: 0;
+    }
+
+    .user-name {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      line-height: 1;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
+    }
+
+    .queue-pill {
+      margin-left: auto;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #e0f2fe;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .queue-pill[hidden] { display: none; }
+
+    /* Line 2: Bet chip + Outcome/Status pill + Balance */
+    .info-line-2 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex-wrap: nowrap;
+    }
+
+    .bet-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .bet-chip strong {
+      color: #fde047;
+      font-weight: 800;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 13px;
+      border-radius: 10px;
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 17px;
+      font-weight: 900;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      background: rgba(0, 229, 255, 0.16);
+      border: 1px solid rgba(0, 229, 255, 0.48);
+      color: #7dd3fc;
+      transition: all 0.25s ease;
+    }
+
+    .status-pill.tension {
+      background: linear-gradient(135deg, rgba(250, 204, 21, 0.28), rgba(236, 72, 153, 0.3));
+      border-color: rgba(250, 204, 21, 0.85);
+      color: #fef08a;
+      box-shadow: 0 0 18px rgba(250, 204, 21, 0.42);
+    }
+
+    .status-pill.win {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(6, 182, 212, 0.28));
+      border-color: rgba(52, 211, 153, 0.92);
+      color: #d1fae5;
+      box-shadow: 0 0 22px rgba(16, 185, 129, 0.5);
+      animation: resultPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .status-pill.jackpot {
+      background: linear-gradient(135deg, #facc15, #f97316, #ec4899);
+      border-color: #fef08a;
+      color: #0b0d18;
+      box-shadow: 0 0 26px rgba(250, 204, 21, 0.8);
+      animation: resultPop 0.46s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .status-pill.lose,
+    .status-pill.denied {
+      background: linear-gradient(135deg, rgba(244, 63, 94, 0.26), rgba(159, 18, 57, 0.32));
+      border-color: rgba(251, 113, 133, 0.78);
+      color: #fecdd3;
+    }
+
+    @keyframes resultPop {
+      0% { transform: scale(0.75); opacity: 0.4; }
+      65% { transform: scale(1.08); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .balance-chip {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.62);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .balance-chip[hidden] { display: none; }
+
+    /* Right / Bottom: 3 Figuras Flotantes SIN rectángulo ni gabinete en NINGÚN tema */
+    .reels-cabinet {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 2px 10px;
+      border-radius: 0;
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      flex-shrink: 0;
+      z-index: 2;
+    }
+
+    .ludo-bar-wrap.state-denied .reels-cabinet {
+      display: none;
+    }
+
+    /* Sutil línea láser central (solo visible en premio / jackpot, sin flechas toscas) */
+    .payline-laser {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 1px;
+      transform: translateY(-50%);
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 6;
+      transition: opacity 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .ludo-bar-wrap.state-win .payline-laser,
+    .ludo-bar-wrap.state-jackpot .payline-laser {
+      opacity: 0.78;
+      height: 1.5px;
+      background: linear-gradient(90deg, transparent, #fde047, #ffffff, #fde047, transparent);
+      box-shadow: 0 0 10px rgba(250, 204, 21, 0.85);
+    }
+
+    .payline-chevron {
+      display: none;
+    }
+
+    /* Single Floating Reel Window (SIN caja/fondo/borde) */
+    .reel-window {
+      position: relative;
+      width: var(--ludo-reel-w);
+      height: var(--ludo-reel-h);
+      border-radius: 16px;
+      overflow: hidden;
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      transition: opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease;
+    }
+
+    .reel-window::after {
+      display: none;
+    }
+
+    .reel-window.spinning .reel-strip {
+      filter: blur(0.6px);
+    }
+
+    .reel-window.tension {
+      filter: drop-shadow(0 0 18px rgba(250, 204, 21, 0.9));
+      animation: reelTensionGlow 0.34s ease-in-out infinite alternate;
+    }
+    @keyframes reelTensionGlow {
+      from { transform: scale(1); }
+      to { transform: scale(1.09); }
+    }
+
+    .reel-window.locked {
+      transform: scale(1);
+    }
+
+    .reel-window.winner-reel {
+      filter: drop-shadow(0 0 18px rgba(250, 204, 21, 0.85)) drop-shadow(0 0 6px rgba(255, 255, 255, 0.55));
+      transform: scale(1.1);
+      z-index: 5;
+    }
+
+    .reel-window.dim-reel {
+      opacity: 0.34;
+      transform: scale(0.9);
+    }
+
+    .reel-flash {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.75), transparent 72%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .reel-flash.pop {
+      animation: flashPop 0.28s ease-out;
+    }
+    @keyframes flashPop {
+      0% { opacity: 0.9; }
+      100% { opacity: 0; }
+    }
+
+    .reel-strip {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+    }
+
+    .reel-cell {
+      width: var(--ludo-reel-w);
+      height: var(--ludo-reel-h);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      user-select: none;
+    }
+
+    .reel-emoji {
+      font-size: 46px;
+      line-height: 1;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
+    }
+
+    .reel-logo-wrap {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.72));
+    }
+
+    .reel-logo-img {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid #fde047;
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.65), inset 0 0 6px rgba(255, 255, 255, 0.3);
+      display: block;
+    }
+
+    .reel-logo-svg {
+      width: 56px;
+      height: 56px;
+      display: block;
+    }
+
+    .reel-cell.is-zerofm .reel-mult {
+      color: #fde047;
+      font-weight: 900;
+      text-shadow: 0 0 8px rgba(250, 204, 21, 0.65);
+    }
+
+    .reel-mult {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      color: rgba(255, 255, 255, 0.58);
+      text-transform: uppercase;
+      line-height: 1;
+    }
+
+    .reel-window.winner-reel .reel-mult {
+      color: #fde047;
+    }
+
+    /* Preview test controls (ONLY shown when ?preview=true in Dashboard) */
+    .preview-controls {
+      position: fixed;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      z-index: 50;
+      pointer-events: auto;
+    }
+    body.is-preview .preview-controls {
+      display: flex;
+    }
+    .preview-btn {
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(15, 23, 42, 0.85);
+      color: #fff;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .preview-btn:hover {
+      transform: translateY(-1px);
+      background: rgba(56, 189, 248, 0.28);
+    }
+
+    /* Compact responsive scaling for narrower preview iframes */
+    @media (max-width: 720px) {
+      :root {
+        --ludo-reel-h: 76px;
+        --ludo-reel-w: 66px;
+      }
+      .ludo-bar {
+        height: 106px;
+        padding: 10px 12px;
+        gap: 10px;
+      }
+      .user-avatar-wrap {
+        width: 52px;
+        height: 52px;
+      }
+      .user-name {
+        font-size: 22px;
+      }
+      .bet-chip {
+        font-size: 11.5px;
+        padding: 3px 8px;
+      }
+      .status-pill {
+        font-size: 14px;
+        padding: 3px 9px;
+      }
+      .balance-chip {
+        display: none;
+      }
+      .reel-emoji {
+        font-size: 36px;
+      }
+      .reel-logo-wrap, .reel-logo-svg {
+        width: 46px;
+        height: 46px;
+      }
+      .reel-logo-img {
+        width: 44px;
+        height: 44px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <canvas id="spark-canvas"></canvas>
+
+    <div class="ludo-bar-wrap" id="ludo-bar-wrap" role="status" aria-live="polite">
+      <div class="ludo-bar-rim">
+        <div class="ludo-bar">
+          <!-- Top RTL Marquee Strip (rectángulo fino SOLO detrás de las letras en 'minimal' y 'ticker') -->
+          <div class="ludo-marquee-bar" id="ludo-marquee-bar" aria-hidden="true">
+            <div class="ludo-marquee-inner">
+              <div class="ludo-marquee-track" id="ludo-marquee-track"></div>
+            </div>
+          </div>
+
+          <!-- Caja SOLO detrás de las letras en temas neon / gold / glass -->
+          <div class="info-text-box">
+            <div class="user-avatar-wrap">
+              <div class="user-avatar-ring"></div>
+              <img id="ludo-avatar" class="user-avatar" src="" alt="Jugador">
+              <span class="user-slot-tag" aria-hidden="true">🎰</span>
+            </div>
+
+            <div class="info-col">
+              <div class="info-line-1">
+                <span class="brand-pill">🎰 ZERO LUDO</span>
+                <span class="user-name" id="ludo-user">@ZeroFM</span>
+                <span class="queue-pill" id="ludo-queue-pill" hidden>+1 en cola</span>
+              </div>
+              <div class="info-line-2">
+                <span class="bet-chip">Apuesta: <strong id="ludo-bet">30 pts</strong></span>
+                <span class="status-pill" id="ludo-status">⚡ GIRANDO...</span>
+                <span class="balance-chip" id="ludo-balance" hidden></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3 Figuras flotando limpias (SIN caja/rectángulo alrededor) -->
+          <div class="reels-cabinet" aria-label="Rodillos del tragamonedas">
+            <div class="payline-laser"></div>
+            <div class="payline-chevron left"></div>
+            <div class="payline-chevron right"></div>
+
+            <div class="reel-window" id="reel-win-0">
+              <div class="reel-strip" id="reel-strip-0"></div>
+              <div class="reel-flash" id="reel-flash-0"></div>
+            </div>
+            <div class="reel-window" id="reel-win-1">
+              <div class="reel-strip" id="reel-strip-1"></div>
+              <div class="reel-flash" id="reel-flash-1"></div>
+            </div>
+            <div class="reel-window" id="reel-win-2">
+              <div class="reel-strip" id="reel-strip-2"></div>
+              <div class="reel-flash" id="reel-flash-2"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="preview-controls" id="preview-controls">
+    <button class="preview-btn" type="button" onclick="triggerDemoSpin('win')">✨ Probar Premio</button>
+    <button class="preview-btn" type="button" onclick="triggerDemoSpin('jackpot')">🏆 Probar Jackpot ZERO FM x25</button>
+    <button class="preview-btn" type="button" onclick="triggerDemoSpin('lose')">💀 Probar Sin Premio</button>
+  </div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search || '');
+      const isPreview = params.get('preview') === 'true' || params.get('test') === '1';
+      const hdScale = Number(params.get('hd') || 0);
+      const urlTheme = String(params.get('theme') || '').trim().toLowerCase();
+      const urlLogo = String(params.get('logo') || '').trim();
+      let customLogoUrl = urlLogo;
+      let soundEnabled = params.get('mute') !== '1';
+      let ludoOverlayEnabled = true;
+
+      if (hdScale === 2) document.body.classList.add('hd-2x');
+      if (isPreview) document.body.classList.add('is-preview');
+      document.body.setAttribute('data-theme', urlTheme || 'minimal');
+
+      const SYMBOLS = [
+        { id: 'zerofm',  icon: 'ZERO FM', label: 'x25', name: 'ZERO FM', isBrandLogo: true },
+        { id: 'seven',   icon: '7️⃣',      label: 'x15', name: 'TRIPLE 7' },
+        { id: 'diamond', icon: '💎',      label: 'x10', name: 'DIAMANTE' },
+        { id: 'crown',   icon: '👑',      label: 'x6',  name: 'CORONA' },
+        { id: 'fire',    icon: '🔥',      label: 'x4',  name: 'FUEGO' },
+        { id: 'cherry',  icon: '🍒',      label: 'x3',  name: 'CEREZAS' }
+      ];
+      const SYMBOL_BY_ID = new Map(SYMBOLS.map(s => [s.id, s]));
+      SYMBOL_BY_ID.set('zero', SYMBOLS[0]); // compatibilidad
+
+      function renderZeroFmLogoHtml() {
+        const cleanCustom = String(customLogoUrl || '').trim();
+        const svgBadge = `<svg class="reel-logo-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="ZERO FM"><circle cx="50" cy="50" r="43.45" stroke="#FFFFFF" stroke-width="5.1"/><circle cx="50" cy="50" r="31.4" stroke="#FFFFFF" stroke-width="3.65"/><g stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="butt"><line x1="50" y1="32.5" x2="50" y2="27.2"/><line x1="50" y1="67.5" x2="50" y2="72.8"/><line x1="61.71" y1="37.0" x2="65.25" y2="33.05"/><line x1="61.71" y1="63.0" x2="65.25" y2="66.95"/><line x1="38.29" y1="37.0" x2="34.75" y2="33.05"/><line x1="38.29" y1="63.0" x2="34.75" y2="66.95"/></g><circle cx="50" cy="50" r="18.0" fill="#FFFFFF"/></svg>`;
+        if (/^https?:\/\//i.test(cleanCustom) || /^data:image\//i.test(cleanCustom)) {
+          const safeSrc = cleanCustom.replace(/"/g, '&quot;');
+          return `<div class="reel-logo-wrap"><img class="reel-logo-img" src="${safeSrc}" alt="ZERO FM" onerror="this.parentNode.innerHTML='${svgBadge.replace(/'/g, "\\'")}'"></div>`;
+        }
+        return `<div class="reel-logo-wrap">${svgBadge}</div>`;
+      }
+
+      const barWrap = document.getElementById('ludo-bar-wrap');
+      const avatarEl = document.getElementById('ludo-avatar');
+      const userEl = document.getElementById('ludo-user');
+      const betEl = document.getElementById('ludo-bet');
+      const statusEl = document.getElementById('ludo-status');
+      const balanceEl = document.getElementById('ludo-balance');
+      const queuePillEl = document.getElementById('ludo-queue-pill');
+      const marqueeTrackEl = document.getElementById('ludo-marquee-track');
+      const reelWins = [0, 1, 2].map(i => document.getElementById(`reel-win-${i}`));
+
+      function escHtml(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function updateMarqueeTicker({ user, betTxt, statusTxt, balanceTxt = '' }) {
+        if (!marqueeTrackEl) return;
+        const parts = [
+          `<span class="ludo-marquee-accent">ZERO LUDO</span>`,
+          `<span>${escHtml(user)}</span>`,
+          `<span>APUESTA ${escHtml(betTxt)}</span>`,
+          `<span class="ludo-marquee-accent">${escHtml(statusTxt)}</span>`
+        ];
+        if (balanceTxt) parts.push(`<span style="opacity:0.75;">${escHtml(balanceTxt)}</span>`);
+        if (eventQueue.length > 0) parts.push(`<span style="color:#7dd3fc;">+${eventQueue.length} EN COLA</span>`);
+        const unit = `<span class="ludo-marquee-item">${parts.join('<span class="ludo-marquee-dot"></span>')}</span>`;
+        // Repetir 4 veces (2 mitades idénticas) para loop infinito sin saltos de derecha a izquierda
+        marqueeTrackEl.innerHTML = unit + unit + unit + unit;
+      }
+      const reelStrips = [0, 1, 2].map(i => document.getElementById(`reel-strip-${i}`));
+      const reelFlashes = [0, 1, 2].map(i => document.getElementById(`reel-flash-${i}`));
+
+      const AVATAR_PALETTES = [
+        ['#8a5cff', '#ff4d9d'],
+        ['#06b6d4', '#6366f1'],
+        ['#f59e0b', '#ec4899'],
+        ['#10b981', '#0ea5e9'],
+        ['#a855f7', '#3b82f6']
+      ];
+
+      function makeInitialsAvatar(name) {
+        const clean = String(name || 'Z').replace(/^@/, '').trim();
+        const words = clean.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
+        let init = '🎰';
+        if (words.length >= 2) init = (words[0][0] + words[1][0]).toUpperCase();
+        else if (words.length === 1) init = words[0].slice(0, 2).toUpperCase();
+        else if (clean) init = Array.from(clean)[0] || '🎰';
+        let h = 0;
+        for (let i = 0; i < clean.length; i++) h = ((h << 5) - h + clean.charCodeAt(i)) | 0;
+        const [c1, c2] = AVATAR_PALETTES[Math.abs(h) % AVATAR_PALETTES.length];
+        const safeInit = init.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><circle cx="48" cy="48" r="48" fill="url(#g)"/><text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" font-family="Space Grotesk,sans-serif" font-weight="800" font-size="34" fill="#ffffff">${safeInit}</text></svg>`;
+        return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+      }
+
+      /* ─── Web Audio Synth (zero external files, clean broadcast SFX) ─── */
+      let audioCtx = null;
+      function getAudioCtx() {
+        if (!soundEnabled) return null;
+        try {
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) audioCtx = new Ctx();
+          }
+          if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+          }
+          return audioCtx;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function playSfx(kind) {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        try {
+          if (kind === 'spin') {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.exponentialRampToValueAtTime(420, now + 0.22);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.25);
+          } else if (kind === 'lock') {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(520, now);
+            osc.frequency.exponentialRampToValueAtTime(140, now + 0.08);
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.1);
+          } else if (kind === 'tension') {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(340, now);
+            osc.frequency.exponentialRampToValueAtTime(880, now + 0.72);
+            gain.gain.setValueAtTime(0.06, now);
+            gain.gain.linearRampToValueAtTime(0.14, now + 0.65);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.78);
+          } else if (kind === 'win') {
+            [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'triangle';
+              const t = now + idx * 0.075;
+              osc.frequency.setValueAtTime(freq, t);
+              gain.gain.setValueAtTime(0.001, t);
+              gain.gain.linearRampToValueAtTime(0.18, t + 0.02);
+              gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+              osc.connect(gain); gain.connect(ctx.destination);
+              osc.start(t); osc.stop(t + 0.38);
+            });
+          } else if (kind === 'jackpot') {
+            [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((freq, idx) => {
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = idx % 2 === 0 ? 'triangle' : 'sawtooth';
+              const t = now + idx * 0.07;
+              osc.frequency.setValueAtTime(freq, t);
+              gain.gain.setValueAtTime(0.001, t);
+              gain.gain.linearRampToValueAtTime(0.16, t + 0.02);
+              gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+              osc.connect(gain); gain.connect(ctx.destination);
+              osc.start(t); osc.stop(t + 0.58);
+            });
+          } else if (kind === 'lose') {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(240, now);
+            osc.frequency.exponentialRampToValueAtTime(110, now + 0.28);
+            gain.gain.setValueAtTime(0.14, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(now); osc.stop(now + 0.32);
+          }
+        } catch (_) {}
+      }
+
+      /* ─── Micro Spark Particles (localized around the 2-line bar) ─── */
+      const sparkCanvas = document.getElementById('spark-canvas');
+      const sctx = sparkCanvas.getContext('2d');
+      let sparks = [];
+      let sparkRaf = null;
+
+      function resizeSparkCanvas() {
+        sparkCanvas.width = window.innerWidth;
+        sparkCanvas.height = window.innerHeight;
+      }
+      resizeSparkCanvas();
+      window.addEventListener('resize', resizeSparkCanvas);
+
+      function launchSparks(isJackpot) {
+        const rect = barWrap.getBoundingClientRect();
+        const count = isJackpot ? 95 : 46;
+        const colors = isJackpot
+          ? ['#fde047', '#f59e0b', '#ec4899', '#38bdf8', '#ffffff']
+          : ['#34d399', '#38bdf8', '#fde047', '#ffffff'];
+
+        for (let i = 0; i < count; i++) {
+          const x = rect.left + Math.random() * rect.width;
+          const y = rect.top + rect.height * (0.2 + Math.random() * 0.6);
+          const angle = -Math.PI + Math.random() * Math.PI * 2;
+          const speed = (isJackpot ? 5.5 : 3.6) + Math.random() * 4.5;
+          sparks.push({
+            x, y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 1.8,
+            size: (isJackpot ? 3.5 : 2.5) + Math.random() * 4,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            alpha: 1,
+            decay: 0.018 + Math.random() * 0.014,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 0.25
+          });
+        }
+        if (!sparkRaf) renderSparks();
+      }
+
+      function renderSparks() {
+        sctx.clearRect(0, 0, sparkCanvas.width, sparkCanvas.height);
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const p = sparks[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.14;
+          p.alpha -= p.decay;
+          p.rot += p.vrot;
+          if (p.alpha <= 0) {
+            sparks.splice(i, 1);
+            continue;
+          }
+          sctx.save();
+          sctx.globalAlpha = p.alpha;
+          sctx.translate(p.x, p.y);
+          sctx.rotate(p.rot);
+          sctx.fillStyle = p.color;
+          sctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
+          sctx.restore();
+        }
+        if (sparks.length > 0) {
+          sparkRaf = requestAnimationFrame(renderSparks);
+        } else {
+          sparkRaf = null;
+        }
+      }
+
+      /* ─── Reel Animation Engine (60 FPS GPU translate3d) ─── */
+      function getReelCellHeight() {
+        const val = getComputedStyle(document.documentElement).getPropertyValue('--ludo-reel-h');
+        const parsed = parseFloat(val);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 92;
+      }
+
+      function resolveSymbol(raw) {
+        if (!raw) return SYMBOLS[5];
+        if (typeof raw === 'string') {
+          return SYMBOL_BY_ID.get(raw) || SYMBOLS.find(s => s.icon === raw) || SYMBOLS[5];
+        }
+        if (typeof raw === 'object' && raw.id) {
+          return SYMBOL_BY_ID.get(raw.id) || raw;
+        }
+        return SYMBOLS[5];
+      }
+
+      function buildReelStrip(reelIndex, finalSym, spinCells) {
+        const strip = reelStrips[reelIndex];
+        const items = [];
+        for (let i = 0; i < spinCells; i++) {
+          const sym = SYMBOLS[(i + reelIndex * 2 + Math.floor(Math.random() * SYMBOLS.length)) % SYMBOLS.length];
+          items.push(sym);
+        }
+        items.push(finalSym);
+        strip.innerHTML = items.map(s => `
+          <div class="reel-cell${s.isBrandLogo ? ' is-zerofm' : ''}">
+            ${s.isBrandLogo ? renderZeroFmLogoHtml() : `<span class="reel-emoji">${s.icon}</span>`}
+            <span class="reel-mult">${s.label}</span>
+          </div>
+        `).join('');
+        strip.style.transition = 'none';
+        strip.style.transform = 'translate3d(0, 0, 0)';
+        return items.length - 1;
+      }
+
+      function spinSingleReel(reelIndex, finalIndex, durationMs) {
+        return new Promise((resolve) => {
+          const strip = reelStrips[reelIndex];
+          const winEl = reelWins[reelIndex];
+          const flashEl = reelFlashes[reelIndex];
+          const cellH = getReelCellHeight();
+          const targetY = -(finalIndex * cellH);
+
+          winEl.classList.remove('locked', 'winner-reel', 'dim-reel', 'tension');
+          winEl.classList.add('spinning');
+          void strip.offsetWidth;
+
+          strip.style.transition = `transform ${durationMs}ms cubic-bezier(0.14, 0.92, 0.22, 1.03)`;
+          strip.style.transform = `translate3d(0, ${targetY}px, 0)`;
+
+          setTimeout(() => {
+            winEl.classList.remove('spinning', 'tension');
+            winEl.classList.add('locked');
+            if (flashEl) {
+              flashEl.classList.remove('pop');
+              void flashEl.offsetWidth;
+              flashEl.classList.add('pop');
+            }
+            playSfx('lock');
+            resolve();
+          }, durationMs + 25);
+        });
+      }
+
+      /* ─── Sequential Play Queue ─── */
+      const eventQueue = [];
+      let isPlaying = false;
+      let hideTimer = null;
+
+      function updateQueuePill() {
+        if (!queuePillEl) return;
+        if (eventQueue.length > 0) {
+          queuePillEl.hidden = false;
+          queuePillEl.textContent = `+${eventQueue.length} en cola`;
+        } else {
+          queuePillEl.hidden = true;
+        }
+      }
+
+      function enqueueEvent(evt) {
+        if (!evt) return;
+        if (!ludoOverlayEnabled && !evt.isTest && !isPreview) return;
+        if (eventQueue.length >= 25) eventQueue.shift();
+        eventQueue.push(evt);
+        updateQueuePill();
+        if (!isPlaying) processQueue();
+      }
+
+      function resetBarVisualClasses() {
+        barWrap.classList.remove('state-spinning', 'state-tension', 'state-win', 'state-jackpot', 'state-lose', 'state-denied');
+        statusEl.classList.remove('tension', 'win', 'jackpot', 'lose', 'denied');
+        reelWins.forEach(w => w.classList.remove('spinning', 'tension', 'locked', 'winner-reel', 'dim-reel'));
+      }
+
+      function setAvatarSafe(url, displayName) {
+        const fb = makeInitialsAvatar(displayName);
+        const cleanUrl = String(url || '').trim();
+        avatarEl.onerror = function () {
+          this.onerror = null;
+          this.src = fb;
+        };
+        avatarEl.src = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : fb;
+      }
+
+      async function playDeniedEvent(evt) {
+        resetBarVisualClasses();
+        const displayName = String(evt.user || evt.uniqueId || 'Usuario').trim();
+        const betNum = Math.floor(Number(evt.bet || 30));
+        const deniedMsg = String(evt.message || '✕ Puntos insuficientes');
+        setAvatarSafe(evt.profilePic, displayName);
+        userEl.textContent = displayName;
+        betEl.textContent = `${betNum} pts`;
+        statusEl.textContent = deniedMsg;
+        statusEl.classList.add('denied');
+        balanceEl.hidden = true;
+        updateMarqueeTicker({ user: displayName, betTxt: `${betNum} PTS`, statusTxt: deniedMsg });
+
+        barWrap.classList.add('visible', 'state-denied');
+        playSfx('lose');
+        await new Promise(r => setTimeout(r, 2700));
+      }
+
+      async function playSpinEvent(evt) {
+        resetBarVisualClasses();
+        const displayName = String(evt.user || evt.uniqueId || 'Usuario').trim();
+        const bet = Math.max(1, Math.floor(Number(evt.bet || 30)));
+        const payout = Math.max(0, Math.floor(Number(evt.payout || 0)));
+        const multiplier = Number(evt.multiplier || 0);
+        const tier = String(evt.tier || (payout > 0 ? 'win' : 'lose'));
+        const remainingPoints = evt.remainingPoints !== undefined && evt.remainingPoints !== null
+          ? Math.max(0, Math.floor(Number(evt.remainingPoints)))
+          : null;
+
+        const reels = Array.isArray(evt.reels) && evt.reels.length === 3
+          ? evt.reels.map(resolveSymbol)
+          : [SYMBOLS[0], SYMBOLS[1], SYMBOLS[2]];
+
+        setAvatarSafe(evt.profilePic, displayName);
+        userEl.textContent = displayName;
+        betEl.textContent = `${bet.toLocaleString()} pts`;
+        statusEl.textContent = '⚡ GIRANDO RODILLOS...';
+        balanceEl.hidden = true;
+        updateMarqueeTicker({ user: displayName, betTxt: `${bet.toLocaleString()} PTS`, statusTxt: '⚡ GIRANDO...' });
+
+        // Build strips before revealing bar
+        const idx0 = buildReelStrip(0, reels[0], 14);
+        const idx1 = buildReelStrip(1, reels[1], 20);
+        const isTension = reels[0].id === reels[1].id;
+        const idx2 = buildReelStrip(2, reels[2], isTension ? 32 : 26);
+
+        barWrap.classList.add('visible', 'state-spinning');
+        playSfx('spin');
+
+        // Start all 3 reels spinning simultaneously with staggered stops
+        const p0 = spinSingleReel(0, idx0, 1050);
+        const p1 = spinSingleReel(1, idx1, 1650);
+        const p2 = spinSingleReel(2, idx2, isTension ? 2900 : 2250);
+
+        await p1;
+
+        if (isTension) {
+          barWrap.classList.add('state-tension');
+          reelWins[2].classList.add('tension');
+          const pairLabel = reels[0].isBrandLogo ? 'ZERO FM' : reels[0].icon;
+          const tensionText = reels[0].isBrandLogo
+            ? '🔥 ¡DOS ZERO FM! ¿CAE EL JACKPOT x25?!'
+            : `🔥 ¡DOS ${pairLabel}! ¿CAE EL TERCERO?`;
+          statusEl.textContent = tensionText;
+          statusEl.classList.add('tension');
+          updateMarqueeTicker({ user: displayName, betTxt: `${bet.toLocaleString()} PTS`, statusTxt: tensionText });
+          playSfx('tension');
+        }
+
+        await p2;
+        barWrap.classList.remove('state-spinning', 'state-tension');
+        statusEl.classList.remove('tension');
+
+        // Highlight matching reels
+        const counts = {};
+        reels.forEach(r => { counts[r.id] = (counts[r.id] || 0) + 1; });
+        const matchedId = Object.keys(counts).find(id => counts[id] >= 2) || '';
+
+        if (matchedId && payout > 0) {
+          reels.forEach((r, i) => {
+            if (r.id === matchedId) reelWins[i].classList.add('winner-reel');
+            else reelWins[i].classList.add('dim-reel');
+          });
+        } else {
+          reelWins.forEach(w => w.classList.add('dim-reel'));
+        }
+
+        const net = payout - bet;
+        const multTxt = multiplier > 0 ? `x${Number.isInteger(multiplier) ? multiplier : multiplier.toFixed(1)}` : '';
+
+        let finalStatusText = '';
+        if (tier === 'jackpot' || (counts[matchedId] === 3 && multiplier >= 10)) {
+          barWrap.classList.add('state-jackpot');
+          statusEl.classList.add('jackpot');
+          const jpTitle = matchedId === 'zerofm' ? '🏆 ¡JACKPOT ZERO FM' : '🏆 ¡JACKPOT';
+          finalStatusText = `${jpTitle} ${multTxt}! +${payout.toLocaleString()} PTS`;
+          statusEl.textContent = finalStatusText;
+          playSfx('jackpot');
+          launchSparks(true);
+        } else if (payout > 0) {
+          barWrap.classList.add('state-win');
+          statusEl.classList.add('win');
+          const prefix = counts[matchedId] === 3 ? '🔥 ¡TRIPLE!' : '✨ ¡PAR!';
+          finalStatusText = `${prefix} ${multTxt} · +${payout.toLocaleString()} PTS`;
+          statusEl.textContent = finalStatusText;
+          playSfx('win');
+          launchSparks(false);
+        } else {
+          barWrap.classList.add('state-lose');
+          statusEl.classList.add('lose');
+          finalStatusText = `💀 SIN PREMIO · -${bet.toLocaleString()} PTS`;
+          statusEl.textContent = finalStatusText;
+          playSfx('lose');
+        }
+
+        const balText = remainingPoints !== null ? `Saldo: ${remainingPoints.toLocaleString()} pts` : '';
+        if (balText) {
+          balanceEl.hidden = false;
+          balanceEl.textContent = balText;
+        }
+        updateMarqueeTicker({
+          user: displayName,
+          betTxt: `${bet.toLocaleString()} PTS`,
+          statusTxt: finalStatusText,
+          balanceTxt: balText
+        });
+
+        const holdMs = tier === 'jackpot' ? 4200 : (payout > 0 ? 3300 : 2500);
+        await new Promise(r => setTimeout(r, holdMs));
+      }
+
+      async function processQueue() {
+        if (isPlaying) return;
+        isPlaying = true;
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+
+        while (eventQueue.length > 0) {
+          const next = eventQueue.shift();
+          updateQueuePill();
+          try {
+            if (next.type === 'ludo_denied') {
+              await playDeniedEvent(next);
+            } else {
+              await playSpinEvent(next);
+            }
+          } catch (err) {
+            console.warn('[Ludo Overlay] Error reproduciendo evento:', err);
+          }
+
+          if (eventQueue.length > 0) {
+            await new Promise(r => setTimeout(r, 320));
+          }
+        }
+
+        isPlaying = false;
+        updateQueuePill();
+
+        if (!isPreview) {
+          hideTimer = setTimeout(() => {
+            if (!isPlaying && eventQueue.length === 0) {
+              barWrap.classList.remove('visible');
+            }
+          }, 260);
+        }
+      }
+
+      /* ─── Demo / Dashboard Test Trigger ─── */
+      window.triggerDemoSpin = function (mode = 'win', customBet = 60) {
+        const bet = Math.max(10, Math.floor(Number(customBet) || 60));
+        if (mode === 'jackpot') {
+          enqueueEvent({
+            type: 'ludo_spin',
+            isTest: true,
+            user: 'Jenn García 🐰🔮',
+            bet,
+            reels: ['zerofm', 'zerofm', 'zerofm'],
+            multiplier: 25,
+            payout: bet * 25,
+            tier: 'jackpot',
+            remainingPoints: 35000 + bet * 24
+          });
+        } else if (mode === 'lose') {
+          enqueueEvent({
+            type: 'ludo_spin',
+            isTest: true,
+            user: '☄︎Vic',
+            bet: 30,
+            reels: ['cherry', 'crown', 'diamond'],
+            multiplier: 0,
+            payout: 0,
+            tier: 'lose',
+            remainingPoints: 4120
+          });
+        } else {
+          enqueueEvent({
+            type: 'ludo_spin',
+            isTest: true,
+            user: '୨Bel🦭',
+            bet,
+            reels: ['zerofm', 'zerofm', 'fire'],
+            multiplier: 3.5,
+            payout: Math.round(bet * 3.5),
+            tier: 'pair',
+            remainingPoints: 4580
+          });
+        }
+      };
+
+      /* ─── Dashboard postMessage integration ─── */
+      window.addEventListener('message', (event) => {
+        const data = event.data;
+        if (!data || typeof data !== 'object') return;
+        if (data.action === 'triggerTestLudo') {
+          window.triggerDemoSpin(data.mode || 'win', data.bet || 60);
+        } else if (data.action === 'updateConfig' && data.payload) {
+          const cfg = data.payload;
+          if (!urlTheme && cfg.ludoTheme) {
+            document.body.setAttribute('data-theme', String(cfg.ludoTheme));
+          }
+          if (!urlLogo && typeof cfg.ludoLogoUrl === 'string') {
+            customLogoUrl = cfg.ludoLogoUrl.trim();
+          }
+          if (typeof cfg.ludoSoundEnabled === 'boolean' && params.get('mute') !== '1') {
+            soundEnabled = cfg.ludoSoundEnabled;
+          }
+          if (typeof cfg.ludoOverlayEnabled === 'boolean') {
+            ludoOverlayEnabled = cfg.ludoOverlayEnabled;
+          }
+        }
+      });
+
+      /* ─── Preview auto-showcase ─── */
+      if (isPreview) {
+        setTimeout(() => window.triggerDemoSpin('win', 60), 350);
+      }
+
+      /* ─── Live Firestore Subscription ─── */
+      const firebaseConfig = (window.ZERO_FM_FIREBASE || window.firebaseConfig) || {
+        apiKey: "AIzaSyA6c3EaIvuPEfM6sTV0YHqCBHuz35ZmNIU",
+        authDomain: "zero-strom-web.firebaseapp.com",
+        projectId: "zero-strom-web",
+        storageBucket: "zero-strom-web.firebasestorage.app",
+        messagingSenderId: "758369466349",
+        appId: "1:758369466349:web:f2ced362a5a049c70b59e4"
+      };
+
+      try {
+        if (typeof firebase !== 'undefined') {
+          if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+          const db = firebase.firestore();
+          try { db.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (_) {}
+
+          // Config listener (theme, sound, enabled)
+          db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot((docSnap) => {
+            if (!docSnap.exists) return;
+            const cfg = docSnap.data() || {};
+            if (!urlTheme && cfg.ludoTheme) {
+              document.body.setAttribute('data-theme', String(cfg.ludoTheme));
+            }
+            if (!urlLogo && typeof cfg.ludoLogoUrl === 'string') {
+              customLogoUrl = cfg.ludoLogoUrl.trim();
+            }
+            if (typeof cfg.ludoSoundEnabled === 'boolean' && params.get('mute') !== '1') {
+              soundEnabled = cfg.ludoSoundEnabled;
+            }
+            if (typeof cfg.ludoOverlayEnabled === 'boolean') {
+              ludoOverlayEnabled = cfg.ludoOverlayEnabled;
+            }
+          }, () => {});
+
+          // Realtime ludo events from notifications
+          const overlayStartMs = Date.now();
+          const listenSince = new Date(overlayStartMs - 15 * 1000);
+          let initialLoaded = false;
+          const seenIds = new Set();
+
+          db.collection('notifications')
+            .where('timestamp', '>', listenSince)
+            .onSnapshot((snap) => {
+              if (!initialLoaded) {
+                initialLoaded = true;
+                snap.docs.forEach(d => seenIds.add(d.id));
+                return;
+              }
+              snap.docChanges().forEach((change) => {
+                if (change.type !== 'added') return;
+                const docId = change.doc.id;
+                if (seenIds.has(docId)) return;
+                seenIds.add(docId);
+                if (seenIds.size > 400) {
+                  const first = seenIds.values().next().value;
+                  seenIds.delete(first);
+                }
+
+                const data = change.doc.data() || {};
+                if (data.type !== 'ludo_spin' && data.type !== 'ludo_denied') return;
+                if (isPreview && data.isTest) return;
+
+                let docMs = 0;
+                if (data.timestamp && typeof data.timestamp.toMillis === 'function') {
+                  docMs = data.timestamp.toMillis();
+                }
+                if (docMs > 0 && docMs < overlayStartMs - 30000) return;
+
+                enqueueEvent(data);
+              });
+            }, (err) => {
+              console.warn('[Ludo Overlay] Error en listener de notifications:', err);
+            });
+        }
+      } catch (e) {
+        console.warn('[Ludo Overlay] Error inicializando Firebase:', e);
+      }
+    })();
+  </script>
+</body>
+</html>

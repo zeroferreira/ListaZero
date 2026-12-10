@@ -968,6 +968,85 @@ async function handleRouletteTicketDenied({
     }
 }
 
+// --- MOTOR DE TRAGAMONEDAS (!zr ludo / !zr ludo <apuesta>) ---
+const LUDO_SYMBOLS = [
+    { id: 'zerofm',  icon: '[ZERO FM]', name: 'ZERO FM',  weight: 6,  tripleMult: 25,  pairMult: 3.5 },
+    { id: 'seven',   icon: '7️⃣',       name: 'TRIPLE 7', weight: 10, tripleMult: 15,  pairMult: 2.5 },
+    { id: 'diamond', icon: '💎',        name: 'DIAMANTE', weight: 14, tripleMult: 10,  pairMult: 2.0 },
+    { id: 'crown',   icon: '👑',        name: 'CORONA',   weight: 19, tripleMult: 6,   pairMult: 1.6 },
+    { id: 'fire',    icon: '🔥',        name: 'FUEGO',    weight: 24, tripleMult: 4,   pairMult: 1.3 },
+    { id: 'cherry',  icon: '🍒',        name: 'CEREZAS',  weight: 27, tripleMult: 3,   pairMult: 1.1 }
+];
+const LUDO_TOTAL_WEIGHT = LUDO_SYMBOLS.reduce((sum, s) => sum + s.weight, 0);
+const ludoPlayLocks = new Set();
+const ludoCooldownMap = new Map(); // userKey -> lastPlayMs
+const ludoDeniedCooldownMap = new Map(); // userKey -> lastDeniedMs
+
+function pickLudoSymbol() {
+    let r = Math.random() * LUDO_TOTAL_WEIGHT;
+    for (const sym of LUDO_SYMBOLS) {
+        r -= sym.weight;
+        if (r < 0) return sym;
+    }
+    return LUDO_SYMBOLS[LUDO_SYMBOLS.length - 1];
+}
+
+function rollLudoSlots(bet) {
+    const s0 = pickLudoSymbol();
+    const s1 = pickLudoSymbol();
+    const s2 = pickLudoSymbol();
+    const reels = [s0.id, s1.id, s2.id];
+    const icons = [s0.icon, s1.icon, s2.icon];
+
+    let multiplier = 0;
+    let tier = 'lose';
+    let matchedName = '';
+
+    if (s0.id === s1.id && s1.id === s2.id) {
+        multiplier = s0.tripleMult;
+        tier = multiplier >= 10 ? 'jackpot' : 'triple';
+        matchedName = s0.name;
+    } else if (s0.id === s1.id || s0.id === s2.id) {
+        multiplier = s0.pairMult;
+        tier = 'pair';
+        matchedName = s0.name;
+    } else if (s1.id === s2.id) {
+        multiplier = s1.pairMult;
+        tier = 'pair';
+        matchedName = s1.name;
+    }
+
+    const payout = multiplier > 0 ? Math.round(bet * multiplier) : 0;
+    const netDelta = payout - bet;
+
+    return { reels, icons, multiplier, payout, netDelta, tier, matchedName };
+}
+
+async function emitLudoDenied({ userKey, displayNameBest, tiktokHandle, profilePic, bet, reason, message }) {
+    const now = Date.now();
+    const lastAt = ludoDeniedCooldownMap.get(userKey) || 0;
+    if ((now - lastAt) < 12000) return;
+    if (ludoDeniedCooldownMap.size > 2000) {
+        const first = ludoDeniedCooldownMap.keys().next().value;
+        if (first !== undefined) ludoDeniedCooldownMap.delete(first);
+    }
+    ludoDeniedCooldownMap.set(userKey, now);
+
+    console.log(`🎰 [!zr ludo] ✕ Denegado (${reason}) @${displayNameBest}: ${message}`);
+    if (db && typeof addDocFn === 'function' && typeof collectionFn === 'function' && typeof serverTimestampFn === 'function') {
+        await addDocFn(collectionFn(db, 'notifications'), {
+            type: 'ludo_denied',
+            reason,
+            user: displayNameBest,
+            uniqueId: tiktokHandle,
+            profilePic: profilePic || '',
+            bet,
+            message,
+            timestamp: serverTimestampFn()
+        });
+    }
+}
+
 /**
  * Ejecuta el comando 'say' de macOS de forma asíncrona (no bloqueante) con timeout.
  */
@@ -6469,6 +6548,163 @@ function setupListeners() {
                 }
             } catch (e) {
                 console.error(`❌ [${cmdLabel}] Error procesando compra de espacio para @${displayName || userId}:`, e);
+            }
+            return;
+        }
+
+        // --- MINIJUEGO TRAGAMONEDAS (!zr ludo / !zr ludo <apuesta>) ---
+        const ludoMatch = trimmedChatMsg.match(/^!zr\s+ludo(?:\s+(\d+))?$/i);
+        if (ludoMatch) {
+            try {
+                if (overlayAlertsConfig && overlayAlertsConfig.ludoOverlayEnabled === false) {
+                    console.log(`🎰 [!zr ludo] Ignorado: minijuego desactivado (@${displayName || userId})`);
+                    return;
+                }
+
+                if (!db || typeof getDoc !== 'function' || typeof doc !== 'function' || typeof collection !== 'function' || typeof writeBatch !== 'function') {
+                    console.warn(`⚠️ [!zr ludo] Firestore no disponible para @${displayName || userId}`);
+                    return;
+                }
+
+                const defaultBet = Math.max(1, Math.floor(Number(overlayAlertsConfig && overlayAlertsConfig.ludoDefaultBet) || 30));
+                const minBet = Math.max(1, Math.floor(Number(overlayAlertsConfig && overlayAlertsConfig.ludoMinBet) || 10));
+                const maxBet = Math.max(minBet, Math.floor(Number(overlayAlertsConfig && overlayAlertsConfig.ludoMaxBet) || 500));
+                const cooldownSec = Math.max(2, Math.floor(Number(overlayAlertsConfig && overlayAlertsConfig.ludoCooldownSeconds) || 8));
+                const requestedBet = ludoMatch[1] ? Math.floor(Number(ludoMatch[1])) : defaultBet;
+
+                const resolvedUser = await getCanonicalUserKey(userId, displayName);
+                const userKey = String((resolvedUser && resolvedUser.userKey) || userId || '').trim().replace(/^@/, '').toLowerCase();
+                const displayNameBest = String((resolvedUser && resolvedUser.displayName) || displayName || userKey).trim();
+                const tiktokHandle = String(userId || '').trim().replace(/^@/, '').toLowerCase();
+                if (!userKey) return;
+
+                if (ludoPlayLocks.has(userKey)) {
+                    console.log(`⏳ [!zr ludo] Jugada concurrente ignorada para @${displayNameBest}`);
+                    return;
+                }
+
+                const nowMs = Date.now();
+                const lastPlay = ludoCooldownMap.get(userKey) || 0;
+                const elapsedMs = nowMs - lastPlay;
+                if (elapsedMs < cooldownSec * 1000) {
+                    const waitSec = Math.ceil((cooldownSec * 1000 - elapsedMs) / 1000);
+                    await emitLudoDenied({
+                        userKey,
+                        displayNameBest,
+                        tiktokHandle,
+                        profilePic,
+                        bet: requestedBet,
+                        reason: 'cooldown',
+                        message: `✕ Espera ${waitSec}s para volver a tirar`
+                    });
+                    return;
+                }
+
+                if (!Number.isFinite(requestedBet) || requestedBet < minBet || requestedBet > maxBet) {
+                    await emitLudoDenied({
+                        userKey,
+                        displayNameBest,
+                        tiktokHandle,
+                        profilePic,
+                        bet: Number.isFinite(requestedBet) ? requestedBet : defaultBet,
+                        reason: 'bet_out_of_range',
+                        message: `✕ Apuesta permitida: ${minBet} a ${maxBet} pts`
+                    });
+                    return;
+                }
+
+                ludoPlayLocks.add(userKey);
+                try {
+                    const userRef = doc(db, 'userStats', userKey);
+                    const userSnap = await getDoc(userRef);
+                    const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
+                    const rawPoints = Number(userData.totalPoints || 0);
+                    const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
+
+                    if (currentPoints < requestedBet) {
+                        await emitLudoDenied({
+                            userKey,
+                            displayNameBest,
+                            tiktokHandle,
+                            profilePic,
+                            bet: requestedBet,
+                            reason: 'insufficient_points',
+                            message: `✕ Puntos insuficientes (${currentPoints}/${requestedBet} pts)`
+                        });
+                        return;
+                    }
+
+                    const result = rollLudoSlots(requestedBet);
+                    const newTotalPoints = Math.max(0, currentPoints - requestedBet + result.payout);
+
+                    const batch = writeBatch(db);
+                    batch.set(userRef, {
+                        totalPoints: newTotalPoints,
+                        lastActiveAt: serverTimestamp(),
+                        updatedAt: serverTimestamp()
+                    }, { merge: true });
+
+                    let syncedTiktokHandle = false;
+                    if (tiktokHandle && tiktokHandle !== userKey) {
+                        try {
+                            const tiktokUserRef = doc(db, 'userStats', tiktokHandle);
+                            const tiktokUserSnap = await getDoc(tiktokUserRef);
+                            if (tiktokUserSnap && typeof tiktokUserSnap.exists === 'function' && tiktokUserSnap.exists()) {
+                                batch.set(tiktokUserRef, {
+                                    totalPoints: newTotalPoints,
+                                    lastActiveAt: serverTimestamp(),
+                                    updatedAt: serverTimestamp()
+                                }, { merge: true });
+                                syncedTiktokHandle = true;
+                            }
+                        } catch (syncErr) {
+                            console.warn(`⚠️ [!zr ludo] Error verificando userStats/${tiktokHandle}:`, syncErr.message);
+                        }
+                    }
+
+                    const notifRef = doc(collection(db, 'notifications'));
+                    const resultSummary = result.payout > 0
+                        ? `🎰 @${displayNameBest} ${result.icons.join('')} ganó +${result.payout} pts (apuesta ${requestedBet}, x${result.multiplier})`
+                        : `🎰 @${displayNameBest} ${result.icons.join('')} sin premio (-${requestedBet} pts)`;
+
+                    batch.set(notifRef, {
+                        type: 'ludo_spin',
+                        user: displayNameBest,
+                        uniqueId: tiktokHandle,
+                        profilePic: profilePic || '',
+                        bet: requestedBet,
+                        payout: result.payout,
+                        netDelta: result.netDelta,
+                        multiplier: result.multiplier,
+                        tier: result.tier,
+                        reels: result.reels,
+                        remainingPoints: newTotalPoints,
+                        message: resultSummary,
+                        timestamp: serverTimestamp()
+                    });
+
+                    await batch.commit();
+
+                    if (ludoCooldownMap.size > 3000) {
+                        const oldest = ludoCooldownMap.keys().next().value;
+                        if (oldest !== undefined) ludoCooldownMap.delete(oldest);
+                    }
+                    ludoCooldownMap.set(userKey, Date.now());
+                    ludoDeniedCooldownMap.delete(userKey);
+
+                    if (typeof scheduleSyncUserStatsToRtdb === 'function') {
+                        scheduleSyncUserStatsToRtdb(userKey);
+                        if (syncedTiktokHandle) {
+                            scheduleSyncUserStatsToRtdb(tiktokHandle);
+                        }
+                    }
+
+                    console.log(`🎰 [!zr ludo] ${resultSummary} | saldo: ${currentPoints} -> ${newTotalPoints}`);
+                } finally {
+                    ludoPlayLocks.delete(userKey);
+                }
+            } catch (e) {
+                console.error(`❌ [!zr ludo] Error procesando jugada de @${displayName || userId}:`, e);
             }
             return;
         }
