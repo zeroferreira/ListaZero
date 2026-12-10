@@ -7119,8 +7119,16 @@ function shouldShowStatsTicker() {
           '<div class="points-title">🔥 Rachas</div>',
           `<div class="points-desc">Por secuencias de días consecutivos. Fórmula escalonada con multiplicador ×${mult} y máximo 10 pasos.</div>`,
           '</div>',
+          '<div class="points-card">',
+          '<div class="points-title">🎰 Tragamonedas (!zr ludo)</div>',
+          '<div class="points-desc">Apuesta puntos en el chat con !zr ludo o !zr ludo [cantidad]. Tus ganancias y apuestas quedan registradas en tu ticket.</div>',
           '</div>',
-          `<p class="points-formula">Tu total = (Canciones × ${songPoints}) + (VIP × ${vipPoints}) + Likes + Regalos + (Días × ${dailyPoints}) + Logros + Rachas.</p>`
+          '<div class="points-card">',
+          '<div class="points-title">🎡 Ruleta (!zr ticket)</div>',
+          '<div class="points-desc">Compra espacios para la ruleta del live desde la web o con !zr ticket en el chat. Se desglosan aparte en tu historial.</div>',
+          '</div>',
+          '</div>',
+          `<p class="points-formula">Tu total = (Canciones × ${songPoints}) + (VIP × ${vipPoints}) + Likes + Regalos + Check-in + (Días × ${dailyPoints}) + Logros + Rachas ± Tragamonedas − Ruleta − Canjes.</p>`
         ].join('');
       }
 
@@ -10469,10 +10477,14 @@ function shouldShowStatsTicker() {
 
         try {
           // AGREGACIÓN DE RACHAS Y AJUSTES: Iterar por todos los IDs vinculados usando fetchIndividualUserStatsDoc
+          const seenBonusDocKeys = new Set();
           for (const fid of fusedIds) {
             try {
               const bestStats = await fetchIndividualUserStatsDoc(fid);
               const sDoc = bestStats && bestStats.data ? (bestStats.data || {}) : {};
+              const docKey = bestStats && bestStats.key ? String(bestStats.key).toLowerCase() : '';
+              if (docKey && seenBonusDocKeys.has(docKey)) continue;
+              if (docKey) seenBonusDocKeys.add(docKey);
               
               // Quedarnos con el total acumulado mayor de la nube por si acaso
               cloudTotal = Math.max(cloudTotal, Number(sDoc.totalPoints || 0));
@@ -10548,71 +10560,30 @@ function shouldShowStatsTicker() {
         const top1Bonus = top1Count * 150;
         // manualBonus ya fue calculado arriba iterando fusedIds
 
-        let redemptionsSpent = 0;
-        let redemptions = [];
-        try {
-          const dbRef = window.db || db;
-          const userKeys = fusedIds.map(norm);
-          const map = new Map();
-          try {
-            const snapKey = await dbRef.collection('rewardRequests').where('userKey', 'in', userKeys).get();
-            snapKey.forEach(doc => {
-              const d = doc.data() || {};
-              map.set(doc.id, {
-                id: doc.id,
-                rewardId: d.rewardId,
-                rewardName: d.rewardName,
-                cost: Number(d.cost || 0),
-                status: String(d.status || ''),
-                timestamp: d.timestamp || d.processedAt || ''
-              });
-            });
-          } catch (_) { }
-          for (let i = 0; i < fusedIds.length; i++) {
-            const cand = fusedIds[i];
-            try {
-              const snap = await dbRef.collection('rewardRequests').where('userId', '==', cand).get();
-              snap.forEach(doc => {
-                const d = doc.data() || {};
-                map.set(doc.id, {
-                  id: doc.id,
-                  rewardId: d.rewardId,
-                  rewardName: d.rewardName,
-                  cost: Number(d.cost || 0),
-                  status: String(d.status || ''),
-                  timestamp: d.timestamp || d.processedAt || ''
-                });
-              });
-            } catch (_) { }
-          }
-          const safeGetTime = (ts) => {
-            if (!ts) return 0;
-            if (typeof ts.toDate === 'function') return ts.toDate().getTime();
-            if (typeof ts.toMillis === 'function') return ts.toMillis();
-            if (ts.seconds) return ts.seconds * 1000;
-            const d = new Date(ts);
-            return isNaN(d.getTime()) ? 0 : d.getTime();
-          };
-          redemptions = Array.from(map.values()).sort((a, b) => safeGetTime(b.timestamp) - safeGetTime(a.timestamp));
-          redemptionsSpent = redemptions
-            .filter(r => r && (r.status === 'pending' || r.status === 'approved' || r.status === 'completed' || r.status === 'delivered'))
-            .reduce((sum, r) => sum + Math.max(0, Number(r.cost || 0)), 0);
-        } catch (_) { }
-
         let checkInPoints = 0;
         let likesPoints = 0;
         let likesCount = 0;
         let likesPerPoint = 1;
         let giftPoints = 0;
         let totalCoinsDonated = 0;
+        let ludoSpins = 0;
+        let ludoBet = 0;
+        let ludoPayout = 0;
+        let ludoNet = 0;
+        const ludoHistoryMap = new Map();
         const fusedDetails = {};
+        const discoveredTiktokIds = new Set();
+        const seenStatsDocKeys = new Set();
 
         try {
           for (const fid of fusedIds) {
             const bestStats = await fetchIndividualUserStatsDoc(fid);
             const statsDoc = bestStats && bestStats.data ? (bestStats.data || {}) : {};
+            const docKey = bestStats && bestStats.key ? String(bestStats.key).toLowerCase() : '';
+            if (docKey && seenStatsDocKeys.has(docKey)) continue;
+            if (docKey) seenStatsDocKeys.add(docKey);
 
-            // AGREGACIÓN ADITIVA EXCLUSIVA POR CUENTA: Sumar los puntos de cada cuenta vinculada por separado sin duplicar
+            // AGREGACIÓN ADITIVA EXCLUSIVA POR CUENTA (deduplicada por docKey real de Firestore)
             checkInPoints += Number(statsDoc.totalCheckInPoints || 0);
 
             const lCount = Number(statsDoc.totalLikes || 0);
@@ -10626,24 +10597,139 @@ function shouldShowStatsTicker() {
             giftPoints += Number(statsDoc.totalGiftPoints || 0);
             totalCoinsDonated += Number(statsDoc.totalCoinsDonated || 0);
 
+            // Acumular estadísticas de Tragamonedas (!zr ludo)
+            const docLudoSpins = Math.max(0, Math.floor(Number(statsDoc.totalLudoSpins || 0)));
+            const docLudoBet = Math.max(0, Math.floor(Number(statsDoc.totalLudoBet || 0)));
+            const docLudoPayout = Math.max(0, Math.floor(Number(statsDoc.totalLudoPayout || 0)));
+            const docLudoNet = Number.isFinite(Number(statsDoc.totalLudoNet)) ? Math.round(Number(statsDoc.totalLudoNet)) : 0;
+            ludoSpins += docLudoSpins;
+            ludoBet += docLudoBet;
+            ludoPayout += docLudoPayout;
+            ludoNet += docLudoNet;
+            if (Array.isArray(statsDoc.recentLudoSpins)) {
+              statsDoc.recentLudoSpins.forEach((sp) => {
+                if (!sp || typeof sp !== 'object') return;
+                const spKey = sp.id || `${sp.ts || 0}_${sp.bet || 0}_${sp.payout || 0}`;
+                if (!ludoHistoryMap.has(spKey)) {
+                  ludoHistoryMap.set(spKey, {
+                    id: sp.id || spKey,
+                    bet: Math.max(0, Math.floor(Number(sp.bet || 0))),
+                    payout: Math.max(0, Math.floor(Number(sp.payout || 0))),
+                    netDelta: Number.isFinite(Number(sp.netDelta)) ? Math.round(Number(sp.netDelta)) : (Math.floor(Number(sp.payout || 0)) - Math.floor(Number(sp.bet || 0))),
+                    multiplier: Number(sp.multiplier || 0),
+                    tier: String(sp.tier || ''),
+                    reels: Array.isArray(sp.reels) ? sp.reels : [],
+                    ts: Number(sp.ts || 0)
+                  });
+                }
+              });
+            }
+
             fusedDetails[fid] = {
               checkIn: Number(statsDoc.totalCheckInPoints || 0),
               likes: lPoints,
               gifts: Number(statsDoc.totalGiftPoints || 0),
               coins: Number(statsDoc.totalCoinsDonated || 0),
+              ludoNet: docLudoNet,
+              ludoSpins: docLudoSpins,
               total: Number(statsDoc.totalPoints || 0)
             };
 
-            if (!tiktokId) tiktokId = statsDoc.tiktokId || statsDoc.tiktokAlias || null;
+            const tidRaw = String(statsDoc.tiktokId || statsDoc.tiktokAlias || '').trim().replace(/^@/, '').toLowerCase();
+            if (tidRaw) {
+              discoveredTiktokIds.add(tidRaw);
+              if (!tiktokId) tiktokId = tidRaw;
+            }
           }
+        } catch (_) { }
+
+        const ludoHistory = Array.from(ludoHistoryMap.values())
+          .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0))
+          .slice(0, 30);
+
+        let redemptionsSpent = 0;
+        let rouletteSpent = 0;
+        let rouletteSpacesCount = 0;
+        let otherRedemptionsSpent = 0;
+        let redemptions = [];
+        let rouletteRedemptions = [];
+        let otherRedemptions = [];
+        try {
+          const dbRef = window.db || db;
+          const userKeysSet = new Set(fusedIds.map(norm).filter(Boolean));
+          discoveredTiktokIds.forEach(t => userKeysSet.add(t));
+          const userKeys = Array.from(userKeysSet);
+          const map = new Map();
+          const mapRewardDoc = (doc) => {
+            const d = doc.data() || {};
+            map.set(doc.id, {
+              id: doc.id,
+              rewardId: String(d.rewardId || ''),
+              rewardName: String(d.rewardName || 'Recompensa'),
+              cost: Number(d.cost || 0),
+              status: String(d.status || ''),
+              source: String(d.source || ''),
+              ticketNumber: Number(d.ticketNumber || 0),
+              maxTickets: Number(d.maxTickets || 0),
+              rouletteSpinsTotal: Number(d.rouletteSpinsTotal || 0),
+              day: String(d.day || ''),
+              timestamp: d.timestamp || d.processedAt || ''
+            });
+          };
+          // Chunk userKeys en bloques de 10 (límite de Firestore para operador 'in')
+          for (let i = 0; i < userKeys.length; i += 10) {
+            const chunk = userKeys.slice(i, i + 10);
+            try {
+              const snapKey = await dbRef.collection('rewardRequests').where('userKey', 'in', chunk).get();
+              snapKey.forEach(mapRewardDoc);
+            } catch (_) { }
+          }
+          // Buscar también por tiktokId (captura tickets comprados vía !zr ticket en chat)
+          for (const tid of discoveredTiktokIds) {
+            try {
+              const snapTid = await dbRef.collection('rewardRequests').where('tiktokId', '==', tid).get();
+              snapTid.forEach(mapRewardDoc);
+            } catch (_) { }
+          }
+          for (let i = 0; i < fusedIds.length; i++) {
+            const cand = fusedIds[i];
+            try {
+              const snap = await dbRef.collection('rewardRequests').where('userId', '==', cand).get();
+              snap.forEach(mapRewardDoc);
+            } catch (_) { }
+          }
+          const safeGetTime = (ts) => {
+            if (!ts) return 0;
+            if (typeof ts.toDate === 'function') return ts.toDate().getTime();
+            if (typeof ts.toMillis === 'function') return ts.toMillis();
+            if (ts.seconds) return ts.seconds * 1000;
+            const d = new Date(ts);
+            return isNaN(d.getTime()) ? 0 : d.getTime();
+          };
+          redemptions = Array.from(map.values()).sort((a, b) => safeGetTime(b.timestamp) - safeGetTime(a.timestamp));
+          const isCountedStatus = (st) => st === 'pending' || st === 'approved' || st === 'completed' || st === 'delivered';
+          const isRouletteItem = (r) => r && (r.rewardId === 'roulette_spin_1' || r.rewardId === 'roulette_spin_3');
+          rouletteRedemptions = redemptions.filter(isRouletteItem);
+          otherRedemptions = redemptions.filter(r => !isRouletteItem(r));
+
+          rouletteSpent = rouletteRedemptions
+            .filter(r => isCountedStatus(r.status))
+            .reduce((sum, r) => sum + Math.max(0, Number(r.cost || 0)), 0);
+          rouletteSpacesCount = rouletteRedemptions
+            .filter(r => isCountedStatus(r.status))
+            .reduce((sum, r) => sum + Math.max(1, Number(r.rouletteSpinsTotal || (r.rewardId === 'roulette_spin_3' ? 3 : 1))), 0);
+          otherRedemptionsSpent = otherRedemptions
+            .filter(r => isCountedStatus(r.status))
+            .reduce((sum, r) => sum + Math.max(0, Number(r.cost || 0)), 0);
+          redemptionsSpent = rouletteSpent + otherRedemptionsSpent;
         } catch (_) { }
 
         const earnedTotal = (playedCount * 25) + (isVip ? (playedCount * 40) : 0) + (activeDaysValid * 5) + achievements + streakBonus + top1Bonus + manualBonus + checkInPoints + likesPoints + giftPoints;
 
-        // --- LOGICA DE CANJES ---
-        // Aquí no inventamos canjes "sombra" para que cuadre con la nube.
-        // Si hay discrepancias, es porque falta un canje por registrar o hay puntos fantasma.
-        const predictedNet = earnedTotal - redemptionsSpent;
+        // --- LOGICA DE CANJES + RULETA + TRAGAMONEDAS ---
+        // Incluye el balance neto real de !zr ludo (ludoNet puede ser positivo si ganó o negativo si perdió)
+        // para que la página y el bot compartan exactamente la misma verdad matemática.
+        const predictedNet = earnedTotal + ludoNet - redemptionsSpent;
 
         // --- COHERENCIA GLOBAL: Usar siempre el cálculo reconstruido como verdad ---
         // Si el historial (playedSongs + requests) dice X, entonces es X.
@@ -10683,6 +10769,10 @@ function shouldShowStatsTicker() {
                   streak: streakBonus,
                   top1: top1Bonus,
                   manual: manualBonus,
+                  checkIn: checkInPoints,
+                  ludo: ludoNet,
+                  rouletteSpent: rouletteSpent,
+                  otherRedemptionsSpent: otherRedemptionsSpent,
                   spent: redemptionsSpent
                 },
                 lastUpdated: firebase.firestore.FieldValue.serverTimestamp(),
@@ -10715,9 +10805,20 @@ function shouldShowStatsTicker() {
           top1Count,
           top1Bonus,
           manualBonus,
+          checkInPoints: Math.max(0, Number(checkInPoints || 0)),
+          ludoSpins: Math.max(0, Number(ludoSpins || 0)),
+          ludoBet: Math.max(0, Number(ludoBet || 0)),
+          ludoPayout: Math.max(0, Number(ludoPayout || 0)),
+          ludoNet: Number(ludoNet || 0),
+          ludoHistory: ludoHistory || [],
           cloudTotal: Math.max(0, Number(cloudTotal || 0)),
           earnedTotal: Math.max(0, Number(earnedTotal || 0)),
           redemptionsSpent: Math.max(0, Number(redemptionsSpent || 0)),
+          rouletteSpent: Math.max(0, Number(rouletteSpent || 0)),
+          rouletteSpacesCount: Math.max(0, Number(rouletteSpacesCount || 0)),
+          rouletteRedemptions: rouletteRedemptions || [],
+          otherRedemptionsSpent: Math.max(0, Number(otherRedemptionsSpent || 0)),
+          otherRedemptions: otherRedemptions || [],
           redemptions: redemptions || [],
           adjustment: Number(adjustment || 0),
           total: Math.max(0, Number(displayTotal || 0)),
@@ -10794,9 +10895,10 @@ function shouldShowStatsTicker() {
         const vipSongs = bd.vipEligibleSongs !== undefined ? Number(bd.vipEligibleSongs) : (bd.isVip ? Number(bd.playedCount || 0) : 0);
         setNum('breakdown-vip-bonus', vipSongs);
         setNum('breakdown-daily-bonus', Number(bd.activeDaysValid || 0));
-        const achPlus = Number(bd.achievements || 0) + Number(bd.streakBonus || 0) + Number(bd.top1Bonus || 0) + Number(bd.manualBonus || 0) + Number(bd.likesPoints || 0) + Number(bd.giftPoints || 0) + Number(bd.adjustment || 0);
+        const ludoNetVal = Number(bd.ludoNet || 0);
+        const achPlus = Number(bd.achievements || 0) + Number(bd.streakBonus || 0) + Number(bd.top1Bonus || 0) + Number(bd.manualBonus || 0) + Number(bd.checkInPoints || 0) + Number(bd.likesPoints || 0) + Number(bd.giftPoints || 0) + Number(bd.adjustment || 0) + (ludoNetVal > 0 ? ludoNetVal : 0);
         setNum('breakdown-achievements', Number(achPlus || 0));
-        const red = -Math.max(0, Number(bd.redemptionsSpent || 0));
+        const red = -(Math.max(0, Number(bd.redemptionsSpent || 0)) + (ludoNetVal < 0 ? Math.abs(ludoNetVal) : 0));
         setNum('breakdown-streak-residual', String(red));
         setNum('breakdown-total', Number(bd.total || 0));
         bd.playedCount = Number(bd.playedCount || Math.floor(Number(bd.base || 0) / 25));
@@ -10831,7 +10933,8 @@ function shouldShowStatsTicker() {
                         <div id="${detailId}" style="display:none; width:100%; padding: 10px 14px; background: rgba(0,0,0,0.3); border-radius: 10px; margin-top: 10px; font-size: 0.9em; box-shadow: inset 0 2px 5px rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.05);">
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.8;"><span>📅 Check-ins</span><span>${details.checkIn} pts</span></div>
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.8;"><span>❤️ Likes</span><span>${details.likes} pts</span></div>
-                            <div style="display:flex; justify-content:space-between; opacity:0.8;"><span>🎁 Regalos</span><span>${details.gifts} pts</span></div>
+                            <div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.8;"><span>🎁 Regalos</span><span>${details.gifts} pts</span></div>
+                            ${details.ludoSpins > 0 ? `<div style="display:flex; justify-content:space-between; opacity:0.8;"><span>🎰 Tragamonedas (${details.ludoSpins})</span><span>${details.ludoNet > 0 ? '+' : ''}${details.ludoNet} pts</span></div>` : ''}
                         </div>
                     `;
               }
@@ -10887,60 +10990,169 @@ function shouldShowStatsTicker() {
             lines.push(`<div class="genre-chip"><span>🏅 Logros Desbloqueados</span><span class="pts-val-white">${bd.achievements} pts</span></div>`);
           }
 
+          // Check-in diario (incluido en earnedTotal)
+          if (Number(bd.checkInPoints || 0) > 0) {
+            lines.push(`<div class="genre-chip"><span>✅ Check-in Diario</span><span class="pts-val-white">+${Number(bd.checkInPoints || 0)} pts</span></div>`);
+          }
+
           // Compensación (si existe)
           if (bd.manualBonus && bd.manualBonus !== 0) {
             const mSign = bd.manualBonus > 0 ? '+' : '';
             lines.push(`<div class="genre-chip"><span>🧩 Compensación Admin</span><span class="pts-val-green">${mSign}${bd.manualBonus} pts</span></div>`);
           }
 
+          // Formateador compacto de fecha para el ticket
+          const fmtTicketDate = (ts) => {
+            try {
+              if (!ts) return '';
+              const d = typeof ts.toDate === 'function' ? ts.toDate() : (typeof ts === 'number' ? new Date(ts) : new Date(ts));
+              if (isNaN(d.getTime())) return '';
+              return d.toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+            } catch (_) { return ''; }
+          };
 
-          // Canjes
-          if (Number(bd.redemptionsSpent || 0) > 0 || (Array.isArray(bd.redemptions) && bd.redemptions.length > 0)) {
-            const rList = Array.isArray(bd.redemptions) ? bd.redemptions : [];
-            let rHtml = '';
-            if (rList.length > 0) {
-              const itemsHtml = rList.map(r => {
-                const isRejectedOrCancelled = r.status === 'rejected' || r.status === 'cancelled';
-                const statusLabel = r.status === 'rejected' ? ' (Rechazado)' : 
-                                    r.status === 'cancelled' ? ' (Cancelado)' : 
-                                    r.status === 'pending' ? ' (Pendiente)' : '';
-                
-                const statusColor = r.status === 'rejected' ? '#ef4444' : 
-                                    r.status === 'cancelled' ? '#9ca3af' : 
-                                    r.status === 'pending' ? '#eab308' : '#22c55e';
-                                    
-                const textDecoration = isRejectedOrCancelled ? 'line-through' : 'none';
-                const opacity = isRejectedOrCancelled ? 0.6 : 1.0;
-                const costDisplay = isRejectedOrCancelled ? `0 pts` : `-${r.cost} pts`;
-                
-                return `
-                  <div style="display:flex; justify-content:space-between; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); opacity: ${opacity};">
-                    <span>
-                      ${r.rewardName || 'Recompensa'} 
-                      ${statusLabel ? `<strong style="color: ${statusColor}; font-size: 0.85em; font-weight: 800;">${statusLabel}</strong>` : ''}
-                    </span>
-                    <span style="text-decoration: ${textDecoration}; font-weight: ${isRejectedOrCancelled ? 'normal' : 'bold'}; color: ${isRejectedOrCancelled ? '#9ca3af' : '#ff0050'};">
-                      ${costDisplay}
-                    </span>
-                  </div>
-                `;
-              }).join('');
-              
-              rHtml = `
-                <div id="redemption-breakdown-list" style="display:none; width:100%; padding: 8px 12px; background: rgba(0,0,0,0.3); border-radius: 8px; margin-top: 8px; font-size: 0.9em; box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);">
-                  ${itemsHtml}
+          const LUDO_ICON_MAP = {
+            zerofm: '◎ ZERO',
+            seven: '7️⃣',
+            diamond: '💎',
+            crown: '👑',
+            fire: '🔥',
+            cherry: '🍒'
+          };
+
+          // Tragamonedas (!zr ludo)
+          const ludoHist = Array.isArray(bd.ludoHistory) ? bd.ludoHistory : [];
+          const hasLudoActivity = Number(bd.ludoSpins || 0) > 0 || Number(bd.ludoNet || 0) !== 0 || ludoHist.length > 0;
+          if (hasLudoActivity) {
+            const lNet = Number(bd.ludoNet || 0);
+            const lSpins = Math.max(Number(bd.ludoSpins || 0), ludoHist.length);
+            const lBet = Number(bd.ludoBet || 0);
+            const lPay = Number(bd.ludoPayout || 0);
+            const lSign = lNet > 0 ? '+' : '';
+            const lColorClass = lNet > 0 ? 'pts-val-green' : (lNet < 0 ? 'pts-val-red' : 'pts-val-white');
+
+            const summaryBar = `
+              <div style="display:flex; justify-content:space-between; gap:8px; padding: 6px 0 8px; margin-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.12); font-size:0.85em; opacity:0.85;">
+                <span>Apostado: <strong>${lBet} pts</strong></span>
+                <span>Ganado: <strong style="color:#34d399;">+${lPay} pts</strong></span>
+              </div>
+            `;
+            const spinsHtml = ludoHist.map((sp) => {
+              const reelIcons = Array.isArray(sp.reels) && sp.reels.length
+                ? sp.reels.map(id => LUDO_ICON_MAP[id] || id).join(' ')
+                : '🎰';
+              const net = Number(sp.netDelta || 0);
+              const multBadge = sp.multiplier > 0
+                ? `<span style="color:#fde047; font-weight:800; font-size:0.85em; margin-left:4px;">x${Number.isInteger(sp.multiplier) ? sp.multiplier : Number(sp.multiplier).toFixed(1)}</span>`
+                : '';
+              const dt = fmtTicketDate(sp.ts);
+              const netColor = net > 0 ? '#34d399' : (net < 0 ? '#ff0050' : '#cbd5e1');
+              const netText = net > 0 ? `+${net} pts` : `${net} pts`;
+              return `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05);">
+                  <span style="display:flex; flex-direction:column; gap:2px;">
+                    <span>${reelIcons} ${multBadge} <span style="opacity:0.7; font-size:0.82em;">(Apuesta ${sp.bet} pts)</span></span>
+                    ${dt ? `<span style="opacity:0.55; font-size:0.78em;">${dt}</span>` : ''}
+                  </span>
+                  <span style="font-weight:bold; color:${netColor}; white-space:nowrap;">${netText}</span>
                 </div>
               `;
-            }
+            }).join('');
+
+            const ludoDetailHtml = `
+              <div id="ludo-breakdown-list" style="display:none; width:100%; padding: 8px 12px; background: rgba(0,0,0,0.3); border-radius: 8px; margin-top: 8px; font-size: 0.9em; box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);">
+                ${summaryBar}
+                ${spinsHtml || '<div style="opacity:0.7; padding:4px 0;">Historial detallado disponible para jugadas recientes.</div>'}
+              </div>
+            `;
+
+            lines.push(`
+              <div class="genre-chip" style="flex-direction: column; align-items: stretch; height: auto; padding: 10px 15px;">
+                <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
+                  <span style="display:flex; align-items:center; gap:10px;">
+                    🎰 Tragamonedas (${lSpins} ${lSpins === 1 ? 'tiro' : 'tiros'})
+                    <button onclick="const list = document.getElementById('ludo-breakdown-list'); list.style.display = list.style.display === 'none' ? 'block' : 'none'; this.textContent = list.style.display === 'none' ? '+' : '-';" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.1); color:white; border-radius:6px; width:24px; height:24px; display:flex; align-items:center; justify-content:center; cursor:pointer; transition: all 0.2s ease; font-weight:bold;">+</button>
+                  </span>
+                  <span class="${lColorClass}" style="font-weight:bold;">${lSign}${lNet} pts</span>
+                </div>
+                ${ludoDetailHtml}
+              </div>
+            `);
+          }
+
+          // Helper para renderizar listas de canjes / ruleta
+          const renderRedemptionRows = (items) => items.map(r => {
+            const isRejectedOrCancelled = r.status === 'rejected' || r.status === 'cancelled';
+            const statusLabel = r.status === 'rejected' ? ' (Rechazado)' :
+                                r.status === 'cancelled' ? ' (Cancelado)' :
+                                r.status === 'pending' ? ' (Pendiente)' : '';
+            const statusColor = r.status === 'rejected' ? '#ef4444' :
+                                r.status === 'cancelled' ? '#9ca3af' :
+                                r.status === 'pending' ? '#eab308' : '#22c55e';
+            const textDecoration = isRejectedOrCancelled ? 'line-through' : 'none';
+            const opacity = isRejectedOrCancelled ? 0.6 : 1.0;
+            const costDisplay = isRejectedOrCancelled ? '0 pts' : `-${r.cost} pts`;
+            const sourceTag = r.source === 'tiktok_chat'
+              ? '<span style="opacity:0.65; font-size:0.8em; margin-left:4px;">· Chat</span>'
+              : (r.rewardId === 'roulette_spin_1' || r.rewardId === 'roulette_spin_3' ? '<span style="opacity:0.65; font-size:0.8em; margin-left:4px;">· Web</span>' : '');
+            const dt = fmtTicketDate(r.timestamp);
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); opacity: ${opacity};">
+                <span style="display:flex; flex-direction:column; gap:2px;">
+                  <span>
+                    ${r.rewardName || 'Recompensa'}${sourceTag}
+                    ${statusLabel ? `<strong style="color: ${statusColor}; font-size: 0.85em; font-weight: 800;">${statusLabel}</strong>` : ''}
+                  </span>
+                  ${dt ? `<span style="opacity:0.55; font-size:0.78em;">${dt}</span>` : ''}
+                </span>
+                <span style="text-decoration: ${textDecoration}; font-weight: ${isRejectedOrCancelled ? 'normal' : 'bold'}; color: ${isRejectedOrCancelled ? '#9ca3af' : '#ff0050'}; white-space:nowrap;">
+                  ${costDisplay}
+                </span>
+              </div>
+            `;
+          }).join('');
+
+          // Ruleta (espacios comprados en chat !zr ticket o web)
+          const rouletteList = Array.isArray(bd.rouletteRedemptions) ? bd.rouletteRedemptions : [];
+          if (Number(bd.rouletteSpent || 0) > 0 || rouletteList.length > 0) {
+            const spacesCnt = Number(bd.rouletteSpacesCount || 0);
+            const spacesLabel = spacesCnt > 0 ? ` (${spacesCnt} ${spacesCnt === 1 ? 'espacio' : 'espacios'})` : '';
+            const rouletteHtml = rouletteList.length > 0 ? `
+              <div id="roulette-breakdown-list" style="display:none; width:100%; padding: 8px 12px; background: rgba(0,0,0,0.3); border-radius: 8px; margin-top: 8px; font-size: 0.9em; box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);">
+                ${renderRedemptionRows(rouletteList)}
+              </div>
+            ` : '';
+            lines.push(`
+              <div class="genre-chip" style="flex-direction: column; align-items: stretch; height: auto; padding: 10px 15px;">
+                <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
+                  <span style="display:flex; align-items:center; gap:10px;">
+                    🎡 Ruleta${spacesLabel}
+                    ${rouletteList.length > 0 ? `<button onclick="const list = document.getElementById('roulette-breakdown-list'); list.style.display = list.style.display === 'none' ? 'block' : 'none'; this.textContent = list.style.display === 'none' ? '+' : '-';" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.1); color:white; border-radius:6px; width:24px; height:24px; display:flex; align-items:center; justify-content:center; cursor:pointer; transition: all 0.2s ease; font-weight:bold;">+</button>` : ''}
+                  </span>
+                  <span class="pts-val-red" style="font-weight:bold;">-${Number(bd.rouletteSpent || 0)} pts</span>
+                </div>
+                ${rouletteHtml}
+              </div>
+            `);
+          }
+
+          // Canjes de otras recompensas (NEXT, 2 Canciones, VIP, etc.)
+          const otherList = Array.isArray(bd.otherRedemptions) ? bd.otherRedemptions : [];
+          if (Number(bd.otherRedemptionsSpent || 0) > 0 || otherList.length > 0) {
+            const rHtml = otherList.length > 0 ? `
+              <div id="redemption-breakdown-list" style="display:none; width:100%; padding: 8px 12px; background: rgba(0,0,0,0.3); border-radius: 8px; margin-top: 8px; font-size: 0.9em; box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);">
+                ${renderRedemptionRows(otherList)}
+              </div>
+            ` : '';
 
             lines.push(`
               <div class="genre-chip" style="flex-direction: column; align-items: stretch; height: auto; padding: 10px 15px;">
                 <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
                   <span style="display:flex; align-items:center; gap:10px;">
                     🛒 Canje de Recompensas
-                    ${rList.length > 0 ? `<button onclick="const list = document.getElementById('redemption-breakdown-list'); list.style.display = list.style.display === 'none' ? 'block' : 'none'; this.textContent = list.style.display === 'none' ? '+' : '-';" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.1); color:white; border-radius:6px; width:24px; height:24px; display:flex; align-items:center; justify-content:center; cursor:pointer; transition: all 0.2s ease; font-weight:bold;">+</button>` : ''}
+                    ${otherList.length > 0 ? `<button onclick="const list = document.getElementById('redemption-breakdown-list'); list.style.display = list.style.display === 'none' ? 'block' : 'none'; this.textContent = list.style.display === 'none' ? '+' : '-';" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.1); color:white; border-radius:6px; width:24px; height:24px; display:flex; align-items:center; justify-content:center; cursor:pointer; transition: all 0.2s ease; font-weight:bold;">+</button>` : ''}
                   </span>
-                  <span class="pts-val-red" style="font-weight:bold;">-${Number(bd.redemptionsSpent || 0)} pts</span>
+                  <span class="pts-val-red" style="font-weight:bold;">-${Number(bd.otherRedemptionsSpent || 0)} pts</span>
                 </div>
                 ${rHtml}
               </div>

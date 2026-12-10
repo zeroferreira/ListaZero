@@ -5189,6 +5189,11 @@ async function mergeTwoUsers(sourceKey, targetKey) {
         const srcQuiereCount = Number(srcData.quiereCount || 0);
         const srcQuiereCoins = Number(srcData.totalQuiereCoins || 0);
         const srcSessionLikes = Number(srcData.sessionLikes || 0);
+        const srcLudoSpins = Number(srcData.totalLudoSpins || 0);
+        const srcLudoBet = Number(srcData.totalLudoBet || 0);
+        const srcLudoPayout = Number(srcData.totalLudoPayout || 0);
+        const srcLudoNet = Number(srcData.totalLudoNet || 0);
+        const srcRecentLudo = Array.isArray(srcData.recentLudoSpins) ? srcData.recentLudoSpins : [];
         
         if (tgtSnap.exists()) {
             const tgtData = tgtSnap.data() || {};
@@ -5232,6 +5237,24 @@ async function mergeTwoUsers(sourceKey, targetKey) {
             updateData.totalLikesPoints = Number(tgtData.totalLikesPoints || 0) + srcLikesPts;
             updateData.totalPoints = Number(tgtData.totalPoints || 0) + srcPoints;
             updateData.sessionLikes = Number(tgtData.sessionLikes || 0) + srcSessionLikes;
+            updateData.totalLudoSpins = Number(tgtData.totalLudoSpins || 0) + srcLudoSpins;
+            updateData.totalLudoBet = Number(tgtData.totalLudoBet || 0) + srcLudoBet;
+            updateData.totalLudoPayout = Number(tgtData.totalLudoPayout || 0) + srcLudoPayout;
+            updateData.totalLudoNet = Number(tgtData.totalLudoNet || 0) + srcLudoNet;
+            const tgtRecentLudo = Array.isArray(tgtData.recentLudoSpins) ? tgtData.recentLudoSpins : [];
+            if (srcRecentLudo.length > 0 || tgtRecentLudo.length > 0) {
+                const seenSpinIds = new Set();
+                updateData.recentLudoSpins = [...tgtRecentLudo, ...srcRecentLudo]
+                    .filter(item => {
+                        if (!item || typeof item !== 'object') return false;
+                        const k = item.id || `${item.ts || 0}_${item.bet || 0}_${item.payout || 0}`;
+                        if (seenSpinIds.has(k)) return false;
+                        seenSpinIds.add(k);
+                        return true;
+                    })
+                    .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0))
+                    .slice(0, 30);
+            }
             
             // Fusionar objeto gamification
             if (srcData.gamification || tgtData.gamification) {
@@ -6681,6 +6704,17 @@ function setupListeners() {
 
                         // Tirada y resumen deterministas fuera de runTransaction para idempotencia ante reintentos
                         const result = rollLudoSlots(requestedBet);
+                        const spinTsMs = Date.now();
+                        const spinRecord = {
+                            id: notifRef.id,
+                            bet: requestedBet,
+                            payout: result.payout,
+                            netDelta: result.netDelta,
+                            multiplier: result.multiplier,
+                            tier: result.tier,
+                            reels: result.reels,
+                            ts: spinTsMs
+                        };
                         const resultSummary = result.payout > 0
                             ? `🎰 @${displayNameBest} ${result.icons.join('')} ganó +${result.payout} pts (apuesta ${requestedBet}, x${result.multiplier})`
                             : `🎰 @${displayNameBest} ${result.icons.join('')} sin premio (-${requestedBet} pts)`;
@@ -6699,9 +6733,20 @@ function setupListeners() {
                             }
 
                             const newTotalPoints = Math.max(0, currentPoints - requestedBet + result.payout);
+                            const prevLudoSpins = Math.max(0, Math.floor(Number(userData.totalLudoSpins || 0)));
+                            const prevLudoBet = Math.max(0, Math.floor(Number(userData.totalLudoBet || 0)));
+                            const prevLudoPayout = Math.max(0, Math.floor(Number(userData.totalLudoPayout || 0)));
+                            const prevLudoNet = Number.isFinite(Number(userData.totalLudoNet)) ? Math.round(Number(userData.totalLudoNet)) : 0;
+                            const prevRecentSpins = Array.isArray(userData.recentLudoSpins) ? userData.recentLudoSpins : [];
+                            const nextRecentSpins = [spinRecord, ...prevRecentSpins.filter(x => x && x.id !== spinRecord.id)].slice(0, 30);
 
                             tx.set(userRef, {
                                 totalPoints: newTotalPoints,
+                                totalLudoSpins: prevLudoSpins + 1,
+                                totalLudoBet: prevLudoBet + requestedBet,
+                                totalLudoPayout: prevLudoPayout + result.payout,
+                                totalLudoNet: prevLudoNet + result.netDelta,
+                                recentLudoSpins: nextRecentSpins,
                                 lastActiveAt: serverTimestamp(),
                                 updatedAt: serverTimestamp()
                             }, { merge: true });
@@ -6718,6 +6763,7 @@ function setupListeners() {
 
                             tx.set(notifRef, {
                                 type: 'ludo_spin',
+                                userKey: userKey,
                                 user: displayNameBest,
                                 uniqueId: tiktokHandle,
                                 profilePic: profilePic || '',
