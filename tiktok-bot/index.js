@@ -162,7 +162,7 @@ try {
     SocketIOServer = null;
 }
 
-let initializeApp, getFirestore, collection, addDoc, serverTimestamp, doc, getDoc, getDocs, updateDoc, query, where, limit, writeBatch;
+let initializeApp, getFirestore, collection, addDoc, serverTimestamp, doc, getDoc, getDocFromServer, getDocs, updateDoc, query, where, limit, writeBatch, runTransaction;
 try {
     ({ initializeApp } = require('firebase/app'));
 } catch (e) {
@@ -232,6 +232,7 @@ const {
     getFirestore: getFirestoreFn, 
     doc: docFn, 
     getDoc: getDocFn, 
+    getDocFromServer: getDocFromServerFn,
     setDoc: setDocFn, 
     updateDoc: updateDocFn, 
     arrayUnion, 
@@ -245,7 +246,8 @@ const {
     getDocs: getDocsFn,
     deleteDoc,
     increment,
-    writeBatch: writeBatchFn
+    writeBatch: writeBatchFn,
+    runTransaction: runTransactionFn
 } = require('firebase/firestore');
 
 const { getDatabase, ref, set: rtdbSet } = require('firebase/database');
@@ -353,6 +355,7 @@ function maskLiveCode(code) {
 getFirestore = getFirestoreFn; // RESTORED
 doc = docFn;
 getDoc = getDocFn;
+getDocFromServer = getDocFromServerFn;
 updateDoc = updateDocInterceptor;
 collection = collectionFn;
 addDoc = addDocFn;
@@ -362,6 +365,17 @@ where = whereFn;
 getDocs = getDocsFn;
 limit = require('firebase/firestore').limit;
 writeBatch = writeBatchFn;
+runTransaction = runTransactionFn;
+
+// Lectura autoritativa desde servidor para evitar falsos "0 pts" cuando un setDoc(..., { merge: true }) parcial está en caché local
+async function getUserStatsFresh(userRef) {
+    if (typeof getDocFromServer === 'function') {
+        try {
+            return await getDocFromServer(userRef);
+        } catch (_) {}
+    }
+    return await getDoc(userRef);
+}
 
 // La inicialización de Firebase DB Principal se realiza tras cargar el perfil activo (ver más abajo)
 // -----------------------------------
@@ -6050,7 +6064,7 @@ function setupListeners() {
                                 const resolved = await getCanonicalUserKey(userId, displayName);
                                 const userKey = resolved.userKey || userId;
                                 const userRef = doc(db, 'userStats', userKey);
-                                const userSnap = await getDoc(userRef);
+                                const userSnap = await getUserStatsFresh(userRef);
                                 let points = 0;
                                 if (userSnap.exists()) {
                                     points = Number(userSnap.data().totalPoints) || 0;
@@ -6153,7 +6167,7 @@ function setupListeners() {
             
             try {
                 if (db && typeof getDoc === 'function' && typeof doc === 'function') {
-                    const snap = await getDoc(doc(db, 'userStats', key));
+                    const snap = await getUserStatsFresh(doc(db, 'userStats', key));
                     let pts = 0;
                     if (snap.exists()) {
                         const d = snap.data();
@@ -6336,7 +6350,7 @@ function setupListeners() {
                     return;
                 }
 
-                if (!db || typeof getDoc !== 'function' || typeof doc !== 'function' || typeof collection !== 'function' || typeof writeBatch !== 'function') {
+                if (!db || typeof getDoc !== 'function' || typeof doc !== 'function' || typeof collection !== 'function' || typeof runTransaction !== 'function') {
                     console.warn(`⚠️ [${cmdLabel}] Firestore no disponible para procesar ticket de @${displayName || userId}`);
                     return;
                 }
@@ -6426,30 +6440,6 @@ function setupListeners() {
 
                     const nextCost = Math.round(baseCost * (1 + ROULETTE_TICKET_STEP_PCT * alreadyBought));
 
-                    const userRef = doc(db, 'userStats', userKey);
-                    const userSnap = await getDoc(userRef);
-                    const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
-                    const rawPoints = Number(userData.totalPoints || 0);
-                    const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
-
-                    if (currentPoints < nextCost) {
-                        await handleRouletteTicketDenied({
-                            userKey,
-                            displayNameBest,
-                            tiktokHandle,
-                            profilePic,
-                            reason: 'insufficient_points',
-                            currentPoints,
-                            nextCost,
-                            alreadyBought,
-                            spinsRequested: spinsToAdd,
-                            remainingSlots,
-                            localDayKey,
-                            roundId: activeRoundId
-                        });
-                        return;
-                    }
-
                     // Re-verificar en fresco que la ruleta siga activa, no esté girando y siga en la misma ronda justo antes de cobrar
                     const freshLiveState = await getRouletteLiveStateForTicket({ fresh: true });
                     if (!freshLiveState.active) {
@@ -6463,7 +6453,7 @@ function setupListeners() {
                             tiktokHandle,
                             profilePic,
                             reason: 'wheel_spinning',
-                            currentPoints,
+                            currentPoints: 0,
                             nextCost,
                             alreadyBought,
                             spinsRequested: spinsToAdd,
@@ -6479,87 +6469,116 @@ function setupListeners() {
                         return;
                     }
 
-                    const newTotalPoints = Math.max(0, currentPoints - nextCost);
                     const ticketNumber = alreadyBought + spinsToAdd;
                     const priceStepPct = Math.round(ROULETTE_TICKET_STEP_PCT * alreadyBought * 100);
                     const nowIso = new Date().toISOString();
 
-                    const batch = writeBatch(db);
-
-                    // a) Documento en rewardRequests compatible con lista.js y roulette.js (vigencia: 1 ruleta)
+                    // Pre-generar referencias fuera de runTransaction para idempotencia ante reintentos
+                    const userRef = doc(db, 'userStats', userKey);
+                    const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(db, 'userStats', tiktokHandle) : null;
                     const reqRef = doc(collection(db, 'rewardRequests'));
-                    batch.set(reqRef, {
-                        id: reqRef.id,
-                        userId: displayNameBest,
-                        displayName: displayNameBest,
-                        userKey: userKey,
-                        tiktokId: tiktokHandle,
-                        profilePic: profilePic || '',
-                        rewardId: rewardId,
-                        rewardName: ticketRewardName,
-                        cost: nextCost,
-                        ticketNumber: ticketNumber,
-                        maxTickets: MAX_ROULETTE_TICKETS_PER_ROUND,
-                        priceStepPct: priceStepPct,
-                        status: 'approved',
-                        autoApproved: true,
-                        processedAt: nowIso,
-                        timestamp: nowIso,
-                        description: `Compra de ${spinsToAdd === 1 ? '1 espacio' : `${spinsToAdd} espacios`} para esta ruleta mediante ${cmdLabel} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_ROUND}, ${nextCost} pts · válido 1 ruleta).`,
-                        day: localDayKey,
-                        rouletteRoundId: finalRoundId,
-                        rouletteTicketScope: 'single_round',
-                        rouletteSpinsTotal: spinsToAdd,
-                        rouletteSpinsRemaining: spinsToAdd,
-                        source: 'tiktok_chat'
+                    const notifRef = doc(collection(db, 'notifications'));
+
+                    // Transacción atómica en servidor: garantiza saldo real (nunca caché local parcial de 0 pts) y cero pérdida de puntos por likes/regalos concurrentes
+                    const txResult = await runTransaction(db, async (tx) => {
+                        const userSnap = await tx.get(userRef);
+                        const tiktokUserSnap = tiktokUserRef ? await tx.get(tiktokUserRef) : null;
+
+                        const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
+                        const rawPoints = Number(userData.totalPoints || 0);
+                        const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
+
+                        if (currentPoints < nextCost) {
+                            return { ok: false, currentPoints };
+                        }
+
+                        const newTotalPoints = Math.max(0, currentPoints - nextCost);
+
+                        // a) Documento en rewardRequests compatible con lista.js y roulette.js (vigencia: 1 ruleta)
+                        tx.set(reqRef, {
+                            id: reqRef.id,
+                            userId: displayNameBest,
+                            displayName: displayNameBest,
+                            userKey: userKey,
+                            tiktokId: tiktokHandle,
+                            profilePic: profilePic || '',
+                            rewardId: rewardId,
+                            rewardName: ticketRewardName,
+                            cost: nextCost,
+                            ticketNumber: ticketNumber,
+                            maxTickets: MAX_ROULETTE_TICKETS_PER_ROUND,
+                            priceStepPct: priceStepPct,
+                            status: 'approved',
+                            autoApproved: true,
+                            processedAt: nowIso,
+                            timestamp: nowIso,
+                            description: `Compra de ${spinsToAdd === 1 ? '1 espacio' : `${spinsToAdd} espacios`} para esta ruleta mediante ${cmdLabel} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_ROUND}, ${nextCost} pts · válido 1 ruleta).`,
+                            day: localDayKey,
+                            rouletteRoundId: finalRoundId,
+                            rouletteTicketScope: 'single_round',
+                            rouletteSpinsTotal: spinsToAdd,
+                            rouletteSpinsRemaining: spinsToAdd,
+                            source: 'tiktok_chat'
+                        });
+
+                        // b) Actualizar saldo en userStats/<userKey> (y en userStats/<tiktokHandle> si existe)
+                        tx.set(userRef, {
+                            totalPoints: newTotalPoints,
+                            lastActiveAt: serverTimestamp(),
+                            updatedAt: serverTimestamp()
+                        }, { merge: true });
+
+                        let syncedTiktokHandle = false;
+                        if (tiktokUserRef && tiktokUserSnap && typeof tiktokUserSnap.exists === 'function' && tiktokUserSnap.exists()) {
+                            tx.set(tiktokUserRef, {
+                                totalPoints: newTotalPoints,
+                                lastActiveAt: serverTimestamp(),
+                                updatedAt: serverTimestamp()
+                            }, { merge: true });
+                            syncedTiktokHandle = true;
+                        }
+
+                        // c) Notificación visual en notifications (mostrada en verde bajo el nombre en la ruleta)
+                        tx.set(notifRef, {
+                            type: 'reward',
+                            subtype: 'roulette_ticket',
+                            rewardId: rewardId,
+                            spinsAdded: spinsToAdd,
+                            user: displayNameBest,
+                            uniqueId: tiktokHandle,
+                            profilePic: profilePic || '',
+                            points: -nextCost,
+                            cost: nextCost,
+                            remainingPoints: newTotalPoints,
+                            ticketNumber: ticketNumber,
+                            maxTickets: MAX_ROULETTE_TICKETS_PER_ROUND,
+                            roundId: finalRoundId,
+                            message: `✓ @${displayNameBest} +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_ROUND} · esta ruleta) · -${nextCost} pts`,
+                            timestamp: serverTimestamp()
+                        });
+
+                        return { ok: true, currentPoints, newTotalPoints, syncedTiktokHandle };
                     });
 
-                    // b) Actualizar saldo en userStats/<userKey> (y en userStats/<tiktokHandle> si existe)
-                    batch.set(userRef, {
-                        totalPoints: newTotalPoints,
-                        lastActiveAt: serverTimestamp(),
-                        updatedAt: serverTimestamp()
-                    }, { merge: true });
-
-                    let syncedTiktokHandle = false;
-                    if (tiktokHandle && tiktokHandle !== userKey) {
-                        try {
-                            const tiktokUserRef = doc(db, 'userStats', tiktokHandle);
-                            const tiktokUserSnap = await getDoc(tiktokUserRef);
-                            if (tiktokUserSnap && typeof tiktokUserSnap.exists === 'function' && tiktokUserSnap.exists()) {
-                                batch.set(tiktokUserRef, {
-                                    totalPoints: newTotalPoints,
-                                    lastActiveAt: serverTimestamp(),
-                                    updatedAt: serverTimestamp()
-                                }, { merge: true });
-                                syncedTiktokHandle = true;
-                            }
-                        } catch (syncHandleErr) {
-                            console.warn(`⚠️ [${cmdLabel}] No se pudo verificar userStats/${tiktokHandle}:`, syncHandleErr.message);
-                        }
+                    if (!txResult || !txResult.ok) {
+                        await handleRouletteTicketDenied({
+                            userKey,
+                            displayNameBest,
+                            tiktokHandle,
+                            profilePic,
+                            reason: 'insufficient_points',
+                            currentPoints: (txResult && Number.isFinite(txResult.currentPoints)) ? txResult.currentPoints : 0,
+                            nextCost,
+                            alreadyBought,
+                            spinsRequested: spinsToAdd,
+                            remainingSlots,
+                            localDayKey,
+                            roundId: finalRoundId
+                        });
+                        return;
                     }
 
-                    // c) Notificación visual en notifications (mostrada en verde bajo el nombre en la ruleta)
-                    const notifRef = doc(collection(db, 'notifications'));
-                    batch.set(notifRef, {
-                        type: 'reward',
-                        subtype: 'roulette_ticket',
-                        rewardId: rewardId,
-                        spinsAdded: spinsToAdd,
-                        user: displayNameBest,
-                        uniqueId: tiktokHandle,
-                        profilePic: profilePic || '',
-                        points: -nextCost,
-                        cost: nextCost,
-                        remainingPoints: newTotalPoints,
-                        ticketNumber: ticketNumber,
-                        maxTickets: MAX_ROULETTE_TICKETS_PER_ROUND,
-                        roundId: finalRoundId,
-                        message: `✓ @${displayNameBest} +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_ROUND} · esta ruleta) · -${nextCost} pts`,
-                        timestamp: serverTimestamp()
-                    });
-
-                    await batch.commit();
+                    const { currentPoints, newTotalPoints, syncedTiktokHandle } = txResult;
 
                     // Limpiar estado anti-spam al concretar una compra exitosa
                     rouletteDeniedSpamMap.delete(userKey);
@@ -6595,7 +6614,7 @@ function setupListeners() {
                     return;
                 }
 
-                if (!db || typeof getDoc !== 'function' || typeof doc !== 'function' || typeof collection !== 'function' || typeof writeBatch !== 'function') {
+                if (!db || typeof getDoc !== 'function' || typeof doc !== 'function' || typeof collection !== 'function' || typeof runTransaction !== 'function') {
                     console.warn(`⚠️ [!zr ludo] Firestore no disponible para @${displayName || userId}`);
                     return;
                 }
@@ -6657,12 +6676,67 @@ function setupListeners() {
                         if ((nowInQueue - prevPlay) < cooldownSec * 1000) return;
 
                         const userRef = doc(db, 'userStats', userKey);
-                        const userSnap = await getDoc(userRef);
-                        const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
-                        const rawPoints = Number(userData.totalPoints || 0);
-                        const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
+                        const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(db, 'userStats', tiktokHandle) : null;
+                        const notifRef = doc(collection(db, 'notifications'));
 
-                        if (currentPoints < requestedBet) {
+                        // Tirada y resumen deterministas fuera de runTransaction para idempotencia ante reintentos
+                        const result = rollLudoSlots(requestedBet);
+                        const resultSummary = result.payout > 0
+                            ? `🎰 @${displayNameBest} ${result.icons.join('')} ganó +${result.payout} pts (apuesta ${requestedBet}, x${result.multiplier})`
+                            : `🎰 @${displayNameBest} ${result.icons.join('')} sin premio (-${requestedBet} pts)`;
+
+                        // Transacción atómica en servidor: evita falsos "0 pts" por caché local de setDoc(merge) y protege puntos de likes/regalos concurrentes
+                        const txResult = await runTransaction(db, async (tx) => {
+                            const userSnap = await tx.get(userRef);
+                            const tiktokUserSnap = tiktokUserRef ? await tx.get(tiktokUserRef) : null;
+
+                            const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
+                            const rawPoints = Number(userData.totalPoints || 0);
+                            const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
+
+                            if (currentPoints < requestedBet) {
+                                return { ok: false, currentPoints };
+                            }
+
+                            const newTotalPoints = Math.max(0, currentPoints - requestedBet + result.payout);
+
+                            tx.set(userRef, {
+                                totalPoints: newTotalPoints,
+                                lastActiveAt: serverTimestamp(),
+                                updatedAt: serverTimestamp()
+                            }, { merge: true });
+
+                            let syncedTiktokHandle = false;
+                            if (tiktokUserRef && tiktokUserSnap && typeof tiktokUserSnap.exists === 'function' && tiktokUserSnap.exists()) {
+                                tx.set(tiktokUserRef, {
+                                    totalPoints: newTotalPoints,
+                                    lastActiveAt: serverTimestamp(),
+                                    updatedAt: serverTimestamp()
+                                }, { merge: true });
+                                syncedTiktokHandle = true;
+                            }
+
+                            tx.set(notifRef, {
+                                type: 'ludo_spin',
+                                user: displayNameBest,
+                                uniqueId: tiktokHandle,
+                                profilePic: profilePic || '',
+                                bet: requestedBet,
+                                payout: result.payout,
+                                netDelta: result.netDelta,
+                                multiplier: result.multiplier,
+                                tier: result.tier,
+                                reels: result.reels,
+                                remainingPoints: newTotalPoints,
+                                message: resultSummary,
+                                timestamp: serverTimestamp()
+                            });
+
+                            return { ok: true, currentPoints, newTotalPoints, syncedTiktokHandle };
+                        });
+
+                        if (!txResult || !txResult.ok) {
+                            const realPts = (txResult && Number.isFinite(txResult.currentPoints)) ? txResult.currentPoints : 0;
                             await emitLudoDenied({
                                 userKey,
                                 displayNameBest,
@@ -6670,61 +6744,12 @@ function setupListeners() {
                                 profilePic,
                                 bet: requestedBet,
                                 reason: 'insufficient_points',
-                                message: `✕ Puntos insuficientes (${currentPoints}/${requestedBet} pts)`
+                                message: `✕ Puntos insuficientes (${realPts}/${requestedBet} pts)`
                             });
                             return;
                         }
 
-                        const result = rollLudoSlots(requestedBet);
-                        const newTotalPoints = Math.max(0, currentPoints - requestedBet + result.payout);
-
-                        const batch = writeBatch(db);
-                        batch.set(userRef, {
-                            totalPoints: newTotalPoints,
-                            lastActiveAt: serverTimestamp(),
-                            updatedAt: serverTimestamp()
-                        }, { merge: true });
-
-                        let syncedTiktokHandle = false;
-                        if (tiktokHandle && tiktokHandle !== userKey) {
-                            try {
-                                const tiktokUserRef = doc(db, 'userStats', tiktokHandle);
-                                const tiktokUserSnap = await getDoc(tiktokUserRef);
-                                if (tiktokUserSnap && typeof tiktokUserSnap.exists === 'function' && tiktokUserSnap.exists()) {
-                                    batch.set(tiktokUserRef, {
-                                        totalPoints: newTotalPoints,
-                                        lastActiveAt: serverTimestamp(),
-                                        updatedAt: serverTimestamp()
-                                    }, { merge: true });
-                                    syncedTiktokHandle = true;
-                                }
-                            } catch (syncErr) {
-                                console.warn(`⚠️ [!zr ludo] Error verificando userStats/${tiktokHandle}:`, syncErr.message);
-                            }
-                        }
-
-                        const notifRef = doc(collection(db, 'notifications'));
-                        const resultSummary = result.payout > 0
-                            ? `🎰 @${displayNameBest} ${result.icons.join('')} ganó +${result.payout} pts (apuesta ${requestedBet}, x${result.multiplier})`
-                            : `🎰 @${displayNameBest} ${result.icons.join('')} sin premio (-${requestedBet} pts)`;
-
-                        batch.set(notifRef, {
-                            type: 'ludo_spin',
-                            user: displayNameBest,
-                            uniqueId: tiktokHandle,
-                            profilePic: profilePic || '',
-                            bet: requestedBet,
-                            payout: result.payout,
-                            netDelta: result.netDelta,
-                            multiplier: result.multiplier,
-                            tier: result.tier,
-                            reels: result.reels,
-                            remainingPoints: newTotalPoints,
-                            message: resultSummary,
-                            timestamp: serverTimestamp()
-                        });
-
-                        await batch.commit();
+                        const { currentPoints, newTotalPoints, syncedTiktokHandle } = txResult;
 
                         if (ludoCooldownMap.size > 3000) {
                             const oldest = ludoCooldownMap.keys().next().value;
