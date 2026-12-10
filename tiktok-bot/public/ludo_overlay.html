@@ -31,7 +31,8 @@
     html, body {
       width: 100%;
       height: 100%;
-      background: transparent;
+      background: transparent !important;
+      background-color: rgba(0, 0, 0, 0) !important;
       overflow: hidden;
       font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
       color: #ffffff;
@@ -39,9 +40,10 @@
       text-rendering: geometricPrecision;
     }
 
-    /* Ultra HD 2x Retina Mode (?hd=2) */
-    body.hd-2x {
+    /* Ultra HD 2x Retina Mode (?hd=2) — zoom solo en el widget para evitar desborde en Chromium/OBS CEF */
+    body.hd-2x .ludo-bar-wrap {
       zoom: 2;
+      width: min(1020px, calc(50vw - 24px));
     }
 
     .stage {
@@ -70,18 +72,24 @@
       position: relative;
       width: min(1020px, 100%);
       opacity: 0;
+      visibility: hidden;
       transform: translate3d(0, -26px, 0) scale(0.95);
-      filter: drop-shadow(0 16px 36px rgba(0, 0, 0, 0.72));
       transition:
         opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-        transform 0.44s cubic-bezier(0.34, 1.56, 0.64, 1);
+        transform 0.44s cubic-bezier(0.34, 1.56, 0.64, 1),
+        visibility 0s linear 0.38s;
       will-change: transform, opacity;
       z-index: 10;
     }
 
     .ludo-bar-wrap.visible {
       opacity: 1;
+      visibility: visible;
       transform: translate3d(0, 0, 0) scale(1);
+      transition:
+        opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.44s cubic-bezier(0.34, 1.56, 0.64, 1),
+        visibility 0s linear 0s;
     }
 
     .ludo-bar-wrap.state-jackpot {
@@ -200,10 +208,8 @@
       align-items: center;
       position: relative;
       border-radius: 999px;
-      background: rgba(8, 10, 22, 0.76);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      backdrop-filter: blur(14px) saturate(150%);
-      -webkit-backdrop-filter: blur(14px) saturate(150%);
+      background: rgba(8, 10, 22, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
       transition: border-color 0.28s ease, box-shadow 0.28s ease, background 0.28s ease;
     }
@@ -242,6 +248,11 @@
       white-space: nowrap;
       will-change: transform;
       animation: ludoMarqueeRtl 13s linear infinite;
+      animation-play-state: paused;
+    }
+
+    .ludo-bar-wrap.visible .ludo-marquee-track {
+      animation-play-state: running;
     }
 
     @keyframes ludoMarqueeRtl {
@@ -290,7 +301,7 @@
     /* ── TEMA: MINIMALISTA PURO (Rectángulo fino SOLO detrás del cartel arriba + Figuras 100% libres) ── */
     body[data-theme="minimal"] {
       --ludo-reel-h: 78px;
-      --ludo-reel-w: 78px;
+      --ludo-reel-w: 94px;
     }
     body[data-theme="minimal"] .ludo-bar {
       flex-direction: column;
@@ -305,7 +316,7 @@
       display: flex;
     }
     body[data-theme="minimal"] .reels-cabinet {
-      gap: 26px;
+      gap: 12px;
     }
     body[data-theme="minimal"] .reel-mult {
       display: none;
@@ -314,7 +325,7 @@
     /* ── TEMA: CINTA CINEMATOGRÁFICA (Rectángulo degradado fino SOLO detrás del texto + Figuras 100% libres) ── */
     body[data-theme="ticker"] {
       --ludo-reel-h: 78px;
-      --ludo-reel-w: 78px;
+      --ludo-reel-w: 94px;
     }
     body[data-theme="ticker"] .ludo-bar {
       flex-direction: column;
@@ -328,14 +339,14 @@
     body[data-theme="ticker"] .ludo-marquee-bar {
       display: flex;
       border-radius: 10px;
-      background: linear-gradient(90deg, rgba(9, 11, 24, 0.15) 0%, rgba(12, 16, 36, 0.84) 16%, rgba(12, 16, 36, 0.84) 84%, rgba(9, 11, 24, 0.15) 100%);
+      background: linear-gradient(90deg, rgba(9, 11, 24, 0.15) 0%, rgba(12, 16, 36, 0.86) 16%, rgba(12, 16, 36, 0.86) 84%, rgba(9, 11, 24, 0.15) 100%);
       border-left: none;
       border-right: none;
       border-top: 1px solid rgba(56, 189, 248, 0.4);
       border-bottom: 1px solid rgba(236, 72, 153, 0.4);
     }
     body[data-theme="ticker"] .reels-cabinet {
-      gap: 24px;
+      gap: 12px;
     }
     body[data-theme="ticker"] .reel-mult {
       display: none;
@@ -657,6 +668,11 @@
       top: 0;
       left: 0;
       width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      font-size: 0;
+      line-height: 0;
       will-change: transform;
       transform: translate3d(0, 0, 0);
     }
@@ -664,6 +680,7 @@
     .reel-cell {
       width: var(--ludo-reel-w);
       height: var(--ludo-reel-h);
+      flex: 0 0 var(--ludo-reel-h);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -679,29 +696,29 @@
     }
 
     .reel-logo-wrap {
-      width: 56px;
-      height: 56px;
+      width: 52px;
+      height: 52px;
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
       position: relative;
-      filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.72));
+      filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.72));
     }
 
     .reel-logo-img {
-      width: 54px;
-      height: 54px;
+      width: 50px;
+      height: 50px;
       border-radius: 50%;
       object-fit: cover;
       border: 2px solid #fde047;
-      box-shadow: 0 0 14px rgba(250, 204, 21, 0.65), inset 0 0 6px rgba(255, 255, 255, 0.3);
+      box-shadow: 0 0 12px rgba(250, 204, 21, 0.65), inset 0 0 6px rgba(255, 255, 255, 0.3);
       display: block;
     }
 
     .reel-logo-svg {
-      width: 56px;
-      height: 56px;
+      width: 52px;
+      height: 52px;
       display: block;
     }
 
@@ -737,6 +754,9 @@
       z-index: 50;
       pointer-events: auto;
     }
+    body.is-preview .stage {
+      padding: 8px 16px 48px;
+    }
     body.is-preview .preview-controls {
       display: flex;
     }
@@ -759,13 +779,26 @@
 
     /* Compact responsive scaling for narrower preview iframes */
     @media (max-width: 720px) {
-      :root {
-        --ludo-reel-h: 76px;
-        --ludo-reel-w: 66px;
+      :root,
+      body[data-theme="minimal"],
+      body[data-theme="ticker"] {
+        --ludo-reel-h: 68px;
+        --ludo-reel-w: 80px;
       }
       .ludo-bar {
-        height: 106px;
-        padding: 10px 12px;
+        height: auto;
+        min-height: 98px;
+        padding: 6px 10px;
+        gap: 10px;
+      }
+      body[data-theme="minimal"] .ludo-bar,
+      body[data-theme="ticker"] .ludo-bar {
+        min-height: 100px;
+        padding: 4px 6px;
+        gap: 6px;
+      }
+      body[data-theme="minimal"] .reels-cabinet,
+      body[data-theme="ticker"] .reels-cabinet {
         gap: 10px;
       }
       .user-avatar-wrap {
@@ -790,12 +823,12 @@
         font-size: 36px;
       }
       .reel-logo-wrap, .reel-logo-svg {
-        width: 46px;
-        height: 46px;
-      }
-      .reel-logo-img {
         width: 44px;
         height: 44px;
+      }
+      .reel-logo-img {
+        width: 42px;
+        height: 42px;
       }
     }
   </style>
@@ -818,7 +851,7 @@
           <div class="info-text-box">
             <div class="user-avatar-wrap">
               <div class="user-avatar-ring"></div>
-              <img id="ludo-avatar" class="user-avatar" src="" alt="Jugador">
+              <img id="ludo-avatar" class="user-avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Jugador" referrerpolicy="no-referrer" decoding="async">
               <span class="user-slot-tag" aria-hidden="true">🎰</span>
             </div>
 
@@ -892,14 +925,21 @@
       const SYMBOL_BY_ID = new Map(SYMBOLS.map(s => [s.id, s]));
       SYMBOL_BY_ID.set('zero', SYMBOLS[0]); // compatibilidad
 
+      const ZEROFM_SVG_BADGE = `<svg class="reel-logo-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="ZERO FM"><circle cx="50" cy="50" r="43.45" stroke="#FFFFFF" stroke-width="5.1"/><circle cx="50" cy="50" r="31.4" stroke="#FFFFFF" stroke-width="3.65"/><g stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="butt"><line x1="50" y1="32.5" x2="50" y2="27.2"/><line x1="50" y1="67.5" x2="50" y2="72.8"/><line x1="61.71" y1="37.0" x2="65.25" y2="33.05"/><line x1="61.71" y1="63.0" x2="65.25" y2="66.95"/><line x1="38.29" y1="37.0" x2="34.75" y2="33.05"/><line x1="38.29" y1="63.0" x2="34.75" y2="66.95"/></g><circle cx="50" cy="50" r="18.0" fill="#FFFFFF"/></svg>`;
+
+      window.__zeroFmFallbackLogo = function (img) {
+        if (!img || !img.parentNode) return;
+        img.onerror = null;
+        img.parentNode.innerHTML = ZEROFM_SVG_BADGE;
+      };
+
       function renderZeroFmLogoHtml() {
         const cleanCustom = String(customLogoUrl || '').trim();
-        const svgBadge = `<svg class="reel-logo-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="ZERO FM"><circle cx="50" cy="50" r="43.45" stroke="#FFFFFF" stroke-width="5.1"/><circle cx="50" cy="50" r="31.4" stroke="#FFFFFF" stroke-width="3.65"/><g stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="butt"><line x1="50" y1="32.5" x2="50" y2="27.2"/><line x1="50" y1="67.5" x2="50" y2="72.8"/><line x1="61.71" y1="37.0" x2="65.25" y2="33.05"/><line x1="61.71" y1="63.0" x2="65.25" y2="66.95"/><line x1="38.29" y1="37.0" x2="34.75" y2="33.05"/><line x1="38.29" y1="63.0" x2="34.75" y2="66.95"/></g><circle cx="50" cy="50" r="18.0" fill="#FFFFFF"/></svg>`;
         if (/^https?:\/\//i.test(cleanCustom) || /^data:image\//i.test(cleanCustom)) {
-          const safeSrc = cleanCustom.replace(/"/g, '&quot;');
-          return `<div class="reel-logo-wrap"><img class="reel-logo-img" src="${safeSrc}" alt="ZERO FM" onerror="this.parentNode.innerHTML='${svgBadge.replace(/'/g, "\\'")}'"></div>`;
+          const safeSrc = cleanCustom.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+          return `<div class="reel-logo-wrap"><img class="reel-logo-img" src="${safeSrc}" alt="ZERO FM" referrerpolicy="no-referrer" decoding="async" onerror="window.__zeroFmFallbackLogo(this)"></div>`;
         }
-        return `<div class="reel-logo-wrap">${svgBadge}</div>`;
+        return `<div class="reel-logo-wrap">${ZEROFM_SVG_BADGE}</div>`;
       }
 
       const barWrap = document.getElementById('ludo-bar-wrap');
@@ -1057,29 +1097,39 @@
       let sparkRaf = null;
 
       function resizeSparkCanvas() {
-        sparkCanvas.width = window.innerWidth;
-        sparkCanvas.height = window.innerHeight;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cRect = sparkCanvas.getBoundingClientRect();
+        const cssW = Math.max(1, Math.round(cRect.width || window.innerWidth));
+        const cssH = Math.max(1, Math.round(cRect.height || window.innerHeight));
+        sparkCanvas.width = Math.round(cssW * dpr);
+        sparkCanvas.height = Math.round(cssH * dpr);
+        sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
       resizeSparkCanvas();
       window.addEventListener('resize', resizeSparkCanvas);
 
       function launchSparks(isJackpot) {
+        const cRect = sparkCanvas.getBoundingClientRect();
         const rect = barWrap.getBoundingClientRect();
         const count = isJackpot ? 95 : 46;
         const colors = isJackpot
           ? ['#fde047', '#f59e0b', '#ec4899', '#38bdf8', '#ffffff']
           : ['#34d399', '#38bdf8', '#fde047', '#ffffff'];
 
+        const originLeft = rect.left - cRect.left;
+        const originTop = rect.top - cRect.top;
+        const scaleSpeed = hdScale === 2 ? 1.55 : 1;
+
         for (let i = 0; i < count; i++) {
-          const x = rect.left + Math.random() * rect.width;
-          const y = rect.top + rect.height * (0.2 + Math.random() * 0.6);
+          const x = originLeft + Math.random() * rect.width;
+          const y = originTop + rect.height * (0.2 + Math.random() * 0.6);
           const angle = -Math.PI + Math.random() * Math.PI * 2;
-          const speed = (isJackpot ? 5.5 : 3.6) + Math.random() * 4.5;
+          const speed = ((isJackpot ? 5.5 : 3.6) + Math.random() * 4.5) * scaleSpeed;
           sparks.push({
             x, y,
             vx: Math.cos(angle) * speed,
-            vy: Math.sin(angle) * speed - 1.8,
-            size: (isJackpot ? 3.5 : 2.5) + Math.random() * 4,
+            vy: Math.sin(angle) * speed - 1.8 * scaleSpeed,
+            size: ((isJackpot ? 3.5 : 2.5) + Math.random() * 4) * scaleSpeed,
             color: colors[Math.floor(Math.random() * colors.length)],
             alpha: 1,
             decay: 0.018 + Math.random() * 0.014,
@@ -1091,7 +1141,8 @@
       }
 
       function renderSparks() {
-        sctx.clearRect(0, 0, sparkCanvas.width, sparkCanvas.height);
+        const cRect = sparkCanvas.getBoundingClientRect();
+        sctx.clearRect(0, 0, cRect.width || window.innerWidth, cRect.height || window.innerHeight);
         for (let i = sparks.length - 1; i >= 0; i--) {
           const p = sparks[i];
           p.x += p.vx;
@@ -1119,11 +1170,43 @@
       }
 
       /* ─── Reel Animation Engine (60 FPS GPU translate3d) ─── */
-      function getReelCellHeight() {
-        const val = getComputedStyle(document.documentElement).getPropertyValue('--ludo-reel-h');
-        const parsed = parseFloat(val);
-        return Number.isFinite(parsed) && parsed > 0 ? parsed : 92;
+      const lastReelFinalIndices = [null, null, null];
+
+      function getReelCellHeight(reelIndex = 0) {
+        const strip = reelStrips[reelIndex];
+        const firstCell = strip && strip.firstElementChild;
+        if (firstCell && firstCell.offsetHeight > 0) return firstCell.offsetHeight;
+        const winEl = reelWins[reelIndex];
+        if (winEl && winEl.clientHeight > 0) return winEl.clientHeight;
+        const bodyVal = parseFloat(getComputedStyle(document.body).getPropertyValue('--ludo-reel-h'));
+        if (Number.isFinite(bodyVal) && bodyVal > 0) return bodyVal;
+        const rootVal = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ludo-reel-h'));
+        return Number.isFinite(rootVal) && rootVal > 0 ? rootVal : 78;
       }
+
+      function getReelTargetY(reelIndex, finalIndex) {
+        const strip = reelStrips[reelIndex];
+        const finalCell = strip && strip.children && strip.children[finalIndex];
+        if (finalCell && finalCell.offsetParent === strip && finalCell.offsetHeight > 0) {
+          return -finalCell.offsetTop;
+        }
+        return -(finalIndex * getReelCellHeight(reelIndex));
+      }
+
+      function resnapReelsToFinal() {
+        if (isPlaying) return;
+        for (let i = 0; i < 3; i++) {
+          const idx = lastReelFinalIndices[i];
+          const strip = reelStrips[i];
+          if (idx === null || !strip || !strip.children || !strip.children[idx]) continue;
+          strip.style.transition = 'none';
+          strip.style.transform = `translate3d(0, ${getReelTargetY(i, idx)}px, 0)`;
+        }
+      }
+
+      window.addEventListener('resize', () => {
+        resnapReelsToFinal();
+      });
 
       function resolveSymbol(raw) {
         if (!raw) return SYMBOLS[5];
@@ -1160,12 +1243,12 @@
           const strip = reelStrips[reelIndex];
           const winEl = reelWins[reelIndex];
           const flashEl = reelFlashes[reelIndex];
-          const cellH = getReelCellHeight();
-          const targetY = -(finalIndex * cellH);
+          lastReelFinalIndices[reelIndex] = finalIndex;
 
           winEl.classList.remove('locked', 'winner-reel', 'dim-reel', 'tension');
           winEl.classList.add('spinning');
           void strip.offsetWidth;
+          const targetY = getReelTargetY(reelIndex, finalIndex);
 
           strip.style.transition = `transform ${durationMs}ms cubic-bezier(0.14, 0.92, 0.22, 1.03)`;
           strip.style.transform = `translate3d(0, ${targetY}px, 0)`;
@@ -1202,7 +1285,13 @@
       function enqueueEvent(evt) {
         if (!evt) return;
         if (!ludoOverlayEnabled && !evt.isTest && !isPreview) return;
-        if (eventQueue.length >= 25) eventQueue.shift();
+        // Prioridad 100% a jugadas reales: si ya hay actividad o cola, omitir avisos rojos de error
+        if (evt.type === 'ludo_denied' && (isPlaying || eventQueue.length > 0)) return;
+        if (eventQueue.length >= 60) {
+          const deniedIdx = eventQueue.findIndex(item => item && item.type === 'ludo_denied');
+          if (deniedIdx >= 0) eventQueue.splice(deniedIdx, 1);
+          else eventQueue.shift();
+        }
         eventQueue.push(evt);
         updateQueuePill();
         if (!isPlaying) processQueue();
@@ -1273,10 +1362,16 @@
         barWrap.classList.add('visible', 'state-spinning');
         playSfx('spin');
 
+        // Velocidad adaptativa ("modo turbo" suave) cuando hay 4+ jugadores esperando en cola
+        const isTurboQueue = eventQueue.length >= 4;
+        const d0 = isTurboQueue ? 760 : 1050;
+        const d1 = isTurboQueue ? 1180 : 1650;
+        const d2 = isTension ? (isTurboQueue ? 2150 : 2900) : (isTurboQueue ? 1600 : 2250);
+
         // Start all 3 reels spinning simultaneously with staggered stops
-        const p0 = spinSingleReel(0, idx0, 1050);
-        const p1 = spinSingleReel(1, idx1, 1650);
-        const p2 = spinSingleReel(2, idx2, isTension ? 2900 : 2250);
+        const p0 = spinSingleReel(0, idx0, d0);
+        const p1 = spinSingleReel(1, idx1, d1);
+        const p2 = spinSingleReel(2, idx2, d2);
 
         await p1;
 
@@ -1351,7 +1446,12 @@
           balanceTxt: balText
         });
 
-        const holdMs = tier === 'jackpot' ? 4200 : (payout > 0 ? 3300 : 2500);
+        const isJackpotWin = tier === 'jackpot' || (counts[matchedId] === 3 && multiplier >= 10);
+        const holdMs = isJackpotWin
+          ? 4200
+          : (eventQueue.length >= 4
+              ? (payout > 0 ? 1800 : 1350)
+              : (payout > 0 ? 3300 : 2500));
         await new Promise(r => setTimeout(r, holdMs));
       }
 
@@ -1374,7 +1474,7 @@
           }
 
           if (eventQueue.length > 0) {
-            await new Promise(r => setTimeout(r, 320));
+            await new Promise(r => setTimeout(r, eventQueue.length >= 4 ? 160 : 320));
           }
         }
 
@@ -1442,6 +1542,7 @@
           const cfg = data.payload;
           if (!urlTheme && cfg.ludoTheme) {
             document.body.setAttribute('data-theme', String(cfg.ludoTheme));
+            requestAnimationFrame(resnapReelsToFinal);
           }
           if (!urlLogo && typeof cfg.ludoLogoUrl === 'string') {
             customLogoUrl = cfg.ludoLogoUrl.trim();
@@ -1482,6 +1583,7 @@
             const cfg = docSnap.data() || {};
             if (!urlTheme && cfg.ludoTheme) {
               document.body.setAttribute('data-theme', String(cfg.ludoTheme));
+              requestAnimationFrame(resnapReelsToFinal);
             }
             if (!urlLogo && typeof cfg.ludoLogoUrl === 'string') {
               customLogoUrl = cfg.ludoLogoUrl.trim();
@@ -1508,6 +1610,7 @@
                 snap.docs.forEach(d => seenIds.add(d.id));
                 return;
               }
+              const incomingBatch = [];
               snap.docChanges().forEach((change) => {
                 if (change.type !== 'added') return;
                 const docId = change.doc.id;
@@ -1528,8 +1631,12 @@
                 }
                 if (docMs > 0 && docMs < overlayStartMs - 30000) return;
 
-                enqueueEvent(data);
+                incomingBatch.push({ data, docMs });
               });
+
+              // Garantizar orden cronológico estricto cuando llegan varias jugadas en el mismo snapshot
+              incomingBatch.sort((a, b) => a.docMs - b.docMs);
+              incomingBatch.forEach((item) => enqueueEvent(item.data));
             }, (err) => {
               console.warn('[Ludo Overlay] Error en listener de notifications:', err);
             });
