@@ -10657,6 +10657,13 @@ function shouldShowStatsTicker() {
         try {
           const dbRef = window.db || db;
           const userKeysSet = new Set(fusedIds.map(norm).filter(Boolean));
+          seenStatsDocKeys.forEach(k => { if (k) userKeysSet.add(k); });
+          fusedIds.forEach(fid => {
+            try {
+              const loose = typeof normalizeUserKeyLoose === 'function' ? normalizeUserKeyLoose(fid) : '';
+              if (loose) userKeysSet.add(loose);
+            } catch (_) { }
+          });
           discoveredTiktokIds.forEach(t => userKeysSet.add(t));
           const userKeys = Array.from(userKeysSet);
           const map = new Map();
@@ -10827,7 +10834,6 @@ function shouldShowStatsTicker() {
           requestedCount: totalRequestedCount,
           uniqueArtists: Math.max(playedArtistsSet.size, playedArtistsSetSize || 0),
           uniqueArtistsPlayed: Math.max(playedArtistsSet.size, playedArtistsSetSize || 0),
-          redemptions,
           likesPoints,
           likesCount,
           likesPerPoint,
@@ -10858,8 +10864,10 @@ function shouldShowStatsTicker() {
           if (!force && cached && (now - cached.updatedAt) < 5000) { // Reduced from 30000 to 5000 for faster updates
             bd = cached.data;
           } else {
-            bd = await computeUserBreakdown(u);
+            bd = await computeUserBreakdown(u, { force: true });
             window.__breakdownCache[key] = { updatedAt: now, data: bd };
+            window.__sessionBreakdownCache = window.__sessionBreakdownCache || {};
+            window.__sessionBreakdownCache[key] = bd;
           }
         } catch (err) {
           console.error('❌ Error rendering points breakdown (main load):', err);
@@ -11001,7 +11009,12 @@ function shouldShowStatsTicker() {
             lines.push(`<div class="genre-chip"><span>🧩 Compensación Admin</span><span class="pts-val-green">${mSign}${bd.manualBonus} pts</span></div>`);
           }
 
-          // Formateador compacto de fecha para el ticket
+          // Formateador compacto de fecha y escape seguro HTML para el ticket
+          const escTicketHtml = (s) => String(s || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
           const fmtTicketDate = (ts) => {
             try {
               if (!ts) return '';
@@ -11039,7 +11052,7 @@ function shouldShowStatsTicker() {
             `;
             const spinsHtml = ludoHist.map((sp) => {
               const reelIcons = Array.isArray(sp.reels) && sp.reels.length
-                ? sp.reels.map(id => LUDO_ICON_MAP[id] || id).join(' ')
+                ? sp.reels.map(id => LUDO_ICON_MAP[id] || escTicketHtml(id)).join(' ')
                 : '🎰';
               const net = Number(sp.netDelta || 0);
               const multBadge = sp.multiplier > 0
@@ -11100,7 +11113,7 @@ function shouldShowStatsTicker() {
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); opacity: ${opacity};">
                 <span style="display:flex; flex-direction:column; gap:2px;">
                   <span>
-                    ${r.rewardName || 'Recompensa'}${sourceTag}
+                    ${escTicketHtml(r.rewardName || 'Recompensa')}${sourceTag}
                     ${statusLabel ? `<strong style="color: ${statusColor}; font-size: 0.85em; font-weight: 800;">${statusLabel}</strong>` : ''}
                   </span>
                   ${dt ? `<span style="opacity:0.55; font-size:0.78em;">${dt}</span>` : ''}
@@ -11382,7 +11395,7 @@ function shouldShowStatsTicker() {
         const syncStatsWithBreakdown = async () => {
           try {
             console.log(`📊 [RealtimeStats] Sincronizando estadísticas en tiempo real para ${u}...`);
-            const fresh = await computeUserBreakdown(u);
+            const fresh = await computeUserBreakdown(u, { force: true });
             if (fresh) {
               const sessKey = norm;
               window.__sessionBreakdownCache = window.__sessionBreakdownCache || {};
@@ -11715,8 +11728,12 @@ function shouldShowStatsTicker() {
             streak: Number(breakdown.streakBonus || 0),
             top1: Number(breakdown.top1Bonus || 0),
             manual: Number(breakdown.manualBonus || 0),
+            checkIn: Number(breakdown.checkInPoints || 0),
             likes: Number(breakdown.likesPoints || 0),
             gifts: Number(breakdown.giftPoints || 0),
+            ludo: Number(breakdown.ludoNet || 0),
+            rouletteSpent: Number(breakdown.rouletteSpent || 0),
+            otherRedemptionsSpent: Number(breakdown.otherRedemptionsSpent || 0),
             spent: Number(breakdown.redemptionsSpent || 0)
           },
           lastAdminRebuildAt: firebase.firestore.FieldValue.serverTimestamp(),
