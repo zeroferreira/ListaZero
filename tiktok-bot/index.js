@@ -367,12 +367,63 @@ limit = require('firebase/firestore').limit;
 writeBatch = writeBatchFn;
 runTransaction = runTransactionFn;
 
-// Lectura autoritativa desde servidor para evitar falsos "0 pts" cuando un setDoc(..., { merge: true }) parcial está en caché local
-async function getUserStatsFresh(userRef) {
-    if (typeof getDocFromServer === 'function') {
+// Lectura autoritativa estricta desde servidor:
+// NUNCA cae a caché local parcial (que devuelve totalPoints=undefined -> 0 cuando hay un setDoc(merge) en vuelo).
+const knownUserPointsCache = new Map(); // userKey -> lastConfirmedPoints
+
+function rememberUserPoints(userKey, pts) {
+    const k = String(userKey || '').trim().toLowerCase();
+    const n = Number(pts);
+    if (!k || !Number.isFinite(n) || n < 0) return;
+    if (knownUserPointsCache.size > 4000 && !knownUserPointsCache.has(k)) {
+        const first = knownUserPointsCache.keys().next().value;
+        if (first !== undefined) knownUserPointsCache.delete(first);
+    }
+    knownUserPointsCache.set(k, Math.floor(n));
+}
+
+async function getUserStatsFresh(userRef, opts = {}) {
+    const strict = Boolean(opts && opts.strict);
+    const docKey = String((userRef && userRef.id) || '').trim().toLowerCase();
+    const delays = [0, 180, 420, 800];
+    let lastErr = null;
+
+    for (let attempt = 0; attempt < delays.length; attempt++) {
+        if (delays[attempt] > 0) {
+            await new Promise((r) => setTimeout(r, delays[attempt]));
+        }
         try {
-            return await getDocFromServer(userRef);
-        } catch (_) {}
+            const snap = (typeof getDocFromServer === 'function')
+                ? await getDocFromServer(userRef)
+                : await getDoc(userRef);
+
+            const isFromCache = Boolean(snap && snap.metadata && snap.metadata.fromCache);
+            if (isFromCache) {
+                lastErr = new Error('Snapshot proveniente de caché local');
+                continue;
+            }
+
+            if (snap && typeof snap.exists === 'function' && snap.exists()) {
+                const d = snap.data() || {};
+                const knownPrev = docKey ? knownUserPointsCache.get(docKey) : undefined;
+                // Si el documento existía con saldo conocido pero llegó parcial sin totalPoints, reintentar
+                if (d.totalPoints === undefined && knownPrev !== undefined && knownPrev > 0 && attempt < delays.length - 1) {
+                    lastErr = new Error('Snapshot parcial sin totalPoints');
+                    continue;
+                }
+                if (typeof d.totalPoints === 'number' && Number.isFinite(d.totalPoints)) {
+                    rememberUserPoints(docKey, d.totalPoints);
+                }
+            }
+            return snap;
+        } catch (err) {
+            lastErr = err;
+        }
+    }
+
+    if (strict) {
+        console.warn(`⚠️ [getUserStatsFresh] Falló lectura autoritativa de userStats/${docKey} tras ${delays.length} intentos:`, lastErr && lastErr.message ? lastErr.message : lastErr);
+        return null;
     }
     return await getDoc(userRef);
 }
@@ -5894,7 +5945,12 @@ function setupListeners() {
         if (parsedIsTeamMember) memberFields.isFansClub = true;
         if (parsedMemberLevel > 0) memberFields.memberLevel = parsedMemberLevel;
         if (parsedGifterLevel > 0) memberFields.gifterLevel = parsedGifterLevel;
-        updateUserProfilePic(userId, displayName, profilePic || null, memberFields);
+        const isPointsOrGameChatCmd = /^[!/.]?(?:zr\s+(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?)|puntos|points)\b/i.test(String(msg || '').trim());
+        if (isPointsOrGameChatCmd) {
+            setTimeout(() => updateUserProfilePic(userId, displayName, profilePic || null, memberFields), 4500);
+        } else {
+            updateUserProfilePic(userId, displayName, profilePic || null, memberFields);
+        }
 
         
         // DEBUG: Ver todos los mensajes para confirmar que llegan
@@ -6524,9 +6580,13 @@ function setupListeners() {
                     const reqRef = doc(collection(db, 'rewardRequests'));
                     const notifRef = doc(collection(db, 'notifications'));
 
-                    // Lectura fresca desde servidor (evita falso "0 pts" de caché local) + writeBatch con increment atómico (evita límite de cuota de BeginTransaction)
-                    const userSnap = await getUserStatsFresh(userRef);
-                    const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
+                    // Lectura fresca estricta desde servidor (jamás devuelve falso "0 pts" de caché local) + writeBatch con increment atómico
+                    const userSnap = await getUserStatsFresh(userRef, { strict: true });
+                    if (!userSnap) {
+                        console.warn(`⚠️ [${cmdLabel}] Omitido sin cobro ni aviso falso: lectura de saldo temporalmente no disponible para @${displayNameBest} (${userKey})`);
+                        return;
+                    }
+                    const userData = (typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
                     const rawPoints = Number(userData.totalPoints || 0);
                     const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
 
@@ -6622,6 +6682,7 @@ function setupListeners() {
                     });
 
                     await batch.commit();
+                    rememberUserPoints(userKey, newTotalPoints);
 
                     // Limpiar estado anti-spam al concretar una compra exitosa
                     rouletteDeniedSpamMap.delete(userKey);
@@ -6722,13 +6783,18 @@ function setupListeners() {
                         const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(db, 'userStats', tiktokHandle) : null;
                         const notifRef = doc(collection(db, 'notifications'));
 
-                        // Lectura autoritativa desde servidor (evita falso "0 pts" de caché local) + writeBatch con increment() atómico (evita límite de cuota de BeginTransaction)
-                        const userSnap = await getUserStatsFresh(userRef);
-                        const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
+                        // Lectura autoritativa estricta desde servidor (jamás devuelve falso "0 pts" de caché local) + writeBatch con increment() atómico
+                        const userSnap = await getUserStatsFresh(userRef, { strict: true });
+                        if (!userSnap) {
+                            console.warn(`⚠️ [!zr ludo] Omitido sin cobro ni aviso falso: lectura de saldo temporalmente no disponible para @${displayNameBest} (${userKey})`);
+                            return;
+                        }
+                        const userData = (typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
                         const rawPoints = Number(userData.totalPoints || 0);
                         const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
 
                         if (currentPoints < requestedBet) {
+                            console.log(`🔍 [!zr ludo] Saldo insuficiente verificado en servidor: key="${userKey}" exists=${userSnap.exists()} totalPoints=${userData.totalPoints} pedido=${requestedBet}`);
                             await emitLudoDenied({
                                 userKey,
                                 displayNameBest,
@@ -6808,6 +6874,7 @@ function setupListeners() {
                         });
 
                         await batch.commit();
+                        rememberUserPoints(userKey, newTotalPoints);
 
                         if (ludoCooldownMap.size > 3000) {
                             const oldest = ludoCooldownMap.keys().next().value;
