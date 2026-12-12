@@ -4911,8 +4911,13 @@
 
             const renderAdsStudioWorkspace = (iframeId, headingTitle) => {
                 const fadeEnabled = overlays.adsWidgetFadeEnabled !== false;
+                const adsLudoEnabled = overlays.adsWidgetLudoEnabled !== false;
+                const adsLudoMode = ['split-dynamic', 'dock-expand', 'split-always'].includes(overlays.adsWidgetLudoMode)
+                    ? overlays.adsWidgetLudoMode
+                    : 'split-dynamic';
                 const studioTabs = [
                     { id: 'messages', icon: '✍️', label: 'Mensajes y Flujo' },
+                    { id: 'ludo', icon: '🎰', label: adsLudoEnabled ? 'Tragamonedas (ON)' : 'Tragamonedas (OFF)' },
                     { id: 'style', icon: '🎴', label: 'Cartel, Letras y Color' },
                     { id: 'fade', icon: '✨', label: fadeEnabled ? 'Fade In/Out (ON)' : 'Fade In/Out (OFF)' },
                     { id: 'obs', icon: '🔗', label: 'Enlace OBS' }
@@ -5036,7 +5041,7 @@
                                     id={iframeId}
                                     src="./announcements_widget.html?preview=1"
                                     className="preview-iframe"
-                                    style={{ height: '150px', width: '100%', border: 'none', display: 'block' }}
+                                    style={{ height: '185px', width: '100%', border: 'none', display: 'block' }}
                                     onLoad={() => sendConfigToIframe(iframeId, overlays)}
                                 ></iframe>
                             </div>
@@ -5088,22 +5093,190 @@
                         {/* CONTENIDO DE LA PESTAÑA ACTIVA (Directamente debajo de la Vista Previa) */}
                         <div role="tabpanel">
                             {adsStudioTab === 'messages' && renderAdsMessageEditorSection()}
+                            {adsStudioTab === 'ludo' && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                                    <div style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        flexWrap: 'wrap',
+                                        gap: '10px',
+                                        padding: '12px 14px',
+                                        borderRadius: '12px',
+                                        background: adsLudoEnabled ? 'rgba(56, 189, 248, 0.12)' : 'rgba(255, 255, 255, 0.04)',
+                                        border: adsLudoEnabled ? '1px solid rgba(56, 189, 248, 0.45)' : '1px solid rgba(255, 255, 255, 0.12)'
+                                    }}>
+                                        <div>
+                                            <div style={{ fontWeight: '800', fontSize: '0.9rem', color: '#fff' }}>
+                                                🎰 Integrar Tragamonedas (!zr ludo) dentro de esta Cápsula
+                                            </div>
+                                            <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '2px' }}>
+                                                Comparte 1 sola fuente de OBS para tus mensajes y el juego sin ensuciar la pantalla.
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className={`btn ${adsLudoEnabled ? 'btn-primary' : 'btn-secondary'}`}
+                                            style={{ padding: '7px 14px', fontSize: '0.78rem' }}
+                                            onClick={() => updateAdsWidgetConfig({ adsWidgetLudoEnabled: !adsLudoEnabled })}
+                                        >
+                                            {adsLudoEnabled ? '✅ Activado en Cápsula' : '⛔ Desactivado'}
+                                        </button>
+                                    </div>
+
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
+                                        {[
+                                            {
+                                                id: 'split-dynamic',
+                                                icon: '⚡',
+                                                badge: 'RECOMENDADO',
+                                                title: '1. Split 50/50 Dinámico',
+                                                desc: 'En reposo es 100 % mensajes. Al entrar !zr ludo se divide con un rayo vertical y despliega los 3 rodillos a la derecha; al acabar vuelve a 100 % mensajes.'
+                                            },
+                                            {
+                                                id: 'dock-expand',
+                                                icon: '📱',
+                                                badge: 'DYNAMIC ISLAND',
+                                                title: '2. Doble Piso (Expand)',
+                                                desc: 'Arriba tus mensajes siempre intactos; al jugar se despliega una bandeja cristalina abajo con rodillos grandes y al vaciar la cola se guarda sola.'
+                                            },
+                                            {
+                                                id: 'split-always',
+                                                icon: '🎰',
+                                                badge: 'SIEMPRE VISIBLE',
+                                                title: '3. Split 60/40 Fijo',
+                                                desc: 'Siempre dividida en 2 módulos: izquierda mensajes en vivo, derecha mini-tragamonedas en standby con el logo Zero FM girando.'
+                                            }
+                                        ].map((m) => {
+                                            const selected = adsLudoMode === m.id;
+                                            return (
+                                                <button
+                                                    key={m.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        updateAdsWidgetConfig({ adsWidgetLudoEnabled: true, adsWidgetLudoMode: m.id });
+                                                        setTimeout(() => {
+                                                            const ifr = document.getElementById(iframeId);
+                                                            if (ifr && ifr.contentWindow) {
+                                                                ifr.contentWindow.postMessage({ action: 'triggerTestLudo', mode: 'jackpot', bet: 60 }, '*');
+                                                            }
+                                                        }, 120);
+                                                    }}
+                                                    style={{
+                                                        textAlign: 'left',
+                                                        padding: '12px 13px',
+                                                        borderRadius: '12px',
+                                                        cursor: 'pointer',
+                                                        background: selected
+                                                            ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(168, 85, 247, 0.22))'
+                                                            : 'rgba(255, 255, 255, 0.03)',
+                                                        border: selected
+                                                            ? '1.5px solid #38bdf8'
+                                                            : '1px solid rgba(255, 255, 255, 0.1)',
+                                                        color: '#fff',
+                                                        display: 'flex',
+                                                        flexDirection: 'column',
+                                                        gap: '5px',
+                                                        transition: 'all 0.18s ease'
+                                                    }}
+                                                >
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                                        <strong style={{ fontSize: '0.84rem' }}>{m.icon} {m.title}</strong>
+                                                        <span style={{
+                                                            fontSize: '0.62rem',
+                                                            fontWeight: '800',
+                                                            padding: '2px 7px',
+                                                            borderRadius: '999px',
+                                                            background: selected ? '#fde047' : 'rgba(255,255,255,0.1)',
+                                                            color: selected ? '#090d16' : '#cbd5e1'
+                                                        }}>{m.badge}</span>
+                                                    </div>
+                                                    <div style={{ fontSize: '0.73rem', color: '#cbd5e1', lineHeight: 1.45 }}>{m.desc}</div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', padding: '10px 12px', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.8rem', margin: 0 }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={Boolean(overlays.adsWidgetLudoSound)}
+                                                onChange={(e) => updateAdsWidgetConfig({ adsWidgetLudoSound: e.target.checked })}
+                                            />
+                                            <span>🔊 Efectos de sonido (SFX) al caer rodillos y ganar</span>
+                                        </label>
+
+                                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                            {[
+                                                { mode: 'win', label: '✨ Premio' },
+                                                { mode: 'jackpot', label: '🏆 Jackpot x25' },
+                                                { mode: 'lose', label: '💀 Sin premio' },
+                                                { mode: 'idle', label: '📢 Solo Mensajes' }
+                                            ].map((btn) => (
+                                                <button
+                                                    key={btn.mode}
+                                                    type="button"
+                                                    className="btn btn-secondary"
+                                                    style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                                                    onClick={() => {
+                                                        const ifr = document.getElementById(iframeId);
+                                                        if (ifr && ifr.contentWindow) {
+                                                            ifr.contentWindow.postMessage({ action: 'triggerTestLudo', mode: btn.mode, bet: 60 }, '*');
+                                                        }
+                                                    }}
+                                                >
+                                                    {btn.label}
+                                                </button>
+                                            ))}
+                                            <button
+                                                type="button"
+                                                className="btn btn-primary"
+                                                style={{ padding: '5px 11px', fontSize: '0.74rem' }}
+                                                onClick={() => {
+                                                    try {
+                                                        if (typeof firebase !== 'undefined' && firebase.firestore) {
+                                                            firebase.firestore().collection('notifications').add({
+                                                                type: 'ludo_spin',
+                                                                isTest: true,
+                                                                user: 'Prueba Zero FM',
+                                                                uniqueId: 'zerofm_test',
+                                                                bet: 60,
+                                                                payout: 1500,
+                                                                netDelta: 1440,
+                                                                multiplier: 25,
+                                                                tier: 'jackpot',
+                                                                reels: ['zerofm', 'zerofm', 'zerofm'],
+                                                                remainingPoints: 6440,
+                                                                timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                                                            }).catch(() => {});
+                                                        }
+                                                    } catch (_) {}
+                                                    triggerSaveBadge('📡 Jackpot de prueba enviado a OBS');
+                                                }}
+                                            >
+                                                📡 Probar en OBS
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                             {adsStudioTab === 'style' && renderAdsStyleControlsSection()}
                             {adsStudioTab === 'fade' && renderAdsTransitionControlsSection()}
                             {adsStudioTab === 'obs' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                                     <div className="form-group" style={{ margin: 0, background: 'rgba(168, 85, 247, 0.08)', padding: '14px', borderRadius: '12px', border: '1px dashed rgba(168, 85, 247, 0.45)' }}>
                                         <label style={{ fontWeight: '800', color: '#c084fc', marginBottom: '6px', display: 'block', fontSize: '0.86rem' }}>
-                                            🔗 Enlace Principal para OBS (Sincronizado en vivo con este panel)
+                                            🔗 Enlace Principal para OBS (Mensajes + Tragamonedas Integrado)
                                         </label>
                                         <div className="copy-url-row">
                                             <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/announcements_widget.html`} onClick={(e) => e.target.select()} />
                                             <button type="button" className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/announcements_widget.html`)}>Copiar URL</button>
                                         </div>
                                         <div style={{ marginTop: '8px', fontSize: '0.75rem', color: '#cbd5e1', lineHeight: 1.5 }}>
-                                            • Tamaño recomendado en Fuente de Navegador (OBS): <strong>900 × 180 px</strong>.<br />
-                                            • Recuerda pulsar <strong>💾 Guardar Diseño</strong> arriba para sincronizar los cambios con OBS y Firestore.<br />
-                                            • También puedes forzar sin fade desde la URL agregando <code>?fade=0</code> o elegir estilo con <code>?trans=zoom-spring</code>.
+                                            • Tamaño recomendado en OBS: <strong>900 × 180 px</strong> (o <strong>900 × 210 px</strong> si usas el modo <strong>Doble Piso</strong>).<br />
+                                            • Recuerda pulsar <strong>💾 Guardar Diseño</strong> arriba para sincronizar el modo elegido con OBS y Firestore.<br />
+                                            • Parámetros opcionales: <code>?ludoMode=split-dynamic</code>, <code>?ludoMode=dock-expand</code>, <code>?ludoMode=split-always</code> o <code>?ludo=0</code>.
                                         </div>
                                     </div>
                                 </div>

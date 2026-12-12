@@ -1721,12 +1721,476 @@
         opacity: 1;
         transform: translateY(0);
       }
+
+      /* ═══════════════════════════════════════════════════════════════
+         MÓDULO INTEGRADO: TRAGAMONEDAS (!zr ludo) EN CÁPSULA COMPARTIDA
+         3 Modos: split-dynamic (50/50) | dock-expand (2 Pisos) | split-always (60/40)
+         ═══════════════════════════════════════════════════════════════ */
+      #ludo-spark-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 30;
+      }
+
+      .ad-msg-pane {
+        position: relative;
+        z-index: 3;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        flex: 1 1 100%;
+        min-width: 0;
+        gap: 0;
+        transition: flex-basis 0.52s cubic-bezier(0.34, 1.38, 0.64, 1), gap 0.32s ease;
+      }
+
+      .ad-msg-main-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75em;
+        width: 100%;
+        min-width: 0;
+      }
+
+      /* Sub-línea de jugador + estado (se abre suave solo cuando hay jugada activa) */
+      .ad-ludo-player-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        max-height: 0;
+        opacity: 0;
+        margin-top: 0;
+        overflow: hidden;
+        font-family: 'Outfit', system-ui, sans-serif;
+        font-size: 13px;
+        font-weight: 700;
+        color: #f1f5f9;
+        transition: max-height 0.36s ease, opacity 0.3s ease, margin-top 0.32s ease;
+      }
+
+      #ad-banner.ludo-open .ad-ludo-player-bar {
+        max-height: 28px;
+        opacity: 1;
+        margin-top: 5px;
+      }
+
+      .ad-ludo-player-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.72);
+      }
+
+      .ad-ludo-queue-pill {
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 800;
+        background: rgba(56, 189, 248, 0.22);
+        border: 1px solid rgba(56, 189, 248, 0.52);
+        color: #7dd3fc;
+        flex-shrink: 0;
+      }
+      .ad-ludo-queue-pill[hidden] { display: none; }
+
+      .ad-ludo-badge {
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 900;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+        white-space: nowrap;
+        flex-shrink: 0;
+        background: rgba(56, 189, 248, 0.22);
+        color: #7dd3fc;
+        border: 1px solid rgba(56, 189, 248, 0.52);
+        transition: all 0.24s ease;
+      }
+      .ad-ludo-badge.tension {
+        background: linear-gradient(135deg, rgba(250, 204, 21, 0.3), rgba(236, 72, 153, 0.3));
+        border-color: rgba(250, 204, 21, 0.88);
+        color: #fef08a;
+        box-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
+      }
+      .ad-ludo-badge.win {
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(6, 182, 212, 0.28));
+        border-color: rgba(52, 211, 153, 0.92);
+        color: #a7f3d0;
+        box-shadow: 0 0 14px rgba(16, 185, 129, 0.48);
+      }
+      .ad-ludo-badge.jackpot {
+        background: linear-gradient(135deg, #facc15, #f97316, #ec4899);
+        border-color: #fef08a;
+        color: #0b0d18;
+        box-shadow: 0 0 18px rgba(250, 204, 21, 0.78);
+      }
+      .ad-ludo-badge.lose,
+      .ad-ludo-badge.denied {
+        background: rgba(244, 63, 94, 0.24);
+        border-color: rgba(251, 113, 133, 0.72);
+        color: #fecdd3;
+      }
+
+      /* Divisor energético entre Mensajes y Tragamonedas */
+      .ad-ludo-divider {
+        position: relative;
+        z-index: 3;
+        flex-shrink: 0;
+        width: 0;
+        height: auto;
+        align-self: stretch;
+        margin: 6px 0;
+        opacity: 0;
+        pointer-events: none;
+        background: linear-gradient(180deg, transparent, #38bdf8, #fde047, transparent);
+        transition: width 0.38s ease, height 0.35s ease, opacity 0.35s ease, margin 0.35s ease;
+      }
+
+      /* Panel del Tragamonedas dentro de la cápsula */
+      .ad-ludo-pane {
+        position: relative;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 0%;
+        max-width: 0;
+        opacity: 0;
+        padding: 0;
+        overflow: hidden;
+        transform: translate3d(20px, 0, 0) scale(0.92);
+        transition:
+          flex-basis 0.52s cubic-bezier(0.34, 1.38, 0.64, 1),
+          max-width 0.52s cubic-bezier(0.34, 1.38, 0.64, 1),
+          max-height 0.52s cubic-bezier(0.34, 1.35, 0.64, 1),
+          opacity 0.34s ease,
+          transform 0.46s cubic-bezier(0.34, 1.45, 0.64, 1),
+          padding 0.42s ease;
+      }
+
+      /* Desactivado completamente */
+      #widget-stage[data-ludo-enabled="false"] .ad-ludo-divider,
+      #widget-stage[data-ludo-enabled="false"] .ad-ludo-pane,
+      #widget-stage[data-ludo-enabled="false"] .ad-ludo-player-bar {
+        display: none !important;
+      }
+
+      /* ── MODO 1: SPLIT 50/50 DINÁMICO (Default) ── */
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-msg-pane {
+        flex: 1 1 54%;
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-ludo-divider {
+        width: 2px;
+        margin: 4px 2px;
+        opacity: 0.95;
+        box-shadow: 0 0 12px rgba(56, 189, 248, 0.85);
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-ludo-pane {
+        flex: 0 0 222px;
+        max-width: 240px;
+        opacity: 1;
+        padding: 2px 4px 2px 8px;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open.ludo-state-denied .ad-ludo-divider,
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open.ludo-state-denied .ad-ludo-pane {
+        width: 0;
+        flex-basis: 0%;
+        max-width: 0;
+        opacity: 0;
+        padding: 0;
+      }
+
+      /* ── MODO 2: DOBLE PISO (Dynamic Island Expand) ── */
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner-inner {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0;
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open #ad-banner-inner {
+        border-radius: 24px !important;
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] .ad-ludo-divider {
+        width: 100%;
+        height: 0;
+        margin: 0;
+        background: linear-gradient(90deg, transparent, #38bdf8, #fde047, #ec4899, transparent);
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open .ad-ludo-divider {
+        height: 1.5px;
+        margin: 6px 0 4px;
+        opacity: 0.92;
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] .ad-ludo-pane {
+        flex: 0 0 auto;
+        width: 100%;
+        max-width: 100%;
+        max-height: 0;
+        padding: 0;
+        transform: translate3d(0, -10px, 0) scale(0.96);
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open .ad-ludo-pane {
+        max-height: 82px;
+        opacity: 1;
+        padding: 4px 0 2px;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open.ludo-state-denied .ad-ludo-divider,
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open.ludo-state-denied .ad-ludo-pane {
+        max-height: 0;
+        height: 0;
+        margin: 0;
+        padding: 0;
+        opacity: 0;
+      }
+
+      /* ── MODO 3: SPLIT 60/40 FIJO PERMANENTE ── */
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] .ad-msg-pane {
+        flex: 1 1 58%;
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] .ad-ludo-divider {
+        width: 1.5px;
+        margin: 4px 2px;
+        opacity: 0.72;
+        background: linear-gradient(180deg, transparent, rgba(56, 189, 248, 0.85), rgba(236, 72, 153, 0.75), transparent);
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] .ad-ludo-pane {
+        flex: 0 0 218px;
+        max-width: 236px;
+        opacity: 1;
+        padding: 2px 4px 2px 8px;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] #ad-banner:not(.ludo-open) .ad-ludo-standby {
+        display: flex;
+      }
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] #ad-banner:not(.ludo-open) .ad-ludo-reels {
+        display: none;
+      }
+
+      /* Standby pod (solo Modo 3 cuando nadie gira) */
+      .ad-ludo-standby {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        width: 100%;
+        font-family: 'Outfit', system-ui, sans-serif;
+      }
+      .ad-ludo-standby-svg {
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        filter: drop-shadow(0 0 9px rgba(250, 204, 21, 0.62));
+        animation: ludoStandbySpin 12s linear infinite;
+      }
+      @keyframes ludoStandbySpin { to { transform: rotate(360deg); } }
+      .ad-ludo-standby-title {
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.7px;
+        color: #fde047;
+        text-transform: uppercase;
+        line-height: 1.15;
+      }
+      .ad-ludo-standby-sub {
+        font-size: 11.5px;
+        font-weight: 700;
+        color: rgba(255, 255, 255, 0.78);
+        line-height: 1.2;
+      }
+
+      /* 3 Rodillos internos */
+      .ad-ludo-reels {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+      }
+      #widget-stage[data-ludo-mode="dock-expand"] .ad-ludo-reels {
+        gap: 16px;
+      }
+
+      .ad-ludo-payline {
+        position: absolute;
+        left: 4px;
+        right: 4px;
+        top: 50%;
+        height: 1.5px;
+        transform: translateY(-50%);
+        background: linear-gradient(90deg, transparent, #fde047, #ffffff, #fde047, transparent);
+        box-shadow: 0 0 10px rgba(250, 204, 21, 0.88);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 6;
+        transition: opacity 0.24s ease;
+      }
+      #ad-banner.ludo-state-win .ad-ludo-payline,
+      #ad-banner.ludo-state-jackpot .ad-ludo-payline {
+        opacity: 0.88;
+      }
+
+      .ad-ludo-win {
+        position: relative;
+        width: 60px;
+        height: 56px;
+        border-radius: 12px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        transition: transform 0.24s ease, opacity 0.24s ease, filter 0.24s ease, border-color 0.24s ease;
+      }
+      #widget-stage[data-ludo-mode="dock-expand"] .ad-ludo-win {
+        width: 74px;
+        height: 64px;
+        background: transparent;
+        border-color: transparent;
+      }
+      .ad-ludo-win.spinning .ad-ludo-strip {
+        filter: blur(0.6px);
+      }
+      .ad-ludo-win.tension {
+        border-color: rgba(250, 204, 21, 0.88);
+        filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.9));
+        animation: adLudoTension 0.32s ease-in-out infinite alternate;
+      }
+      @keyframes adLudoTension {
+        from { transform: scale(1); }
+        to   { transform: scale(1.09); }
+      }
+      .ad-ludo-win.winner {
+        border-color: rgba(250, 204, 21, 0.92);
+        filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.85));
+        transform: scale(1.08);
+        z-index: 5;
+      }
+      .ad-ludo-win.dim {
+        opacity: 0.34;
+        transform: scale(0.91);
+      }
+
+      .ad-ludo-strip {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 0;
+        font-size: 0;
+        line-height: 0;
+        will-change: transform;
+        transform: translate3d(0, 0, 0);
+      }
+
+      .ad-ludo-cell {
+        width: 100%;
+        height: 56px;
+        flex: 0 0 56px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        user-select: none;
+      }
+      #widget-stage[data-ludo-mode="dock-expand"] .ad-ludo-cell {
+        height: 64px;
+        flex: 0 0 64px;
+      }
+
+      .ad-ludo-emoji {
+        font-size: 32px;
+        line-height: 1;
+        filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.6));
+      }
+      #widget-stage[data-ludo-mode="dock-expand"] .ad-ludo-emoji {
+        font-size: 38px;
+      }
+
+      .ad-ludo-logo-wrap {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        filter: drop-shadow(0 0 9px rgba(250, 204, 21, 0.78));
+      }
+      #widget-stage[data-ludo-mode="dock-expand"] .ad-ludo-logo-wrap {
+        width: 44px;
+        height: 44px;
+      }
+      .ad-ludo-logo-svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .ad-ludo-logo-img {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1.5px solid #fde047;
+        display: block;
+      }
+
+      /* Resplandor reactivo del marco de la cápsula al ganar/tensión/jackpot */
+      #ad-banner.ludo-state-tension #ad-banner-inner {
+        border-color: rgba(250, 204, 21, 0.92) !important;
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65), 0 0 32px rgba(250, 204, 21, 0.5) !important;
+      }
+      #ad-banner.ludo-state-win #ad-banner-inner {
+        border-color: rgba(52, 211, 153, 0.92) !important;
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65), 0 0 32px rgba(16, 185, 129, 0.48) !important;
+      }
+      #ad-banner.ludo-state-jackpot #ad-banner-inner {
+        border-color: #fde047 !important;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.72), 0 0 42px rgba(250, 204, 21, 0.75) !important;
+        animation: adLudoJackpotPulse 0.5s ease-in-out 2 !important;
+      }
+      #ad-banner.ludo-state-lose #ad-banner-inner,
+      #ad-banner.ludo-state-denied #ad-banner-inner {
+        border-color: rgba(251, 113, 133, 0.8) !important;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.62), 0 0 24px rgba(244, 63, 94, 0.36) !important;
+      }
+      @keyframes adLudoJackpotPulse {
+        0%, 100% { transform: scale(1); }
+        50%      { transform: scale(1.024); }
+      }
+
+      /* Compatibilidad alto contraste con tema blanco mg-mono-white */
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-ludo-player-bar {
+        color: #09090b;
+      }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-ludo-player-meta {
+        text-shadow: none;
+      }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-ludo-standby-title {
+        color: #09090b;
+      }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-ludo-standby-sub {
+        color: #3f3f46;
+      }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-ludo-win {
+        background: rgba(9, 9, 11, 0.08);
+        border-color: rgba(9, 9, 11, 0.16);
+      }
     }
   </style>
 </head>
 <body>
 
-  <!-- Escenario Principal: 1 Sola Línea de Derecha a Izquierda -->
+  <!-- Escenario Principal: 1 Sola Línea de Derecha a Izquierda + Tragamonedas Compartido -->
   <div
     id="widget-stage"
     data-banner-style="kinetic-glass"
@@ -1739,7 +2203,10 @@
     data-theme="glass"
     data-align="center"
     data-vpos="center"
+    data-ludo-enabled="true"
+    data-ludo-mode="split-dynamic"
   >
+    <canvas id="ludo-spark-canvas" aria-hidden="true"></canvas>
     <div id="ad-banner" role="status" aria-live="polite">
       <div id="ad-banner-inner">
         <!-- Brackets para estilo Cyber HUD -->
@@ -1766,19 +2233,63 @@
           </div>
         </div>
 
-        <!-- Cápsula Dinámica de Ícono + Ecualizador en Vivo + Badge LIVE -->
-        <div id="ad-icon-pod" class="ad-icon-pod">
-          <span id="ad-icon" class="ad-icon-wrap">🎧</span>
-          <div class="ad-eq-bars" aria-hidden="true">
-            <span></span><span></span><span></span><span></span>
+        <!-- MITAD MENSAJES (Anuncios + barra compacta de jugador cuando hay tirada) -->
+        <div class="ad-msg-pane">
+          <div class="ad-msg-main-row">
+            <!-- Cápsula Dinámica de Ícono + Ecualizador en Vivo + Badge LIVE -->
+            <div id="ad-icon-pod" class="ad-icon-pod">
+              <span id="ad-icon" class="ad-icon-wrap">🎧</span>
+              <div class="ad-eq-bars" aria-hidden="true">
+                <span></span><span></span><span></span><span></span>
+              </div>
+              <span class="ad-live-tag"><span class="ad-live-dot"></span>LIVE</span>
+            </div>
+
+            <!-- Pista en 1 Sola Línea de Derecha a Izquierda -->
+            <div id="ad-viewport" class="ad-single-line-viewport">
+              <div id="ad-rtl-track" class="ad-rtl-track is-running">
+                <div id="ad-headline" class="ad-headline"></div>
+              </div>
+            </div>
           </div>
-          <span class="ad-live-tag"><span class="ad-live-dot"></span>LIVE</span>
+
+          <!-- Barra de estado de jugada !zr ludo -->
+          <div id="ad-ludo-player-bar" class="ad-ludo-player-bar">
+            <span class="ad-ludo-player-meta">
+              <span id="ad-ludo-player-text">🎰 @ZeroFM · 30 pts</span>
+              <span id="ad-ludo-queue-pill" class="ad-ludo-queue-pill" hidden>+1</span>
+            </span>
+            <span id="ad-ludo-badge" class="ad-ludo-badge">⚡ GIRANDO...</span>
+          </div>
         </div>
 
-        <!-- Pista en 1 Sola Línea de Derecha a Izquierda -->
-        <div id="ad-viewport" class="ad-single-line-viewport">
-          <div id="ad-rtl-track" class="ad-rtl-track is-running">
-            <div id="ad-headline" class="ad-headline"></div>
+        <!-- DIVISOR ENERGÉTICO -->
+        <div class="ad-ludo-divider" aria-hidden="true"></div>
+
+        <!-- MITAD TRAGAMONEDAS (!zr ludo) -->
+        <div id="ad-ludo-pane" class="ad-ludo-pane" aria-label="Tragamonedas Zero Ludo">
+          <div class="ad-ludo-standby" aria-hidden="true">
+            <svg class="ad-ludo-standby-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="50" cy="50" r="43.45" stroke="#FFFFFF" stroke-width="5.1"/>
+              <circle cx="50" cy="50" r="31.4" stroke="#FFFFFF" stroke-width="3.65"/>
+              <g stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="butt">
+                <line x1="50" y1="32.5" x2="50" y2="27.2"/><line x1="50" y1="67.5" x2="50" y2="72.8"/>
+                <line x1="61.71" y1="37" x2="65.25" y2="33.05"/><line x1="61.71" y1="63" x2="65.25" y2="66.95"/>
+                <line x1="38.29" y1="37" x2="34.75" y2="33.05"/><line x1="38.29" y1="63" x2="34.75" y2="66.95"/>
+              </g>
+              <circle cx="50" cy="50" r="18" fill="#FFFFFF"/>
+            </svg>
+            <div>
+              <div class="ad-ludo-standby-title">ZERO LUDO</div>
+              <div class="ad-ludo-standby-sub">Escribe <strong>!zr ludo</strong></div>
+            </div>
+          </div>
+
+          <div class="ad-ludo-reels">
+            <div class="ad-ludo-payline"></div>
+            <div class="ad-ludo-win" id="ad-ludo-rw-0"><div class="ad-ludo-strip" id="ad-ludo-rs-0"></div></div>
+            <div class="ad-ludo-win" id="ad-ludo-rw-1"><div class="ad-ludo-strip" id="ad-ludo-rs-1"></div></div>
+            <div class="ad-ludo-win" id="ad-ludo-rw-2"><div class="ad-ludo-strip" id="ad-ludo-rs-2"></div></div>
           </div>
         </div>
 
@@ -2185,8 +2696,14 @@
         adsWidgetShowIcon: true,
         adsWidgetShowSub: true,
         adsWidgetShowTimerBar: true,
+        adsWidgetLudoEnabled: true,
+        adsWidgetLudoMode: 'split-dynamic',
+        adsWidgetLudoSound: false,
+        adsWidgetLudoLogoUrl: '',
         adsWidgetItems: DEFAULT_ADS
       };
+
+      const LUDO_CAPSULE_MODES = ['split-dynamic', 'dock-expand', 'split-always'];
 
       function parseSec(val, fallback, min = 0, max = 60) {
         if (val === '' || val === null || val === undefined) return fallback;
@@ -2282,6 +2799,23 @@
 
       const uTheme = String(urlParams.get('theme') || '').trim().toLowerCase();
       if (THEMES.includes(uTheme)) currentConfig.adsWidgetTheme = uTheme;
+
+      const uLudoFlag = String(urlParams.get('ludo') || '').trim().toLowerCase();
+      if (uLudoFlag === '0' || uLudoFlag === 'off' || uLudoFlag === 'false') {
+        currentConfig.adsWidgetLudoEnabled = false;
+      } else if (uLudoFlag === '1' || uLudoFlag === 'on' || uLudoFlag === 'true') {
+        currentConfig.adsWidgetLudoEnabled = true;
+      }
+
+      const uLudoMode = String(urlParams.get('ludoMode') || '').trim().toLowerCase();
+      if (LUDO_CAPSULE_MODES.includes(uLudoMode)) {
+        currentConfig.adsWidgetLudoMode = uLudoMode;
+        currentConfig.adsWidgetLudoEnabled = true;
+      }
+
+      const uLudoSound = String(urlParams.get('ludoSound') || '').trim().toLowerCase();
+      if (uLudoSound === '1' || uLudoSound === 'true') currentConfig.adsWidgetLudoSound = true;
+      else if (uLudoSound === '0' || uLudoSound === 'false') currentConfig.adsWidgetLudoSound = false;
 
       const uMsg = urlParams.get('msg') || urlParams.get('text');
       if (uMsg && String(uMsg).trim()) {
@@ -2615,6 +3149,12 @@
             renderCurrentAnnouncement('entry');
           };
 
+          // Si hay una tirada de !zr ludo activa en la cápsula, nunca ocultar ni hacer fade-out
+          if (ludoIsPlaying || ludoEventQueue.length > 0) {
+            startCycleForCurrentAd(false);
+            return;
+          }
+
           if (tState.effectiveTransOut !== 'none' && fadeOutMs > 0) {
             bannerEl.classList.remove('phase-in');
             void bannerEl.offsetWidth;
@@ -2757,6 +3297,21 @@
         stageEl.setAttribute('data-theme', theme);
         stageEl.setAttribute('data-align', currentConfig.adsWidgetAlign || 'center');
         stageEl.setAttribute('data-vpos', currentConfig.adsWidgetVPos || 'center');
+
+        const ludoOn = currentConfig.adsWidgetLudoEnabled !== false;
+        const ludoMode = LUDO_CAPSULE_MODES.includes(currentConfig.adsWidgetLudoMode)
+          ? currentConfig.adsWidgetLudoMode
+          : 'split-dynamic';
+        stageEl.setAttribute('data-ludo-enabled', ludoOn ? 'true' : 'false');
+        stageEl.setAttribute('data-ludo-mode', ludoMode);
+        if (!ludoOn) {
+          ludoResetVisuals();
+        } else {
+          setTimeout(() => {
+            resizeLudoSparkCanvas();
+            resnapLudoReels();
+          }, 340);
+        }
 
         const root = document.documentElement;
         const fontKey = currentConfig.adsWidgetFont || 'outfit';
@@ -3123,10 +3678,56 @@
           }
           if (TEXT_EFFECTS.includes(uEffect)) relevant.adsWidgetTextEffect = uEffect;
           if (THEMES.includes(uTheme)) relevant.adsWidgetTheme = uTheme;
+          if (uLudoFlag === '0' || uLudoFlag === 'off' || uLudoFlag === 'false') relevant.adsWidgetLudoEnabled = false;
+          else if (uLudoFlag === '1' || uLudoFlag === 'on' || uLudoFlag === 'true') relevant.adsWidgetLudoEnabled = true;
+          if (LUDO_CAPSULE_MODES.includes(uLudoMode)) relevant.adsWidgetLudoMode = uLudoMode;
+          if (typeof data.ludoLogoUrl === 'string' && !relevant.adsWidgetLudoLogoUrl) {
+            relevant.adsWidgetLudoLogoUrl = data.ludoLogoUrl.trim();
+          }
+          if (typeof data.ludoOverlayEnabled === 'boolean') {
+            globalLudoEnabled = data.ludoOverlayEnabled;
+          }
           if (Object.keys(relevant).length > 0) {
             handleIncomingPayload(relevant, 'firebase');
           }
         }, () => {});
+
+        // Realtime listener de tiradas !zr ludo para la cápsula compartida
+        const ludoOverlayStartMs = Date.now();
+        const ludoListenSince = new Date(ludoOverlayStartMs - 120 * 1000);
+        let ludoInitialLoaded = false;
+        const ludoSeenIds = new Set();
+
+        db.collection('notifications')
+          .where('timestamp', '>', ludoListenSince)
+          .onSnapshot((snap) => {
+            if (!ludoInitialLoaded) {
+              ludoInitialLoaded = true;
+              snap.docs.forEach(d => ludoSeenIds.add(d.id));
+              return;
+            }
+            const batch = [];
+            snap.docChanges().forEach((change) => {
+              if (change.type !== 'added') return;
+              const docId = change.doc.id;
+              if (ludoSeenIds.has(docId)) return;
+              ludoSeenIds.add(docId);
+              if (ludoSeenIds.size > 400) {
+                const first = ludoSeenIds.values().next().value;
+                ludoSeenIds.delete(first);
+              }
+              const data = change.doc.data() || {};
+              if (data.type !== 'ludo_spin' && data.type !== 'ludo_denied') return;
+              let docMs = 0;
+              if (data.timestamp && typeof data.timestamp.toMillis === 'function') {
+                docMs = data.timestamp.toMillis();
+              }
+              if (docMs > 0 && docMs < ludoOverlayStartMs - 120000) return;
+              batch.push({ data, docMs });
+            });
+            batch.sort((a, b) => a.docMs - b.docMs);
+            batch.forEach(item => enqueueCapsuleLudoEvent(item.data));
+          }, () => {});
       }
 
       document.getElementById('btn-save-cfg').addEventListener('click', async () => {
@@ -3212,6 +3813,451 @@
         }
       }
 
+      // ═══════════════════════════════════════════════════════════════
+      // MOTOR INTEGRADO DE TRAGAMONEDAS (!zr ludo) DENTRO DE LA CÁPSULA
+      // ═══════════════════════════════════════════════════════════════
+      const LUDO_ZERO_SVG = `<svg class="ad-ludo-logo-svg" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="ZERO FM"><circle cx="50" cy="50" r="43.45" stroke="#FFFFFF" stroke-width="5.1"/><circle cx="50" cy="50" r="31.4" stroke="#FFFFFF" stroke-width="3.65"/><g stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="butt"><line x1="50" y1="32.5" x2="50" y2="27.2"/><line x1="50" y1="67.5" x2="50" y2="72.8"/><line x1="61.71" y1="37" x2="65.25" y2="33.05"/><line x1="61.71" y1="63" x2="65.25" y2="66.95"/><line x1="38.29" y1="37" x2="34.75" y2="33.05"/><line x1="38.29" y1="63" x2="34.75" y2="66.95"/></g><circle cx="50" cy="50" r="18" fill="#FFFFFF"/></svg>`;
+
+      window.__adsZeroFmFallbackLogo = function (img) {
+        if (!img || !img.parentNode) return;
+        img.onerror = null;
+        img.parentNode.innerHTML = LUDO_ZERO_SVG;
+      };
+
+      const LUDO_SYMS = [
+        { id: 'zerofm', icon: 'ZERO FM', isBrandLogo: true },
+        { id: 'seven', icon: '7️⃣' },
+        { id: 'diamond', icon: '💎' },
+        { id: 'crown', icon: '👑' },
+        { id: 'fire', icon: '🔥' },
+        { id: 'cherry', icon: '🍒' }
+      ];
+      const LUDO_SYM_BY_ID = new Map(LUDO_SYMS.map(s => [s.id, s]));
+      LUDO_SYM_BY_ID.set('zero', LUDO_SYMS[0]);
+
+      const ludoPlayerTextEl = document.getElementById('ad-ludo-player-text');
+      const ludoQueuePillEl = document.getElementById('ad-ludo-queue-pill');
+      const ludoBadgeEl = document.getElementById('ad-ludo-badge');
+      const ludoReelWins = [0, 1, 2].map(i => document.getElementById(`ad-ludo-rw-${i}`));
+      const ludoReelStrips = [0, 1, 2].map(i => document.getElementById(`ad-ludo-rs-${i}`));
+      const ludoSparkCanvas = document.getElementById('ludo-spark-canvas');
+      const ludoSparkCtx = ludoSparkCanvas ? ludoSparkCanvas.getContext('2d') : null;
+
+      let globalLudoEnabled = true;
+      const ludoEventQueue = [];
+      let ludoIsPlaying = false;
+      let ludoCloseTimer = null;
+      let ludoRunToken = 0;
+      const ludoLastFinalIdx = [null, null, null];
+      let ludoSparks = [];
+      let ludoSparkRaf = null;
+      let ludoAudioCtx = null;
+
+      function playLudoCapsuleSfx(kind) {
+        if (!currentConfig.adsWidgetLudoSound) return;
+        try {
+          if (!ludoAudioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) ludoAudioCtx = new Ctx();
+          }
+          if (!ludoAudioCtx) return;
+          if (ludoAudioCtx.state === 'suspended') ludoAudioCtx.resume().catch(() => {});
+          const now = ludoAudioCtx.currentTime;
+          if (kind === 'lock') {
+            const o = ludoAudioCtx.createOscillator(), g = ludoAudioCtx.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(520, now);
+            o.frequency.exponentialRampToValueAtTime(140, now + 0.08);
+            g.gain.setValueAtTime(0.18, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            o.connect(g); g.connect(ludoAudioCtx.destination);
+            o.start(now); o.stop(now + 0.1);
+          } else if (kind === 'win' || kind === 'jackpot') {
+            const notes = kind === 'jackpot' ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98] : [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((f, idx) => {
+              const o = ludoAudioCtx.createOscillator(), g = ludoAudioCtx.createGain();
+              o.type = 'triangle';
+              const t = now + idx * 0.07;
+              o.frequency.setValueAtTime(f, t);
+              g.gain.setValueAtTime(0.001, t);
+              g.gain.linearRampToValueAtTime(0.15, t + 0.02);
+              g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+              o.connect(g); g.connect(ludoAudioCtx.destination);
+              o.start(t); o.stop(t + 0.38);
+            });
+          } else if (kind === 'lose') {
+            const o = ludoAudioCtx.createOscillator(), g = ludoAudioCtx.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(220, now);
+            o.frequency.exponentialRampToValueAtTime(110, now + 0.24);
+            g.gain.setValueAtTime(0.12, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+            o.connect(g); g.connect(ludoAudioCtx.destination);
+            o.start(now); o.stop(now + 0.28);
+          }
+        } catch (_) {}
+      }
+
+      function resizeLudoSparkCanvas() {
+        if (!ludoSparkCanvas || !ludoSparkCtx) return;
+        const r = stageEl.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(1, Math.round(r.width || window.innerWidth));
+        const h = Math.max(1, Math.round(r.height || window.innerHeight));
+        ludoSparkCanvas.width = Math.round(w * dpr);
+        ludoSparkCanvas.height = Math.round(h * dpr);
+        ludoSparkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resizeLudoSparkCanvas();
+      window.addEventListener('resize', () => { resizeLudoSparkCanvas(); resnapLudoReels(); });
+
+      function launchLudoCapsuleSparks(isJp) {
+        if (!ludoSparkCanvas || !ludoSparkCtx) return;
+        const sr = stageEl.getBoundingClientRect();
+        const br = bannerEl.getBoundingClientRect();
+        const ox = br.left - sr.left;
+        const oy = br.top - sr.top;
+        const colors = isJp ? ['#fde047', '#f97316', '#ec4899', '#38bdf8', '#ffffff'] : ['#34d399', '#38bdf8', '#fde047', '#ffffff'];
+        const count = isJp ? 80 : 38;
+        for (let i = 0; i < count; i++) {
+          const a = -Math.PI + Math.random() * Math.PI * 2;
+          const sp = (isJp ? 4.6 : 3.0) + Math.random() * 3.8;
+          ludoSparks.push({
+            x: ox + br.width * (0.35 + Math.random() * 0.6),
+            y: oy + br.height * (0.2 + Math.random() * 0.6),
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp - 1.5,
+            size: (isJp ? 3.2 : 2.4) + Math.random() * 3.2,
+            color: colors[i % colors.length],
+            alpha: 1,
+            decay: 0.019 + Math.random() * 0.015
+          });
+        }
+        if (!ludoSparkRaf) renderLudoCapsuleSparks();
+      }
+
+      function renderLudoCapsuleSparks() {
+        if (!ludoSparkCtx) return;
+        const sr = stageEl.getBoundingClientRect();
+        ludoSparkCtx.clearRect(0, 0, sr.width || window.innerWidth, sr.height || window.innerHeight);
+        for (let i = ludoSparks.length - 1; i >= 0; i--) {
+          const p = ludoSparks[i];
+          p.x += p.vx; p.y += p.vy; p.vy += 0.12; p.alpha -= p.decay;
+          if (p.alpha <= 0) { ludoSparks.splice(i, 1); continue; }
+          ludoSparkCtx.globalAlpha = p.alpha;
+          ludoSparkCtx.fillStyle = p.color;
+          ludoSparkCtx.fillRect(p.x, p.y, p.size, p.size * 0.68);
+        }
+        ludoSparkCtx.globalAlpha = 1;
+        ludoSparkRaf = ludoSparks.length > 0 ? requestAnimationFrame(renderLudoCapsuleSparks) : null;
+      }
+
+      function renderCapsuleZeroLogoHtml() {
+        const customUrl = String(currentConfig.adsWidgetLudoLogoUrl || '').trim();
+        if (/^https?:\/\//i.test(customUrl) || /^data:image\//i.test(customUrl)) {
+          const safeSrc = customUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+          return `<div class="ad-ludo-logo-wrap"><img class="ad-ludo-logo-img" src="${safeSrc}" alt="ZERO FM" referrerpolicy="no-referrer" decoding="async" onerror="window.__adsZeroFmFallbackLogo(this)"></div>`;
+        }
+        return `<div class="ad-ludo-logo-wrap">${LUDO_ZERO_SVG}</div>`;
+      }
+
+      function resolveLudoSymbol(raw) {
+        if (!raw) return LUDO_SYMS[5];
+        if (typeof raw === 'string') return LUDO_SYM_BY_ID.get(raw) || LUDO_SYMS.find(s => s.icon === raw) || LUDO_SYMS[5];
+        if (typeof raw === 'object' && raw.id) return LUDO_SYM_BY_ID.get(raw.id) || LUDO_SYMS[5];
+        return LUDO_SYMS[5];
+      }
+
+      function getLudoTargetY(reelIdx, finalIndex) {
+        const strip = ludoReelStrips[reelIdx];
+        const cell = strip && strip.children && strip.children[finalIndex];
+        if (cell && cell.offsetParent === strip && cell.offsetHeight > 0) {
+          return -cell.offsetTop;
+        }
+        const winEl = ludoReelWins[reelIdx];
+        const h = (winEl && winEl.clientHeight > 0) ? winEl.clientHeight : 56;
+        return -(finalIndex * h);
+      }
+
+      function resnapLudoReels() {
+        if (ludoIsPlaying) return;
+        for (let i = 0; i < 3; i++) {
+          const idx = ludoLastFinalIdx[i];
+          const strip = ludoReelStrips[i];
+          if (idx === null || !strip || !strip.children || !strip.children[idx]) continue;
+          strip.style.transition = 'none';
+          strip.style.transform = `translate3d(0, ${getLudoTargetY(i, idx)}px, 0)`;
+        }
+      }
+
+      function buildLudoCapsuleStrip(reelIdx, finalSym, spinCells) {
+        const strip = ludoReelStrips[reelIdx];
+        if (!strip) return 0;
+        const items = [];
+        for (let i = 0; i < spinCells; i++) {
+          items.push(LUDO_SYMS[(i + reelIdx * 2 + Math.floor(Math.random() * LUDO_SYMS.length)) % LUDO_SYMS.length]);
+        }
+        items.push(finalSym);
+        strip.innerHTML = items.map(s => `<div class="ad-ludo-cell">${s.isBrandLogo ? renderCapsuleZeroLogoHtml() : `<span class="ad-ludo-emoji">${s.icon}</span>`}</div>`).join('');
+        strip.style.transition = 'none';
+        strip.style.transform = 'translate3d(0, 0, 0)';
+        return items.length - 1;
+      }
+
+      function spinLudoCapsuleReel(reelIdx, finalIndex, durationMs) {
+        return new Promise((resolve) => {
+          const strip = ludoReelStrips[reelIdx];
+          const winEl = ludoReelWins[reelIdx];
+          if (!strip || !winEl) return resolve();
+          ludoLastFinalIdx[reelIdx] = finalIndex;
+          winEl.classList.remove('winner', 'dim', 'tension');
+          winEl.classList.add('spinning');
+          void strip.offsetWidth;
+          const targetY = getLudoTargetY(reelIdx, finalIndex);
+          strip.style.transition = `transform ${durationMs}ms cubic-bezier(0.14, 0.92, 0.22, 1.03)`;
+          strip.style.transform = `translate3d(0, ${targetY}px, 0)`;
+          setTimeout(() => {
+            winEl.classList.remove('spinning', 'tension');
+            playLudoCapsuleSfx('lock');
+            resolve();
+          }, durationMs + 25);
+        });
+      }
+
+      function updateLudoQueuePill() {
+        if (!ludoQueuePillEl) return;
+        if (ludoEventQueue.length > 0) {
+          ludoQueuePillEl.hidden = false;
+          ludoQueuePillEl.textContent = `+${ludoEventQueue.length}`;
+        } else {
+          ludoQueuePillEl.hidden = true;
+        }
+      }
+
+      function ludoResetVisuals() {
+        ludoRunToken++;
+        if (ludoCloseTimer) { clearTimeout(ludoCloseTimer); ludoCloseTimer = null; }
+        ludoEventQueue.length = 0;
+        ludoIsPlaying = false;
+        updateLudoQueuePill();
+        bannerEl.classList.remove('ludo-open', 'ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied');
+        ludoReelWins.forEach(w => w && w.classList.remove('spinning', 'tension', 'winner', 'dim'));
+      }
+
+      function wakeBannerForLudo() {
+        // Si el anuncio estaba en fade-out o pausa oculta, despertarlo al instante sin cortar la pista
+        const wasHidden = bannerEl.classList.contains('is-Paused-Hidden') || bannerEl.classList.contains('phase-out');
+        if (wasHidden) {
+          if (cycleTimer) { clearTimeout(cycleTimer); cycleTimer = null; }
+          bannerEl.classList.remove('phase-out', 'is-Paused-Hidden');
+          bannerEl.classList.add('phase-in');
+          setTimeout(() => bannerEl.classList.remove('phase-in'), 450);
+          rtlTrackEl.classList.add('is-running');
+        }
+      }
+
+      function enqueueCapsuleLudoEvent(evt) {
+        if (!evt) return;
+        if (currentConfig.adsWidgetLudoEnabled === false) return;
+        if (!globalLudoEnabled && !evt.isTest && !isPreviewMode) return;
+        if (evt.type === 'ludo_denied' && (ludoIsPlaying || ludoEventQueue.length > 0)) return;
+        if (ludoEventQueue.length >= 60) {
+          const dIdx = ludoEventQueue.findIndex(x => x && x.type === 'ludo_denied');
+          if (dIdx >= 0) ludoEventQueue.splice(dIdx, 1);
+          else ludoEventQueue.shift();
+        }
+        ludoEventQueue.push(evt);
+        updateLudoQueuePill();
+        if (!ludoIsPlaying) processCapsuleLudoQueue();
+      }
+
+      async function playCapsuleLudoSpin(evt, tok) {
+        wakeBannerForLudo();
+        bannerEl.classList.remove('ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied');
+        bannerEl.classList.add('ludo-open');
+
+        const displayName = String(evt.user || evt.uniqueId || 'Jugador').trim();
+        const bet = Math.max(1, Math.floor(Number(evt.bet || 30)));
+
+        if (evt.type === 'ludo_denied') {
+          bannerEl.classList.add('ludo-state-denied');
+          if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `🎰 ${displayName} · ${bet} pts`;
+          if (ludoBadgeEl) {
+            ludoBadgeEl.className = 'ad-ludo-badge denied';
+            ludoBadgeEl.textContent = String(evt.message || '✕ Puntos insuficientes');
+          }
+          playLudoCapsuleSfx('lose');
+          await new Promise(r => setTimeout(r, 2500));
+          return;
+        }
+
+        const payout = Math.max(0, Math.floor(Number(evt.payout || 0)));
+        const multiplier = Number(evt.multiplier || 0);
+        const tier = String(evt.tier || (payout > 0 ? 'win' : 'lose'));
+        const reels = Array.isArray(evt.reels) && evt.reels.length === 3
+          ? evt.reels.map(resolveLudoSymbol)
+          : [LUDO_SYMS[0], LUDO_SYMS[1], LUDO_SYMS[2]];
+
+        if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `🎰 ${displayName} · ${bet.toLocaleString()} pts`;
+        if (ludoBadgeEl) {
+          ludoBadgeEl.className = 'ad-ludo-badge';
+          ludoBadgeEl.textContent = '⚡ GIRANDO...';
+        }
+
+        // Esperar ~180ms a que el morph abra el módulo antes de medir offsetTop real
+        await new Promise(r => setTimeout(r, 180));
+        if (tok !== ludoRunToken) return;
+        updateRtlMetrics();
+        resizeLudoSparkCanvas();
+
+        const isTension = reels[0].id === reels[1].id;
+        const i0 = buildLudoCapsuleStrip(0, reels[0], 12);
+        const i1 = buildLudoCapsuleStrip(1, reels[1], 18);
+        const i2 = buildLudoCapsuleStrip(2, reels[2], isTension ? 28 : 22);
+
+        const isTurbo = ludoEventQueue.length >= 4;
+        const d0 = isTurbo ? 680 : 900;
+        const d1 = isTurbo ? 1050 : 1420;
+        const d2 = isTension ? (isTurbo ? 1950 : 2550) : (isTurbo ? 1450 : 1980);
+
+        const p0 = spinLudoCapsuleReel(0, i0, d0);
+        const p1 = spinLudoCapsuleReel(1, i1, d1);
+        const p2 = spinLudoCapsuleReel(2, i2, d2);
+
+        await p1;
+        if (tok !== ludoRunToken) return;
+        if (isTension) {
+          bannerEl.classList.add('ludo-state-tension');
+          if (ludoReelWins[2]) ludoReelWins[2].classList.add('tension');
+          if (ludoBadgeEl) {
+            ludoBadgeEl.className = 'ad-ludo-badge tension';
+            ludoBadgeEl.textContent = reels[0].isBrandLogo ? '🔥 ¿JACKPOT ZERO FM?!' : '🔥 ¿CAE EL 3º?!';
+          }
+        }
+
+        await p2;
+        if (tok !== ludoRunToken) return;
+        bannerEl.classList.remove('ludo-state-tension');
+
+        const counts = {};
+        reels.forEach(r => { counts[r.id] = (counts[r.id] || 0) + 1; });
+        const matchedId = Object.keys(counts).find(id => counts[id] >= 2) || '';
+
+        if (matchedId && payout > 0) {
+          reels.forEach((r, idx) => {
+            if (ludoReelWins[idx]) ludoReelWins[idx].classList.add(r.id === matchedId ? 'winner' : 'dim');
+          });
+        } else {
+          ludoReelWins.forEach(w => w && w.classList.add('dim'));
+        }
+
+        const multTxt = multiplier > 0 ? `x${Number.isInteger(multiplier) ? multiplier : multiplier.toFixed(1)}` : '';
+        const isJackpotWin = tier === 'jackpot' || (counts[matchedId] === 3 && multiplier >= 10);
+
+        if (isJackpotWin) {
+          bannerEl.classList.add('ludo-state-jackpot');
+          if (ludoBadgeEl) {
+            ludoBadgeEl.className = 'ad-ludo-badge jackpot';
+            ludoBadgeEl.textContent = `🏆 JACKPOT ${multTxt} · +${payout.toLocaleString()}`;
+          }
+          playLudoCapsuleSfx('jackpot');
+          launchLudoCapsuleSparks(true);
+        } else if (payout > 0) {
+          bannerEl.classList.add('ludo-state-win');
+          if (ludoBadgeEl) {
+            ludoBadgeEl.className = 'ad-ludo-badge win';
+            ludoBadgeEl.textContent = `${counts[matchedId] === 3 ? '🔥 TRIPLE' : '✨ PAR'} ${multTxt} · +${payout.toLocaleString()}`;
+          }
+          playLudoCapsuleSfx('win');
+          launchLudoCapsuleSparks(false);
+        } else {
+          bannerEl.classList.add('ludo-state-lose');
+          if (ludoBadgeEl) {
+            ludoBadgeEl.className = 'ad-ludo-badge lose';
+            ludoBadgeEl.textContent = `💀 SIN PREMIO · -${bet.toLocaleString()}`;
+          }
+          playLudoCapsuleSfx('lose');
+        }
+
+        const holdMs = isJackpotWin ? 4200 : (isTurbo ? (payout > 0 ? 1800 : 1350) : (payout > 0 ? 3100 : 2400));
+        await new Promise(r => setTimeout(r, holdMs));
+      }
+
+      async function processCapsuleLudoQueue() {
+        if (ludoIsPlaying) return;
+        ludoIsPlaying = true;
+        const tok = ++ludoRunToken;
+        if (ludoCloseTimer) { clearTimeout(ludoCloseTimer); ludoCloseTimer = null; }
+
+        while (ludoEventQueue.length > 0 && tok === ludoRunToken) {
+          const next = ludoEventQueue.shift();
+          updateLudoQueuePill();
+          try {
+            await playCapsuleLudoSpin(next, tok);
+          } catch (err) {
+            console.warn('[Ads+Ludo] Error reproduciendo tirada:', err);
+          }
+          if (ludoEventQueue.length > 0 && tok === ludoRunToken) {
+            await new Promise(r => setTimeout(r, ludoEventQueue.length >= 4 ? 150 : 280));
+          }
+        }
+
+        if (tok !== ludoRunToken) return;
+        ludoIsPlaying = false;
+        updateLudoQueuePill();
+
+        ludoCloseTimer = setTimeout(() => {
+          if (!ludoIsPlaying && ludoEventQueue.length === 0) {
+            bannerEl.classList.remove('ludo-open', 'ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied');
+            setTimeout(updateRtlMetrics, 380);
+            if (!cycleTimer) startCycleForCurrentAd(false);
+          }
+        }, 280);
+      }
+
+      window.triggerCapsuleLudoDemo = function (mode = 'win', customBet = 60) {
+        if (mode === 'idle') {
+          ludoResetVisuals();
+          setTimeout(updateRtlMetrics, 350);
+          return;
+        }
+        const bet = Math.max(10, Math.floor(Number(customBet) || 60));
+        if (mode === 'jackpot') {
+          enqueueCapsuleLudoEvent({
+            type: 'ludo_spin',
+            isTest: true,
+            user: 'Jenn García 🐰',
+            bet,
+            reels: ['zerofm', 'zerofm', 'zerofm'],
+            multiplier: 25,
+            payout: bet * 25,
+            tier: 'jackpot'
+          });
+        } else if (mode === 'lose') {
+          enqueueCapsuleLudoEvent({
+            type: 'ludo_spin',
+            isTest: true,
+            user: '☄︎Vic',
+            bet: 30,
+            reels: ['cherry', 'crown', 'diamond'],
+            multiplier: 0,
+            payout: 0,
+            tier: 'lose'
+          });
+        } else {
+          enqueueCapsuleLudoEvent({
+            type: 'ludo_spin',
+            isTest: true,
+            user: 'Kate Jinwoo',
+            bet,
+            reels: ['zerofm', 'zerofm', 'fire'],
+            multiplier: 3.5,
+            payout: Math.round(bet * 3.5),
+            tier: 'pair'
+          });
+        }
+      };
+
       // Live Dashboard postMessage & BroadcastChannel Receiver
       window.addEventListener('message', (event) => {
         if (!event.data) return;
@@ -3219,6 +4265,8 @@
           nextAnnouncementNow();
         } else if (event.data.action === 'previewTransition') {
           previewTransitionNow();
+        } else if (event.data.action === 'triggerTestLudo') {
+          window.triggerCapsuleLudoDemo(event.data.mode || 'win', event.data.bet || 60);
         } else if ((event.data.action === 'updateConfig' || event.data.action === 'updateLiveConfig') && (event.data.payload || event.data.config)) {
           handleIncomingPayload(event.data.payload || event.data.config, 'message');
         }
@@ -3229,6 +4277,8 @@
           if (!ev.data) return;
           if (ev.data.action === 'previewTransition') {
             previewTransitionNow();
+          } else if (ev.data.action === 'triggerTestLudo') {
+            window.triggerCapsuleLudoDemo(ev.data.mode || 'win', ev.data.bet || 60);
           } else if (ev.data.payload || ev.data.config) {
             handleIncomingPayload(ev.data.payload || ev.data.config, 'broadcast');
           }
@@ -3259,7 +4309,9 @@
           if (nextW > 0 && Math.abs(nextW - lastVpW) > 6) {
             lastVpW = nextW;
             updateRtlMetrics();
-            if (!isPreviewMode) startCycleForCurrentAd(false);
+            if (!isPreviewMode && !ludoIsPlaying && !bannerEl.classList.contains('ludo-open')) {
+              startCycleForCurrentAd(false);
+            }
           }
         });
         vpObserver.observe(viewportEl);
