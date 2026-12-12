@@ -1452,7 +1452,26 @@ function getSrAliases() {
     return Array.from(set).sort((a, b) => b.length - a.length);
 }
 
-function parseSrCommand(message, aliases) {
+function isReservedZrSubcommand(queryText) {
+    const q = String(queryText || '').trim().replace(/^[:,.-]+\s*/, '').trim();
+    if (!q) return false;
+    // Variantes de ticket/ruleta: ticket, tickets, ticker, tickers, tiquet, tiket, ticketx3, ticket 2, ticket ruleta, etc.
+    if (/^(?:ticke[tr]s?|tiquets?|tikets?)(?:\s*(?:x\s*\d+|\d+|ruleta|porfa|pls)?)?[!?.]*$/i.test(q)) {
+        return true;
+    }
+    // Variantes de ludo/tragamonedas: ludo, ludo 50, ludo 50 pts, ludo todos, ludo max, ludo -10, tragamonedas, etc.
+    if (/^(?:ludo|tragamonedas|slots?)(?:\s+(?:[-+]?\d+(?:\s*(?:pts|puntos))?|todos?|all|max|min|de\s+\d+)?)?[!?.]*$/i.test(q)) {
+        return true;
+    }
+    // Cualquier intento de "ludo <algo corto>" o "ticket <algo corto>" (<= 2 palabras sin guion de artista-canción)
+    const words = q.split(/\s+/).filter(Boolean);
+    if (words.length <= 2 && !q.includes('-') && /^(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?)[!?.]*$/i.test(words[0])) {
+        return true;
+    }
+    return false;
+}
+
+function parseSrCommand(message, aliases, options = {}) {
     const msg = String(message || '').trim();
     if (!msg) return null;
     const lower = msg.toLowerCase();
@@ -1470,6 +1489,10 @@ function parseSrCommand(message, aliases) {
         let query = msg.substring(a.length).trim();
         // Limpiar separadores iniciales que el usuario haya escrito (ej: "zr: cancion" -> "cancion")
         query = query.replace(/^[:,.-]+\s*/, '').trim();
+
+        if (!options.allowReserved && isReservedZrSubcommand(query)) {
+            return null;
+        }
 
         return { alias: a, query };
     }
@@ -6020,8 +6043,8 @@ function setupListeners() {
                     commentQualifies = true;
                     cleanedMsg = msg.substring(matchedCmd.length).trim();
                 } else if (filterType === 'any') {
-                    // Modo "Cualquier mensaje": califica siempre que no sea otro comando de bot (ej: !sr, !puntos, zr, etc.)
-                    const isSrCandidate = !!parseSrCommand(msg, getSrAliases());
+                    // Modo "Cualquier mensaje": califica siempre que no sea otro comando de bot (ej: !sr, !puntos, zr, zr ludo, zr ticket, etc.)
+                    const isSrCandidate = !!parseSrCommand(msg, getSrAliases(), { allowReserved: true });
                     if (!msg.startsWith('!') && !msg.startsWith('/') && !isSrCandidate) {
                         commentQualifies = true;
                         cleanedMsg = msg.trim();
@@ -6358,10 +6381,10 @@ function setupListeners() {
             return;
         }
 
-        // --- COMANDOS DE TICKET DE RULETA (!zr ticket / zr ticket / !zr ticker / !zr ticketx3) ---
+        // --- COMANDOS DE TICKET DE RULETA (!zr ticket / zr ticket / !zr ticker / !zr tiquet / !zr ticketx3) ---
         const trimmedChatMsg = String(msg || '').trim();
-        const isSingleTicketCmd = /^[!/.]?zr\s+ticke[tr]s?$/i.test(trimmedChatMsg);
-        const isTripleTicketCmd = /^[!/.]?zr\s+ticke[tr]s?\s*x\s*3$/i.test(trimmedChatMsg);
+        const isSingleTicketCmd = /^[!/.]?zr\s+(?:ticke[tr]s?|tiquets?|tikets?)[!?.]*$/i.test(trimmedChatMsg);
+        const isTripleTicketCmd = /^[!/.]?zr\s+(?:ticke[tr]s?|tiquets?|tikets?)\s*x\s*3[!?.]*$/i.test(trimmedChatMsg);
         if (isSingleTicketCmd || isTripleTicketCmd) {
             const rewardId = isTripleTicketCmd ? 'roulette_spin_3' : 'roulette_spin_1';
             const spinsToAdd = isTripleTicketCmd ? 3 : 1;
@@ -6626,7 +6649,7 @@ function setupListeners() {
         }
 
         // --- MINIJUEGO TRAGAMONEDAS (!zr ludo / zr ludo / !zr ludo <apuesta>) ---
-        const ludoMatch = trimmedChatMsg.match(/^[!/.]?zr\s+ludo(?:\s+(\d+))?$/i);
+        const ludoMatch = trimmedChatMsg.match(/^[!/.]?zr\s+ludo(?:\s+(\d+)(?:\s*(?:pts|puntos))?)?[!?.]*$/i);
         if (ludoMatch) {
             try {
                 if (overlayAlertsConfig && overlayAlertsConfig.ludoOverlayEnabled === false) {
@@ -6818,6 +6841,10 @@ function setupListeners() {
         const aliases = getSrAliases();
         const parsed = parseSrCommand(msg, aliases);
         if (parsed) {
+            if (isReservedZrSubcommand(parsed.query)) {
+                console.log(`🛡️ [ZR] Comando reservado de juego/ticket ignorado como canción (@${displayName}): "${parsed.query}"`);
+                return;
+            }
             
             console.log(`📝 Comando detectado de ${displayName} (${userId}): ${msg}`);
             
