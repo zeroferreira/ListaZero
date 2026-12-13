@@ -2267,7 +2267,13 @@
         let hasFirebaseData = false;
         let firebaseSnapshotReceived = false;
         let isEmbeddedPreview = false;
-        try { isEmbeddedPreview = window.self !== window.top; } catch (_) { isEmbeddedPreview = true; }
+        try {
+            if (window.self !== window.top) {
+                const pHost = String(window.top.location.hostname || '').toLowerCase();
+                const mHost = String(window.location.hostname || '').toLowerCase();
+                isEmbeddedPreview = pHost === mHost && (mHost === 'localhost' || mHost === '127.0.0.1' || mHost === '::1' || mHost.endsWith('.local'));
+            }
+        } catch (_) { isEmbeddedPreview = false; }
         let unsubLikers = null;
         let unsubConfig = null;
         let inactivityScannerInterval = null;

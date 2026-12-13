@@ -540,15 +540,30 @@
                 // Desuscribir listener anterior si existe
                 if (unsubNotifications) unsubNotifications();
 
-                // 2. Escuchar la colección de notificaciones del Bot
+                // 2. Escuchar las notificaciones más recientes en tiempo real (inmune a desfases de reloj)
                 let isInitialLoad = true;
+                let maxInitialDocMs = 0;
                 const processedDocIds = new Set();
+                function isLocalDashboardPreview() {
+                    try {
+                        if (window.self === window.top) return false;
+                        const pHost = String(window.top.location.hostname || '').toLowerCase();
+                        const mHost = String(window.location.hostname || '').toLowerCase();
+                        return pHost === mHost && (mHost === 'localhost' || mHost === '127.0.0.1' || mHost === '::1' || mHost.endsWith('.local'));
+                    } catch (_) { return false; }
+                }
                 unsubNotifications = db.collection('notifications')
-                    .where('timestamp', '>', startedAt)
+                    .orderBy('timestamp', 'desc')
+                    .limit(15)
                     .onSnapshot(snap => {
                         if (isInitialLoad) {
                             isInitialLoad = false;
-                            snap.docs.forEach(d => processedDocIds.add(d.id));
+                            snap.docs.forEach(d => {
+                                processedDocIds.add(d.id);
+                                const ts = d.data() && d.data().timestamp;
+                                const ms = ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0;
+                                if (ms > maxInitialDocMs) maxInitialDocMs = ms;
+                            });
                             console.log("[Firebase] Carga inicial de bienvenidas ignorada para evitar reproducir alertas viejas.");
                             return;
                         }
@@ -561,11 +576,12 @@
                                     processedDocIds.delete(first);
                                 }
                                 const data = change.doc.data();
+                                const ts = data && data.timestamp;
+                                const docMs = ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0;
+                                if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) return;
                                 // Capturar eventos de tipo join (entrada)
                                 if (data.type === 'join' && (config.welcomeOverlayEnabled || data.isTest)) {
-                                    let isIframe = false;
-                                    try { isIframe = window.self !== window.top; } catch (_) { isIframe = true; }
-                                    if (isIframe && data.isTest) return; // Ya reproducido por postMessage en el preview del Dashboard
+                                    if (isLocalDashboardPreview() && data.isTest) return; // Ya reproducido por postMessage en el preview del Dashboard
                                     console.log("👤 Nuevo usuario en cola para saludar:", data.uniqueId);
                                     addWelcome(data);
                                 }
@@ -838,7 +854,13 @@
                 // (o si ha estado ausente más de 9 minutos desde la última vez que sonó).
                 const isTest = Boolean(next.isTest);
                 let isIframePreview = false;
-                try { isIframePreview = window.self !== window.top; } catch (_) { isIframePreview = true; }
+                try {
+                    if (window.self !== window.top) {
+                        const pHost = String(window.top.location.hostname || '').toLowerCase();
+                        const mHost = String(window.location.hostname || '').toLowerCase();
+                        isIframePreview = pHost === mHost && (mHost === 'localhost' || mHost === '127.0.0.1' || mHost === '::1' || mHost.endsWith('.local'));
+                    }
+                } catch (_) { isIframePreview = false; }
                 const audioAllowed = (!isIframePreview || isTest) && canPlayAudioForUser(next.uniqueId, isTest);
 
                 if (config.welcomeOverlaySoundEnabled && resolvedSoundUrl && resolvedSoundUrl !== 'none' && audioAllowed) {

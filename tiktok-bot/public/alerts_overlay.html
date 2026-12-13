@@ -1141,9 +1141,23 @@
                     }, err => {
                         console.warn("[Firebase] Error al cargar overlayAlertsConfig:", err);
                     });
-                // Función unificada para determinar si este cliente debe reproducir audio/TTS
-                let isPreviewIframe = false;
-                try { isPreviewIframe = window.self !== window.top; } catch (_) { isPreviewIframe = true; }
+                // Función unificada para determinar si este cliente es un iframe de vista previa del Dashboard local
+                // (En TikTok LIVE Studio el navegador puede correr en iframe cross-origin; nunca debe tratarse como preview del Dashboard)
+                function detectDashboardPreviewIframe() {
+                    try {
+                        if (window.self === window.top) return false;
+                        const parentHost = String(window.top.location.hostname || '').toLowerCase();
+                        const myHost = String(window.location.hostname || '').toLowerCase();
+                        return parentHost === myHost && (
+                            myHost === 'localhost' || myHost === '127.0.0.1' || myHost === '::1' ||
+                            myHost.endsWith('.local') || /^192\.168\./.test(myHost) || /^10\./.test(myHost)
+                        );
+                    } catch (_) {
+                        return false;
+                    }
+                }
+                const isPreviewIframe = detectDashboardPreviewIframe();
+                console.log(`[ZeroFM Alerts] Proyecto: ${localFirebaseConfig.projectId || '?'} | Tipo: ${urlType} | DashboardPreview: ${isPreviewIframe}`);
 
                 function shouldPlayAudioHere(currentHost, activeHost, activeTime) {
                     const config = window.overlayAlertsConfig || {};
@@ -1210,15 +1224,35 @@
                 // Desuscribir anteriores si existen
                 if (unsubNotifications) unsubNotifications();
 
-                // Escuchar la colección de notificaciones del Bot
-                // overlayStartedAt = 2 minutos ANTES del inicio para tolerar desfases de reloj
-                const overlayStartedAt = new Date(overlayStartMs - 2 * 60 * 1000);
+                // Escuchar las notificaciones más recientes en tiempo real (100% inmune a desfases de reloj de la PC)
                 let initialSnapshotDone = false;
+                let maxInitialDocMs = 0;
                 const playedNotificationIds = new Set();
 
+                function extractDocTimestampMs(ts) {
+                    if (!ts) return 0;
+                    if (typeof ts.toMillis === 'function') return ts.toMillis();
+                    if (ts instanceof Date) return ts.getTime();
+                    if (typeof ts === 'number') return ts;
+                    if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+                    return 0;
+                }
+
                 unsubNotifications = db.collection('notifications')
-                    .where('timestamp', '>', overlayStartedAt)
+                    .orderBy('timestamp', 'desc')
+                    .limit(15)
                     .onSnapshot(snap => {
+                        if (!initialSnapshotDone) {
+                            initialSnapshotDone = true;
+                            snap.docs.forEach(d => {
+                                playedNotificationIds.add(d.id);
+                                const ms = extractDocTimestampMs(d.data() && d.data().timestamp);
+                                if (ms > maxInitialDocMs) maxInitialDocMs = ms;
+                            });
+                            console.log(`[Firebase] Listener activo — esperando nuevas alertas ✓ (${snap.size} previas omitidas)`);
+                            return;
+                        }
+
                         snap.docChanges().forEach(change => {
                             if (change.type !== 'added') return;
 
@@ -1233,21 +1267,11 @@
                             playedNotificationIds.add(docId);
 
                             let data = change.doc.data();
+                            const docMs = extractDocTimestampMs(data && data.timestamp);
 
-                            // Obtener timestamp del documento (puede ser Firestore Timestamp o Date)
-                            let docMs = 0;
-                            if (data.timestamp && typeof data.timestamp.toMillis === 'function') {
-                                docMs = data.timestamp.toMillis();
-                            } else if (data.timestamp instanceof Date) {
-                                docMs = data.timestamp.getTime();
-                            } else if (typeof data.timestamp === 'number') {
-                                docMs = data.timestamp;
-                            }
-
-                            // Solo ignorar documentos antiguos durante la carga inicial;
-                            // toda alerta que llegue en tiempo real después de conectar siempre se reproduce (a prueba de desfase de reloj)
-                            if (!initialSnapshotDone && docMs > 0 && docMs < overlayStartMs - 30000) {
-                                return; // Notificación antigua, skip silencioso
+                            // Si entró un documento antiguo por backfill del limit(15) tras borrado, ignorarlo
+                            if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) {
+                                return;
                             }
 
                             // Validar que sea un tipo de alerta soportado
@@ -1297,11 +1321,6 @@
                                 playAudioAndTts: playAudioAndTts
                             });
                         });
-
-                        if (!initialSnapshotDone) {
-                            initialSnapshotDone = true;
-                            console.log("[Firebase] Listener activo — esperando nuevas alertas ✓");
-                        }
                     }, err => {
                         console.error("[Firebase] Error en listener de notificaciones:", err.code, err.message);
                         // No recargamos para evitar loops. El listener se reintentará automáticamente.
@@ -2006,9 +2025,15 @@
             console.log("[alerts_overlay] Reproduciendo alerta. Parámetros: showLottie =", showLottie);
 
             // Coordinación de audio/TTS multi-fuente OBS para evitar duplicación entre escenas o navegadores
-            // (Los iframes de vista previa del Dashboard nunca bloquean a OBS)
+            // (Los iframes de vista previa del Dashboard nunca bloquean a OBS ni a TikTok LIVE Studio)
             let isIframeCtx = false;
-            try { isIframeCtx = window.self !== window.top; } catch (_) { isIframeCtx = true; }
+            try {
+                if (window.self !== window.top) {
+                    const pHost = String(window.top.location.hostname || '').toLowerCase();
+                    const mHost = String(window.location.hostname || '').toLowerCase();
+                    isIframeCtx = pHost === mHost && (mHost === 'localhost' || mHost === '127.0.0.1' || mHost === '::1' || mHost.endsWith('.local'));
+                }
+            } catch (_) { isIframeCtx = false; }
             const docId = data.id || data._docId || (data.user + '_' + data.type + '_' + (data.timestamp || ''));
             let canPlaySound = playAudioAndTts;
             if (!isIframeCtx && canPlaySound && docId) {
