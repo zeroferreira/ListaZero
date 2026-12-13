@@ -1175,27 +1175,37 @@
                 if (unsubAudio) unsubAudio();
 
                 // Consultar sesión activa del dashboard desde el bot local (/api/dashboard/session = 0 cuota Firebase)
+                // Solo en entornos locales (en HTTPS/Vercel no existe /api/dashboard/session)
                 window.activeDashboardHost = '';
                 window.activeDashboardTime = 0;
-                const pollLocalDashboardSession = () => {
-                    const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
-                    fetch(`${apiBase}/api/dashboard/session`, { cache: 'no-store' })
-                        .then(r => (r && r.ok ? r.json() : null))
-                        .then(payload => {
-                            const s = payload && payload.session;
-                            if (s && s.timestamp) {
-                                window.activeDashboardHost = s.hostname || '';
-                                window.activeDashboardTime = s.timestamp || 0;
-                            } else {
-                                window.activeDashboardHost = '';
-                                window.activeDashboardTime = 0;
-                            }
-                        })
-                        .catch(() => {});
-                };
-                pollLocalDashboardSession();
-                const dashboardSessionTimer = setInterval(pollLocalDashboardSession, 8000);
-                unsubAudio = () => clearInterval(dashboardSessionTimer);
+                const _h = String(window.location.hostname || '').toLowerCase();
+                const _isLocalHost = (
+                    window.location.protocol === 'file:' ||
+                    _h === 'localhost' || _h === '127.0.0.1' || _h === '::1' ||
+                    _h.endsWith('.local') || _h === 'localtest.me' || _h.endsWith('.nip.io') ||
+                    /^192\.168\./.test(_h) || /^10\./.test(_h) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(_h)
+                );
+                if (_isLocalHost) {
+                    const pollLocalDashboardSession = () => {
+                        const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
+                        fetch(`${apiBase}/api/dashboard/session`, { cache: 'no-store' })
+                            .then(r => (r && r.ok ? r.json() : null))
+                            .then(payload => {
+                                const s = payload && payload.session;
+                                if (s && s.timestamp) {
+                                    window.activeDashboardHost = s.hostname || '';
+                                    window.activeDashboardTime = s.timestamp || 0;
+                                } else {
+                                    window.activeDashboardHost = '';
+                                    window.activeDashboardTime = 0;
+                                }
+                            })
+                            .catch(() => {});
+                    };
+                    pollLocalDashboardSession();
+                    const dashboardSessionTimer = setInterval(pollLocalDashboardSession, 8000);
+                    unsubAudio = () => clearInterval(dashboardSessionTimer);
+                }
 
                 // Desuscribir anteriores si existen
                 if (unsubNotifications) unsubNotifications();
@@ -1234,9 +1244,9 @@
                                 docMs = data.timestamp;
                             }
 
-                            // Si el documento es más viejo que cuando cargó el overlay, ignorar
-                            // (tolerancia de 30 segundos hacia atrás para desfases de reloj)
-                            if (docMs > 0 && docMs < overlayStartMs - 30000) {
+                            // Solo ignorar documentos antiguos durante la carga inicial;
+                            // toda alerta que llegue en tiempo real después de conectar siempre se reproduce (a prueba de desfase de reloj)
+                            if (!initialSnapshotDone && docMs > 0 && docMs < overlayStartMs - 30000) {
                                 return; // Notificación antigua, skip silencioso
                             }
 

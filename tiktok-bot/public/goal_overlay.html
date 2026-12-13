@@ -12,7 +12,10 @@
             const P_TYPE = new URLSearchParams(location.search).get('type') || 'unknown';
             const logSource = 'goal_overlay_' + P_TYPE;
             
+            const _h = String(location.hostname || '').toLowerCase();
+            const _isLocalLogHost = (_h === 'localhost' || _h === '127.0.0.1' || _h === '::1' || _h.endsWith('.local') || /^192\.168\./.test(_h) || /^10\./.test(_h));
             function sendLog(level, args) {
+                if (!_isLocalLogHost) return;
                 const message = Array.from(args).map(arg => {
                     if (arg instanceof Error) return arg.message + '\n' + arg.stack;
                     if (typeof arg === 'object') {

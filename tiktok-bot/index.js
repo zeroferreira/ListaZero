@@ -4298,6 +4298,7 @@ function startBot() {
 
                 await setDoc(docFn(db, 'globalStats', 'topGifters'), {
                     list: mockList,
+                    testAudit: false,
                     lastUpdate: serverTimestampFn()
                 }, { merge: true });
                 res.json({ success: true, message: 'Top Gifters simulated with random data!' });
@@ -4329,6 +4330,7 @@ function startBot() {
 
                 await setDoc(docFn(db, 'globalStats', 'topLikers'), {
                     list: mockList,
+                    testAudit: false,
                     lastUpdate: serverTimestampFn()
                 }, { merge: true });
                 res.json({ success: true, message: 'Top Likers simulated with random data!' });
@@ -4358,7 +4360,7 @@ function startBot() {
                     isTest: true,
                     timestamp: serverTimestampFn()
                 };
-            } else if (type === 'gift_rose') {
+            } else if (type === 'gift' || type === 'gift_rose') {
                 mockData = {
                     type: 'gift',
                     user: 'GifterRookie',
@@ -4368,6 +4370,16 @@ function startBot() {
                     coins: 1,
                     repeatCount: 1,
                     message: giftsMsg.replace(/{user}/g, 'GifterRookie').replace(/{giftName}/g, 'TikTok Rose').replace(/{repeatCount}/g, '1').replace(/{coins}/g, '1').replace(/{total}/g, '10').replace(/{totalCoins}/g, '10'),
+                    isTest: true,
+                    timestamp: serverTimestampFn()
+                };
+            } else if (type === 'share') {
+                mockData = {
+                    type: 'share',
+                    user: 'TestUser_Share',
+                    uniqueId: 'testuser_share',
+                    profilePic: avatarUrl,
+                    message: '¡TestUser_Share compartió el live! 📤',
                     isTest: true,
                     timestamp: serverTimestampFn()
                 };
