@@ -2536,6 +2536,7 @@ function startBot() {
             if (h === 'zer0-gaming.web.app' || h === 'zer0-gaming.firebaseapp.com') return true;
             if (h === 'zero-fm-canciones.vercel.app' || /^zero-fm-canciones-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
             if (h === 'lista-zero.vercel.app' || /^lista-zero-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
+            if (h === 'bot-overlays.vercel.app' || /^bot-overlays-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
             if (h === 'zer0-bot.vercel.app' || /^zer0-bot-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
             if (h === 'zero-bot.vercel.app' || /^zero-bot-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
         } catch (_) {}
