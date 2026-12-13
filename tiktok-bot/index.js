@@ -2519,6 +2519,7 @@ function startBot() {
             const u = new URL(origin);
             const h = u.hostname.toLowerCase();
             if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h.endsWith('.local')) return true;
+            if (h === 'localtest.me' || h.endsWith('.localtest.me') || h.endsWith('.nip.io')) return true;
             if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
             if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
             if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
@@ -2534,6 +2535,9 @@ function startBot() {
             if (h === 'zero-strom-web.web.app' || h === 'zero-strom-web.firebaseapp.com') return true;
             if (h === 'zer0-gaming.web.app' || h === 'zer0-gaming.firebaseapp.com') return true;
             if (h === 'zero-fm-canciones.vercel.app' || /^zero-fm-canciones-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
+            if (h === 'lista-zero.vercel.app' || /^lista-zero-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
+            if (h === 'zer0-bot.vercel.app' || /^zer0-bot-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
+            if (h === 'zero-bot.vercel.app' || /^zero-bot-[a-z0-9-]+\.vercel\.app$/.test(h)) return true;
         } catch (_) {}
         return false;
     };
@@ -3860,12 +3864,16 @@ function startBot() {
     app.get('/api/goals/state', (req, res) => {
         const totalFollows = Array.from(sessionFollows.values()).reduce((a, b) => a + b, 0);
         const totalShares  = Array.from(sessionShares.values()).reduce((a, b) => a + b, 0);
-        const totalLikes   = Array.from(sessionLikes.values()).reduce((a, b) => a + b, 0);
+        const safeOffset   = Math.max(0, Number(likesGoalStartOffset) || 0);
+        const totalLikes   = streamTotalLikesCounter > 0
+            ? Math.max(0, streamTotalLikesCounter - safeOffset)
+            : Array.from(sessionLikes.values()).reduce((a, b) => a + b, 0);
         res.json({
-            sessionFollows: totalFollows,
-            sessionShares:  totalShares,
-            sessionLikes:   totalLikes,
-            sessionCoins:   sessionTotalCoins
+            sessionFollows:   totalFollows,
+            sessionShares:    totalShares,
+            sessionLikes:     totalLikes,
+            streamTotalLikes: streamTotalLikesCounter,
+            sessionCoins:     sessionTotalCoins
         });
     });
 
@@ -5700,6 +5708,20 @@ function setupListeners() {
             isRecoveringSession = false;
         }
 
+        // Sembrar total real de likes de la sala desde state.roomInfo al conectar (si TikTok ya lo entrega)
+        try {
+            const initialRoomLikes = extractRoomLikeCount(state && state.roomInfo);
+            if (initialRoomLikes > streamTotalLikesCounter) {
+                if (likesGoalStartOffset === null || likesGoalStartOffset === undefined || !Number.isFinite(Number(likesGoalStartOffset))) {
+                    likesGoalStartOffset = 0;
+                }
+                streamTotalLikesCounter = initialRoomLikes;
+                lastKnownTotalLikeCount = Math.max(lastKnownTotalLikeCount, initialRoomLikes);
+                console.log(`📊 [Connect Sync] Likes iniciales de la sala: ${initialRoomLikes}`);
+                syncSessionCountersToFirestore(true);
+            }
+        } catch (_) {}
+
         saveLocalLiveSessionState(true);
         if (incomingRoomId) {
             updateLiveStatus(true, incomingRoomId);
@@ -7420,23 +7442,31 @@ function setupListeners() {
         // Extracción robusta de usuario (soporta objetos planos o anidados en data.user)
         const { uniqueId, nickname, profilePictureUrl: profilePic } = extractUserInfo(data);
         
-        const rawLikeCount = Number(data && (data.likeCount !== undefined ? data.likeCount : (data.count !== undefined ? data.count : 1)));
-        const safeLikeCount = Number.isFinite(rawLikeCount) && rawLikeCount > 0 ? Math.floor(rawLikeCount) : 1;
+        const hasExplicitLikeCount = data && (data.likeCount !== undefined || data.count !== undefined);
+        const rawLikeCount = Number(hasExplicitLikeCount ? (data.likeCount !== undefined ? data.likeCount : data.count) : 1);
+        const safeLikeCount = Number.isFinite(rawLikeCount) && rawLikeCount >= 0 ? Math.floor(rawLikeCount) : 0;
 
         // ⚡ TOTAL LIKE COUNT GLOBAL: contador más confiable del stream
         // Nunca restar los likes ya acumulados del stream al reconectar o reiniciar el bot;
         // likesGoalStartOffset solo se mueve > 0 si el streamer pulsa manualmente Resetear Meta.
         const rawTotal = Number(data && (data.totalLikeCount !== undefined ? data.totalLikeCount : data.total));
+        let totalLikesUpdated = false;
         if (Number.isFinite(rawTotal) && rawTotal > lastKnownTotalLikeCount) {
             if (likesGoalStartOffset === null || likesGoalStartOffset === undefined || !Number.isFinite(Number(likesGoalStartOffset))) {
                 likesGoalStartOffset = 0;
             }
             lastKnownTotalLikeCount = rawTotal;
             streamTotalLikesCounter = rawTotal; // totalLikeCount ya ES el acumulado real del stream
+            totalLikesUpdated = true;
         }
 
-        // Si TikTok no manda usuario o el batch es 0, registrar el total y omitir atribución
-        if (!uniqueId || safeLikeCount <= 0) return;
+        // Si TikTok no manda usuario o el batch es 0, registrar el total global y omitir atribución individual
+        if (!uniqueId || safeLikeCount <= 0) {
+            if (totalLikesUpdated && likeBuffer.size === 0) {
+                syncSessionCountersToFirestore();
+            }
+            return;
+        }
 
         // likeCount = likes en este batch específico → sumar directo
         const delta = safeLikeCount;
@@ -7768,6 +7798,7 @@ function syncSessionCountersToFirestore(immediate = false) {
                 likesGoalStartOffset: safeOffset,
                 sessionCoins:   sessionTotalCoins,
                 botActive:      true, // ← Flag para que queue.js sepa que el bot está corriendo (evita doble puntos)
+                testAudit:      false,
                 lastUpdate:     serverTimestamp()
             };
             if (activeLiveRoomId) {
@@ -7787,22 +7818,41 @@ function syncSessionCountersToFirestore(immediate = false) {
     }
 }
 
+function extractRoomLikeCount(roomInfo) {
+    if (!roomInfo || typeof roomInfo !== 'object') return 0;
+    const d = (roomInfo.data && typeof roomInfo.data === 'object') ? roomInfo.data : roomInfo;
+    const candidates = [
+        d.like_count,
+        d.likeCount,
+        d.stats && d.stats.like_count,
+        d.stats && d.stats.likeCount,
+        roomInfo.stats && roomInfo.stats.like_count,
+        roomInfo.stats && roomInfo.stats.likeCount,
+        roomInfo.like_count,
+        roomInfo.likeCount
+    ];
+    let best = 0;
+    for (const c of candidates) {
+        const n = Number(c);
+        if (Number.isFinite(n) && n > best) best = Math.floor(n);
+    }
+    return best;
+}
+
 // Sincronizar total de likes desde la API de TikTok para corregir lags del websocket
 async function syncRoomLikesFromApi() {
     try {
         if (!tiktokLiveConnection || !tiktokLiveConnection.isConnected) return;
         const roomInfo = await tiktokLiveConnection.fetchRoomInfo();
-        if (roomInfo && roomInfo.stats) {
-            const realTotalLikes = Number(roomInfo.stats.likeCount || roomInfo.stats.like_count || 0);
-            if (realTotalLikes > streamTotalLikesCounter) {
-                console.log(`📊 [Room Stats Sync] Sincronizando likes de sala desde API: ${streamTotalLikesCounter} → ${realTotalLikes}`);
-                if (likesGoalStartOffset === null || likesGoalStartOffset === undefined || !Number.isFinite(Number(likesGoalStartOffset))) {
-                    likesGoalStartOffset = 0;
-                }
-                streamTotalLikesCounter = realTotalLikes;
-                lastKnownTotalLikeCount = realTotalLikes;
-                syncSessionCountersToFirestore(true);
+        const realTotalLikes = extractRoomLikeCount(roomInfo);
+        if (realTotalLikes > streamTotalLikesCounter) {
+            console.log(`📊 [Room Stats Sync] Sincronizando likes de sala desde API: ${streamTotalLikesCounter} → ${realTotalLikes}`);
+            if (likesGoalStartOffset === null || likesGoalStartOffset === undefined || !Number.isFinite(Number(likesGoalStartOffset))) {
+                likesGoalStartOffset = 0;
             }
+            streamTotalLikesCounter = realTotalLikes;
+            lastKnownTotalLikeCount = realTotalLikes;
+            syncSessionCountersToFirestore(true);
         }
     } catch (e) {
         console.warn('⚠️ Error sincronizando estadísticas de sala desde API:', e.message || e);
@@ -8006,7 +8056,7 @@ function scheduleUpdateGlobalTopLiker(name, count) {
 let isFlushingLikes = false;
 if (likeFlushInterval) clearInterval(likeFlushInterval);
 likeFlushInterval = setInterval(async () => {
-    if (isFlushingLikes || isRecoveringSession) return;
+    if (isFlushingLikes || isRecoveringSession || !db) return;
     isFlushingLikes = true;
     try {
     // Asegurar que insignias y alias estén frescos
