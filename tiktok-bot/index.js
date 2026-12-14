@@ -8630,8 +8630,10 @@ likeFlushInterval = setInterval(async () => {
                     timestamp: serverTimestamp()
                 };
                 if (likesBatch) {
-                    likesBatch.set(doc(collection(db, 'notifications')), notifPayload);
+                    const ptsNotifRef = doc(collection(db, 'notifications'));
+                    likesBatch.set(ptsNotifRef, notifPayload);
                     batchOpCount++;
+                    mirrorNotificationToRtdb(ptsNotifRef.id, notifPayload);
                 } else {
                     await addDoc(collection(db, 'notifications'), notifPayload);
                     trackFirestoreWrite(1);
@@ -8666,6 +8668,7 @@ likeFlushInterval = setInterval(async () => {
             }
 
             // ─── ALERTA DE HITOS ACUMULADOS ───────────────────────────────────────
+            // (Ejecutada aquí en modo normal; y si Firestore falla arriba con 429, también se dispara en el catch vía RTDB)
             const milestoneStep = Number(overlayAlertsConfig.minLikesAlert) || 100;
             const sessionTotal = sessionLikes.get(uid) || totalLikesInBatch;
             const currentMilestone = Math.floor(sessionTotal / milestoneStep) * milestoneStep;
@@ -8693,8 +8696,10 @@ likeFlushInterval = setInterval(async () => {
                         timestamp: serverTimestamp()
                     };
                     if (likesBatch) {
-                        likesBatch.set(doc(collection(db, 'notifications')), milestoneNotif);
+                        const likeNotifRef = doc(collection(db, 'notifications'));
+                        likesBatch.set(likeNotifRef, milestoneNotif);
                         batchOpCount++;
+                        mirrorNotificationToRtdb(likeNotifRef.id, milestoneNotif);
                     } else {
                         await addDoc(collection(db, 'notifications'), milestoneNotif);
                         trackFirestoreWrite(1);
@@ -8709,6 +8714,34 @@ likeFlushInterval = setInterval(async () => {
         } catch (e) {
             trackFirestoreError(e);
             console.error(`Error procesando likes para ${data.displayName}:`, e);
+            // Incluso si Firestore falla (ej. 429 cuota agotada), disparar la alerta visual de likes vía RTDB
+            try {
+                const milestoneStep = Number(overlayAlertsConfig.minLikesAlert) || 100;
+                const sessionTotal = sessionLikes.get(uid) || Number(data.likes || 0);
+                const currentMilestone = Math.floor(sessionTotal / milestoneStep) * milestoneStep;
+                const lastMilestone = lastLikeAlertMilestone.get(uid) || 0;
+                if (currentMilestone > lastMilestone && currentMilestone > 0 && rtdb) {
+                    lastLikeAlertMilestone.set(uid, currentMilestone);
+                    const fallbackName = String(data.displayName || uid || 'Usuario');
+                    const msgTemplate = String(overlayAlertsConfig.likesAlertMsg || "¡{user} ya lleva {total} likes esta noche! ❤️");
+                    const customMsg = msgTemplate
+                        .replace(/{user}/g, fallbackName)
+                        .replace(/{likes}/g, Number(data.likes || 0).toLocaleString())
+                        .replace(/{total}/g, sessionTotal.toLocaleString())
+                        .replace(/{milestone}/g, currentMilestone.toLocaleString());
+                    mirrorNotificationToRtdb(`like_rtdb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, {
+                        type: 'like',
+                        user: fallbackName,
+                        uniqueId: uid,
+                        likes: Number(data.likes || 0),
+                        sessionTotal: sessionTotal,
+                        milestone: currentMilestone,
+                        message: customMsg,
+                        profilePic: data.profilePic || ''
+                    });
+                    console.log(`📣 [RTDB Fallback] Alerta de hito: @${fallbackName} alcanzó ${currentMilestone} likes`);
+                }
+            } catch (_) {}
             const retries = Number(data.retries || 0);
             if (!userSaved && retries < 3 && data.likes > 0) {
                 const existing = likeBuffer.get(uid) || {
