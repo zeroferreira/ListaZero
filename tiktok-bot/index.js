@@ -261,7 +261,7 @@ const {
     updateDoc: updateDocFn, 
     arrayUnion, 
     collection: collectionFn, 
-    addDoc: addDocFn, 
+    addDoc: _rawAddDocFn, 
     onSnapshot, 
     serverTimestamp: serverTimestampFn,
     query: queryFn,
@@ -274,9 +274,125 @@ const {
     runTransaction: runTransactionFn
 } = require('firebase/firestore');
 
-const { getDatabase, ref, set: rtdbSet } = require('firebase/database');
+const { getDatabase, ref, set: rtdbSet, update: rtdbUpdate, remove: rtdbRemove } = require('firebase/database');
 
 let rtdb; // Instancia global de Realtime Database
+
+// --- ESPEJO EN TIEMPO REAL PARA OVERLAYS (0 CUOTA FIRESTORE EN TIKTOK LIVE STUDIO) ---
+const RTDB_OVERLAY_DOC_MAP = {
+    'globalStats/general': 'liveOverlays/general',
+    'globalStats/topLikers': 'liveOverlays/topLikers',
+    'globalStats/topGifters': 'liveOverlays/topGifters',
+    'systemConfig/goalOverlayConfig': 'liveOverlays/goalConfig',
+    'systemConfig/overlayAlertsConfig': 'liveOverlays/alertsConfig'
+};
+const _rtdbAlertKeys = [];
+const _rtdbWelcomeKeys = [];
+let _rtdbPermWarned = false;
+
+function sanitizeForRtdb(val, depth = 0) {
+    if (depth > 8 || val === undefined || typeof val === 'function') return undefined;
+    if (val === null || typeof val === 'string' || typeof val === 'boolean') return val;
+    if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+    if (val instanceof Date) return val.toISOString();
+    if (typeof val.toMillis === 'function') {
+        try { return new Date(val.toMillis()).toISOString(); } catch (_) { return Date.now(); }
+    }
+    // Detectar FieldValue sentinels de Firestore (serverTimestamp, increment, deleteField, etc.)
+    if (typeof val === 'object' && typeof val._methodName === 'string') {
+        if (val._methodName === 'serverTimestamp') return new Date().toISOString();
+        return undefined;
+    }
+    if (Array.isArray(val)) {
+        const arr = [];
+        for (let i = 0; i < val.length; i++) {
+            const cleanItem = sanitizeForRtdb(val[i], depth + 1);
+            if (cleanItem !== undefined) arr.push(cleanItem);
+        }
+        return arr;
+    }
+    if (typeof val === 'object') {
+        const out = {};
+        for (const [k, v] of Object.entries(val)) {
+            if (!k || /[.#$\[\]\/]/.test(k)) continue;
+            const cleanV = sanitizeForRtdb(v, depth + 1);
+            if (cleanV !== undefined) out[k] = cleanV;
+        }
+        return out;
+    }
+    return undefined;
+}
+
+function logRtdbOverlayErr(ctx, err) {
+    const msg = String((err && err.message) || err || '');
+    if (msg.toLowerCase().includes('permission_denied') || msg.toLowerCase().includes('permission denied')) {
+        if (!_rtdbPermWarned) {
+            _rtdbPermWarned = true;
+            console.warn(`⚠️ [RTDB Overlays] Permiso denegado al escribir (${ctx}). Verifica las reglas de Realtime Database en Firebase Console.`);
+        }
+        return;
+    }
+    console.warn(`⚠️ [RTDB Overlays] Error en ${ctx}:`, msg);
+}
+
+function mirrorOverlayDocToRtdb(docPath, data, merge = false) {
+    if (!rtdb || !docPath || !data) return;
+    const rtdbPath = RTDB_OVERLAY_DOC_MAP[docPath];
+    if (!rtdbPath) return;
+    try {
+        const clean = sanitizeForRtdb(data);
+        if (!clean || typeof clean !== 'object' || Object.keys(clean).length === 0) return;
+        clean._rtdbUpdatedAt = Date.now();
+        const op = merge ? rtdbUpdate(ref(rtdb, rtdbPath), clean) : rtdbSet(ref(rtdb, rtdbPath), clean);
+        op.catch(err => logRtdbOverlayErr(rtdbPath, err));
+    } catch (_) {}
+}
+
+function mirrorNotificationToRtdb(docId, rawData) {
+    if (!rtdb || !rawData || typeof rawData !== 'object') return;
+    try {
+        const clean = sanitizeForRtdb(rawData);
+        if (!clean || typeof clean !== 'object') return;
+        const safeId = String(docId || `n_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).replace(/[.#$\[\]\/]/g, '_');
+        clean.id = safeId;
+        clean.ts = Date.now();
+        if (!clean.timestamp) clean.timestamp = new Date().toISOString();
+
+        const isJoin = clean.type === 'join';
+        const bucket = isJoin ? 'liveOverlays/welcome' : 'liveOverlays/alerts';
+        const keyList = isJoin ? _rtdbWelcomeKeys : _rtdbAlertKeys;
+
+        rtdbSet(ref(rtdb, `${bucket}/${safeId}`), clean).catch(err => logRtdbOverlayErr(bucket, err));
+        keyList.push(safeId);
+        // Mantener solo los últimos 15 eventos en RTDB para que el JSON pese <2 KB siempre
+        while (keyList.length > 15) {
+            const oldKey = keyList.shift();
+            if (oldKey) rtdbRemove(ref(rtdb, `${bucket}/${oldKey}`)).catch(() => {});
+        }
+    } catch (_) {}
+}
+
+async function seedOverlaysToRtdbOnBoot() {
+    if (!db || !rtdb) return;
+    try {
+        const pairs = [
+            ['globalStats', 'general', 'globalStats/general'],
+            ['globalStats', 'topLikers', 'globalStats/topLikers'],
+            ['globalStats', 'topGifters', 'globalStats/topGifters'],
+            ['systemConfig', 'goalOverlayConfig', 'systemConfig/goalOverlayConfig'],
+            ['systemConfig', 'overlayAlertsConfig', 'systemConfig/overlayAlertsConfig']
+        ];
+        await Promise.all(pairs.map(async ([col, id, pathKey]) => {
+            try {
+                const snap = await getDocFn(docFn(db, col, id));
+                if (snap && snap.exists()) {
+                    mirrorOverlayDocToRtdb(pathKey, snap.data() || {}, false);
+                }
+            } catch (_) {}
+        }));
+        console.log('⚡ [RTDB Overlays] Estado inicial y diseños sincronizados a Realtime Database.');
+    } catch (_) {}
+}
 
 async function syncUserStatsToRtdb(userKey) {
     if (!db || !rtdb) return;
@@ -322,6 +438,11 @@ function scheduleSyncUserStatsToRtdb(userKey) {
 }
 
 async function setDocInterceptor(documentReference, data, options) {
+    try {
+        if (documentReference && documentReference.path && RTDB_OVERLAY_DOC_MAP[documentReference.path]) {
+            mirrorOverlayDocToRtdb(documentReference.path, data, Boolean(options && options.merge));
+        }
+    } catch (_) {}
     const result = await setDocFn(documentReference, data, options);
     try {
         if (documentReference && documentReference.path && documentReference.path.startsWith('userStats/')) {
@@ -331,6 +452,25 @@ async function setDocInterceptor(documentReference, data, options) {
     } catch (_) {}
     return result;
 }
+
+async function addDocInterceptor(collectionReference, data) {
+    const isNotif = Boolean(collectionReference && collectionReference.path === 'notifications');
+    let result = null;
+    try {
+        result = await _rawAddDocFn(collectionReference, data);
+        if (isNotif) {
+            mirrorNotificationToRtdb(result && result.id, data);
+        }
+        return result;
+    } catch (err) {
+        // Incluso si Firestore falla (ej. 429 cuota agotada), seguir enviando la alerta por RTDB
+        if (isNotif) {
+            mirrorNotificationToRtdb(`rtdb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, data);
+        }
+        throw err;
+    }
+}
+const addDocFn = addDocInterceptor;
 
 async function updateDocInterceptor(documentReference, ...args) {
     const result = await updateDocFn(documentReference, ...args);
@@ -560,6 +700,7 @@ if (typeof module !== 'undefined' && module.exports) {
   storageBucket: "zer0-gaming.firebasestorage.app",
   messagingSenderId: "512862504825",
   appId: "1:512862504825:web:a0cea40d1435e74d6851a8",
+  databaseURL: "https://zer0-gaming-default-rtdb.firebaseio.com",
   measurementId: "G-LTZW7V5X7P"
 };
 
@@ -2570,6 +2711,7 @@ function startBot() {
             console.log("⏰ Firebase autenticado. Cargando temporizador de Firestore...");
             await loadTimerFromFirestore();
             await updateBotActiveHeartbeat();
+            await seedOverlaysToRtdbOnBoot();
         }).catch((err) => {
             console.warn("⚠️ Error en auth al cargar temporizador:", err);
         });

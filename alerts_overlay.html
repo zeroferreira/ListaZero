@@ -1535,6 +1535,72 @@
                     restPollTimeout = setTimeout(pollFirestoreRest, delayMs);
                 }
 
+                let rtdbAlertsFailedUntilMs = 0;
+                async function tryPollAlertsRtdb(rtdbBase, nowMs) {
+                    if (!rtdbBase || nowMs < rtdbAlertsFailedUntilMs) return false;
+                    try {
+                        const cachedCfg = readSharedAlertsCfgCache();
+                        if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= NOTIF_CFG_TTL_MS) {
+                            try {
+                                const cfgRes = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+                                if (cfgRes.ok) {
+                                    const cfgData = await cfgRes.json();
+                                    if (cfgData && typeof cfgData === 'object') {
+                                        window.overlayAlertsConfig = cfgData;
+                                        if (cfgData.likeslockOpacity !== undefined) window.likeslockOpacityOverride = cfgData.likeslockOpacity;
+                                        if (cfgData.likeslockRadius !== undefined) window.likeslockRadiusOverride = cfgData.likeslockRadius;
+                                        writeSharedAlertsCfgCache(cfgData);
+                                        broadcastNotifBus({ kind: 'config', config: cfgData });
+                                        applyInitialStyles();
+                                        debugHudLog('RTDB líder: config sincronizada ✓');
+                                    }
+                                }
+                            } catch (_) {}
+                        } else if (!window.overlayAlertsConfig && cachedCfg.cfg) {
+                            window.overlayAlertsConfig = cachedCfg.cfg;
+                            applyInitialStyles();
+                        }
+
+                        const res = await fetch(`${rtdbBase}/liveOverlays/alerts.json`, { cache: 'no-store' });
+                        if (!res.ok) {
+                            rtdbAlertsFailedUntilMs = nowMs + 60000;
+                            return false;
+                        }
+                        const rawObj = await res.json();
+                        if (!rawObj || typeof rawObj !== 'object') return false;
+
+                        const docs = Object.entries(rawObj)
+                            .filter(([k, v]) => k && v && typeof v === 'object')
+                            .map(([k, v]) => ({ id: v.id || k, ts: Number(v.ts) || extractDocTimestampMs(v.timestamp), data: v }))
+                            .sort((a, b) => a.ts - b.ts);
+
+                        if (!restInitialDone) {
+                            restInitialDone = true;
+                            initialSnapshotDone = true;
+                            docs.forEach(d => {
+                                playedNotificationIds.add(d.id);
+                                if (d.ts > maxInitialDocMs) maxInitialDocMs = d.ts;
+                            });
+                            debugHudLog(`RTDB CONECTADO ✓ (0 lecturas Firestore · ${docs.length} previas)`);
+                            return true;
+                        }
+
+                        const freshForBus = [];
+                        docs.forEach(d => {
+                            if (!playedNotificationIds.has(d.id)) freshForBus.push({ id: d.id, data: d.data });
+                            handleIncomingNotification(d.id, d.data);
+                        });
+                        if (freshForBus.length > 0) {
+                            lastRestActivityMs = Date.now();
+                            broadcastNotifBus({ kind: 'notifs', docs: freshForBus });
+                        }
+                        return true;
+                    } catch (_) {
+                        rtdbAlertsFailedUntilMs = nowMs + 60000;
+                        return false;
+                    }
+                }
+
                 async function pollFirestoreRest() {
                     if (serverSnapshotReceived) {
                         stopRestPolling();
@@ -1545,16 +1611,7 @@
                         return;
                     }
 
-                    const nowCheck = Date.now();
-                    const retry429At = getShared429RetryAt();
-                    if (retry429At > nowCheck) {
-                        const waitSec = Math.max(1, Math.round((retry429At - nowCheck) / 1000));
-                        debugHudLog(`REST 429 en pausa (${waitSec}s restantes)`);
-                        scheduleNextRestPoll(retry429At - nowCheck + 500);
-                        return;
-                    }
-
-                    // Si otra fuente ya es líder en este origen, esperar como seguidor (0 lecturas Firestore)
+                    // Si otra fuente ya es líder en este origen, esperar como seguidor (0 lecturas)
                     if (!tryAcquireNotifLeader()) {
                         const cached = readSharedAlertsCfgCache();
                         if (cached && cached.cfg && !window.overlayAlertsConfig) {
@@ -1567,12 +1624,30 @@
 
                     isRestPolling = true;
                     try {
+                        const nowMs = Date.now();
+                        const rtdbBase = localFirebaseConfig && localFirebaseConfig.databaseURL
+                            ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
+                            : '';
+
+                        // 1) Intentar RTDB primero (0 cuota Firestore; funciona incluso si Firestore está en 429)
+                        if (rtdbBase) {
+                            const okRtdb = await tryPollAlertsRtdb(rtdbBase, nowMs);
+                            if (okRtdb) return;
+                        }
+
+                        // 2) Fallback: Firestore REST (respetando pausa 429 compartida)
+                        const retry429At = getShared429RetryAt();
+                        if (retry429At > nowMs) {
+                            const waitSec = Math.max(1, Math.round((retry429At - nowMs) / 1000));
+                            debugHudLog(`REST 429 en pausa (${waitSec}s restantes)`);
+                            return;
+                        }
+
                         const proj = localFirebaseConfig && localFirebaseConfig.projectId;
                         const key = localFirebaseConfig && localFirebaseConfig.apiKey;
                         if (!proj || !key) return;
 
                         // Cargar/refrescar diseño (overlayAlertsConfig) máximo cada 3 minutos y compartirlo con todas las fuentes
-                        const nowMs = Date.now();
                         const cachedCfg = readSharedAlertsCfgCache();
                         if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= NOTIF_CFG_TTL_MS) {
                             try {

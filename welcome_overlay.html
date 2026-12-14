@@ -722,20 +722,77 @@
                     welcomeRestTimer = setTimeout(pollWelcomeRest, delayMs);
                 }
 
+                let welcomeRtdbFailedUntilMs = 0;
                 async function pollWelcomeRest() {
                     if (welcomeServerSnapOk) { stopWelcomeRest(); return; }
                     if (welcomeRestInFlight) { scheduleNextWelcomeRest(3000); return; }
-                    const nowCheck = Date.now();
-                    const retryAt = getW429RetryAt();
-                    if (retryAt > nowCheck) { scheduleNextWelcomeRest(retryAt - nowCheck + 500); return; }
                     if (!tryAcquireWLeader()) { scheduleNextWelcomeRest(4500); return; }
 
                     welcomeRestInFlight = true;
                     try {
+                        const nowMs = Date.now();
+                        const rtdbBase = configFirebase && configFirebase.databaseURL
+                            ? String(configFirebase.databaseURL).replace(/\/+$/, '')
+                            : '';
+
+                        // 1) Intentar RTDB primero (0 cuota Firestore)
+                        if (rtdbBase && nowMs >= welcomeRtdbFailedUntilMs) {
+                            try {
+                                const cachedCfgRtdb = readWSharedCfg();
+                                if (!cachedCfgRtdb || (nowMs - Number(cachedCfgRtdb.ts || 0)) >= W_CFG_TTL_MS) {
+                                    const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+                                    if (rc.ok) {
+                                        const cd = await rc.json();
+                                        if (cd && typeof cd === 'object') {
+                                            applyWelcomeConfigData(cd);
+                                            writeWSharedCfg(cd);
+                                            broadcastWBus({ kind: 'config', config: cd });
+                                        }
+                                    }
+                                }
+                                const rw = await fetch(`${rtdbBase}/liveOverlays/welcome.json`, { cache: 'no-store' });
+                                if (rw.ok) {
+                                    const rawObj = await rw.json();
+                                    if (rawObj && typeof rawObj === 'object') {
+                                        const docs = Object.entries(rawObj)
+                                            .filter(([k, v]) => k && v && typeof v === 'object')
+                                            .map(([k, v]) => ({ id: v.id || k, ts: Number(v.ts) || extractWelcomeTsMs(v.timestamp), data: v }))
+                                            .sort((a, b) => a.ts - b.ts);
+                                        if (!restWelcomeInitDone) {
+                                            restWelcomeInitDone = true;
+                                            isInitialLoad = false;
+                                            docs.forEach(d => {
+                                                processedDocIds.add(d.id);
+                                                if (d.ts > maxInitialDocMs) maxInitialDocMs = d.ts;
+                                            });
+                                            return;
+                                        }
+                                        const freshForBus = [];
+                                        docs.forEach(d => {
+                                            if (!processedDocIds.has(d.id)) freshForBus.push({ id: d.id, data: d.data });
+                                            handleWelcomeDoc(d.id, d.data);
+                                        });
+                                        if (freshForBus.length > 0) {
+                                            welcomeLastActivityMs = Date.now();
+                                            broadcastWBus({ kind: 'notifs', docs: freshForBus });
+                                        }
+                                        return;
+                                    }
+                                } else {
+                                    welcomeRtdbFailedUntilMs = nowMs + 60000;
+                                }
+                            } catch (_) {
+                                welcomeRtdbFailedUntilMs = nowMs + 60000;
+                            }
+                        }
+
+                        // 2) Fallback: Firestore REST
+                        const retryAt = getW429RetryAt();
+                        if (retryAt > nowMs) return;
+
                         const proj = configFirebase && configFirebase.projectId;
                         const key = configFirebase && configFirebase.apiKey;
                         if (!proj || !key) return;
-                        const nowMs = Date.now();
                         const cachedCfg = readWSharedCfg();
                         if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= W_CFG_TTL_MS) {
                             const cfgRes = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });

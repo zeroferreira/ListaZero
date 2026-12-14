@@ -1129,21 +1129,58 @@
                     goalRestTimer = setTimeout(pollGoalRest, delayMs);
                 }
 
+                let goalRtdbFailedUntilMs = 0;
                 async function pollGoalRest() {
                     if (goalServerSnapOk) { stopGoalRest(); return; }
                     if (goalRestInFlight) { scheduleNextGoalRest(8000); return; }
-                    const nowCheck = Date.now();
-                    const retryAt = getGoal429At();
-                    if (retryAt > nowCheck) { scheduleNextGoalRest(retryAt - nowCheck + 500); return; }
                     if (!tryAcquireGoalLeader()) { scheduleNextGoalRest(9000); return; }
 
                     goalRestInFlight = true;
                     try {
+                        const nowMs = Date.now();
+                        const rtdbBase = localFirebaseConfig && localFirebaseConfig.databaseURL
+                            ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
+                            : '';
+
+                        // 1) Intentar RTDB primero (0 cuota Firestore)
+                        if (rtdbBase && nowMs >= goalRtdbFailedUntilMs) {
+                            try {
+                                const cachedCfg = readGoalCfgCache();
+                                if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= 180000) {
+                                    const rc = await fetch(`${rtdbBase}/liveOverlays/goalConfig.json`, { cache: 'no-store' });
+                                    if (rc.ok) {
+                                        const cd = await rc.json();
+                                        if (cd && typeof cd === 'object') {
+                                            applyGoalOverlayConfigData(cd);
+                                            writeGoalCfgCache(cd);
+                                            broadcastGoalBus({ kind: 'goalConfig', data: cd });
+                                        }
+                                    }
+                                }
+                                const rg = await fetch(`${rtdbBase}/liveOverlays/general.json`, { cache: 'no-store' });
+                                if (rg.ok) {
+                                    const gd = await rg.json();
+                                    if (gd && typeof gd === 'object') {
+                                        applyGeneralStatsData(gd);
+                                        broadcastGoalBus({ kind: 'generalStats', data: gd });
+                                        return;
+                                    }
+                                } else {
+                                    goalRtdbFailedUntilMs = nowMs + 60000;
+                                }
+                            } catch (_) {
+                                goalRtdbFailedUntilMs = nowMs + 60000;
+                            }
+                        }
+
+                        // 2) Fallback: Firestore REST
+                        const retryAt = getGoal429At();
+                        if (retryAt > nowMs) return;
+
                         const proj = localFirebaseConfig && localFirebaseConfig.projectId;
                         const key = localFirebaseConfig && localFirebaseConfig.apiKey;
                         if (!proj || !key) return;
                         const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents`;
-                        const nowMs = Date.now();
                         const cachedCfg = readGoalCfgCache();
                         if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= 180000) {
                             const cfgRes = await fetch(`${base}/systemConfig/goalOverlayConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });

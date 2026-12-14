@@ -2743,23 +2743,62 @@
                     likerRestTimer = setTimeout(pollTopLikersRest, delayMs);
                 }
 
+                let likerRtdbFailedUntilMs = 0;
                 async function pollTopLikersRest() {
                     if (likerServerSnapOk) {
                         if (likerRestTimer) { clearTimeout(likerRestTimer); likerRestTimer = null; }
                         return;
                     }
                     if (likerRestInFlight) { scheduleNextLikerRest(10000); return; }
-                    const nowCheck = Date.now();
-                    const retryAt = getLiker429At();
-                    if (retryAt > nowCheck) { scheduleNextLikerRest(retryAt - nowCheck + 500); return; }
 
                     likerRestInFlight = true;
                     try {
+                        const nowMs = Date.now();
+                        const rtdbBase = localFirebaseConfig && localFirebaseConfig.databaseURL
+                            ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
+                            : '';
+
+                        // 1) Intentar RTDB primero (0 cuota Firestore)
+                        if (rtdbBase && nowMs >= likerRtdbFailedUntilMs) {
+                            try {
+                                let sharedCfgRtdb = null;
+                                try { sharedCfgRtdb = JSON.parse(localStorage.getItem(LIKER_CFG_CACHE_KEY) || 'null'); } catch (_) {}
+                                if (!sharedCfgRtdb || (nowMs - Number(sharedCfgRtdb.ts || 0)) >= 180000) {
+                                    const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+                                    if (rc.ok) {
+                                        const cd = await rc.json();
+                                        if (cd && typeof cd === 'object') {
+                                            lastLikerConfigRestMs = nowMs;
+                                            try { localStorage.setItem(LIKER_CFG_CACHE_KEY, JSON.stringify({ ts: nowMs, cfg: cd })); } catch (_) {}
+                                            settings = Object.assign(settings, cd);
+                                            mapIncomingConfig(cd);
+                                            updateSettings(true);
+                                        }
+                                    }
+                                }
+                                const rl = await fetch(`${rtdbBase}/liveOverlays/topLikers.json`, { cache: 'no-store' });
+                                if (rl.ok) {
+                                    const ld = await rl.json();
+                                    if (ld && typeof ld === 'object') {
+                                        applyTopLikersData(ld);
+                                        return;
+                                    }
+                                } else {
+                                    likerRtdbFailedUntilMs = nowMs + 60000;
+                                }
+                            } catch (_) {
+                                likerRtdbFailedUntilMs = nowMs + 60000;
+                            }
+                        }
+
+                        // 2) Fallback: Firestore REST
+                        const retryAt = getLiker429At();
+                        if (retryAt > nowMs) return;
+
                         const proj = localFirebaseConfig && localFirebaseConfig.projectId;
                         const key = localFirebaseConfig && localFirebaseConfig.apiKey;
                         if (!proj || !key) return;
                         const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents`;
-                        const nowMs = Date.now();
                         let sharedCfg = null;
                         try { sharedCfg = JSON.parse(localStorage.getItem(LIKER_CFG_CACHE_KEY) || 'null'); } catch (_) {}
                         if (sharedCfg && sharedCfg.cfg && (nowMs - Number(sharedCfg.ts || 0)) < 180000) {
