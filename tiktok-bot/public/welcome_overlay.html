@@ -565,7 +565,8 @@
                 if (unsubNotifications) unsubNotifications();
 
                 // 2. Escuchar las notificaciones más recientes en tiempo real (inmune a desfases de reloj)
-                let isInitialLoad = true;
+                let sdkWelcomeInitDone = false;
+                let restWelcomeInitDone = false;
                 let maxInitialDocMs = 0;
                 const processedDocIds = new Set();
                 function isLocalDashboardPreview() {
@@ -584,6 +585,21 @@
                     if (typeof ts.seconds === 'number') return ts.seconds * 1000;
                     return 0;
                 }
+                function parseWelcomeIsoNanos(iso) {
+                    if (!iso || typeof iso !== 'string') return [0, 0];
+                    const ms = Date.parse(iso);
+                    if (!Number.isFinite(ms)) return [0, 0];
+                    const m = iso.match(/\.(\d+)Z$/i);
+                    const subMs = m ? Number((m[1] + '000000000').slice(3, 9)) : 0;
+                    return [ms, subMs];
+                }
+                function isWelcomeIsoAfter(a, b) {
+                    if (!a) return false;
+                    if (!b) return true;
+                    const [ams, asub] = parseWelcomeIsoNanos(a);
+                    const [bms, bsub] = parseWelcomeIsoNanos(b);
+                    return ams > bms || (ams === bms && asub > bsub);
+                }
                 function handleWelcomeDoc(docId, data) {
                     if (!docId || !data || processedDocIds.has(docId)) return;
                     processedDocIds.add(docId);
@@ -600,32 +616,152 @@
                     }
                 }
 
-                async function pollWelcomeRest() {
-                    if (welcomeServerSnapOk) {
-                        if (welcomeRestTimer) { clearInterval(welcomeRestTimer); welcomeRestTimer = null; }
-                        return;
+                // Bus compartido con alerts_overlay.html (1 solo líder consulta Firestore REST)
+                const welcomeTabId = 'wl_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+                const welcomeProjId = (configFirebase && configFirebase.projectId) || 'zero-strom-web';
+                const W_LEADER_KEY = 'zero_fm_notif_leader_' + welcomeProjId;
+                const W_CFG_CACHE_KEY = 'zero_fm_alerts_cfg_' + welcomeProjId;
+                const W_429_KEY = 'zero_fm_rest_429_' + welcomeProjId;
+                const W_BUS_EVENT_KEY = 'zero_fm_notif_event_' + welcomeProjId;
+                const W_LEADER_TTL_MS = 11000;
+                const W_CFG_TTL_MS = 180000;
+                let welcomeLastActivityMs = Date.now();
+                let welcome429Streak = 0;
+                let welcomeBusChannel = null;
+
+                function readWSharedCfg() {
+                    try {
+                        const raw = localStorage.getItem(W_CFG_CACHE_KEY);
+                        if (!raw) return null;
+                        const p = JSON.parse(raw);
+                        if (p && p.cfg && p.ts) return p;
+                    } catch (_) {}
+                    return null;
+                }
+                function writeWSharedCfg(cfgObj) {
+                    try { localStorage.setItem(W_CFG_CACHE_KEY, JSON.stringify({ ts: Date.now(), cfg: cfgObj })); } catch (_) {}
+                }
+                function getW429RetryAt() {
+                    try { const v = Number(localStorage.getItem(W_429_KEY) || 0); return Number.isFinite(v) ? v : 0; } catch (_) { return 0; }
+                }
+                function setW429RetryAt(ms) {
+                    try { if (ms > 0) localStorage.setItem(W_429_KEY, String(ms)); else localStorage.removeItem(W_429_KEY); } catch (_) {}
+                }
+                function tryAcquireWLeader() {
+                    try {
+                        const now = Date.now();
+                        const raw = localStorage.getItem(W_LEADER_KEY);
+                        if (raw) {
+                            const lease = JSON.parse(raw);
+                            if (lease && lease.id && lease.id !== welcomeTabId && (now - Number(lease.ts || 0)) < W_LEADER_TTL_MS) {
+                                return false;
+                            }
+                        }
+                        localStorage.setItem(W_LEADER_KEY, JSON.stringify({ id: welcomeTabId, ts: now }));
+                        return true;
+                    } catch (_) { return true; }
+                }
+                function releaseWLeader() {
+                    try {
+                        const raw = localStorage.getItem(W_LEADER_KEY);
+                        if (!raw) return;
+                        const lease = JSON.parse(raw);
+                        if (lease && lease.id === welcomeTabId) localStorage.removeItem(W_LEADER_KEY);
+                    } catch (_) {}
+                }
+                window.addEventListener('beforeunload', releaseWLeader);
+                window.addEventListener('pagehide', releaseWLeader);
+
+                function broadcastWBus(payload) {
+                    const msg = Object.assign({ sender: welcomeTabId, proj: welcomeProjId, sentAt: Date.now() }, payload);
+                    if (welcomeBusChannel) { try { welcomeBusChannel.postMessage(msg); } catch (_) {} }
+                    try { localStorage.setItem(W_BUS_EVENT_KEY, JSON.stringify(msg)); } catch (_) {}
+                }
+                function handleWBusMsg(msg) {
+                    if (!msg || msg.sender === welcomeTabId || msg.proj !== welcomeProjId) return;
+                    if (msg.kind === 'config' && msg.config) {
+                        applyWelcomeConfigData(msg.config);
+                    } else if (msg.kind === 'notifs' && Array.isArray(msg.docs)) {
+                        restWelcomeInitDone = true;
+                        welcomeLastActivityMs = Date.now();
+                        msg.docs.forEach(d => {
+                            if (d && d.tsIso && isWelcomeIsoAfter(d.tsIso, lastWelcomeTsIso)) lastWelcomeTsIso = d.tsIso;
+                            if (d && d.id && d.data) handleWelcomeDoc(d.id, d.data);
+                        });
                     }
-                    if (welcomeRestInFlight) return;
+                }
+                try {
+                    if (typeof BroadcastChannel !== 'undefined') {
+                        welcomeBusChannel = new BroadcastChannel('zero_fm_notif_bus_' + welcomeProjId);
+                        welcomeBusChannel.onmessage = (ev) => handleWBusMsg(ev && ev.data);
+                    }
+                } catch (_) {}
+                window.addEventListener('storage', (ev) => {
+                    if (ev && ev.key === W_BUS_EVENT_KEY && ev.newValue) {
+                        try { handleWBusMsg(JSON.parse(ev.newValue)); } catch (_) {}
+                    }
+                });
+
+                const initWCached = readWSharedCfg();
+                if (initWCached && initWCached.cfg) applyWelcomeConfigData(initWCached.cfg);
+
+                function stopWelcomeRest() {
+                    if (welcomeRestTimer) { clearTimeout(welcomeRestTimer); welcomeRestTimer = null; }
+                    releaseWLeader();
+                }
+                function scheduleNextWelcomeRest(customDelayMs) {
+                    if (welcomeServerSnapOk) { stopWelcomeRest(); return; }
+                    if (welcomeRestTimer) clearTimeout(welcomeRestTimer);
+                    const nowMs = Date.now();
+                    const retryAt = getW429RetryAt();
+                    let delayMs = customDelayMs;
+                    if (!Number.isFinite(delayMs) || delayMs <= 0) {
+                        delayMs = (nowMs - welcomeLastActivityMs) > 180000 ? 5000 : 3000;
+                    }
+                    if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
+                    welcomeRestTimer = setTimeout(pollWelcomeRest, delayMs);
+                }
+
+                async function pollWelcomeRest() {
+                    if (welcomeServerSnapOk) { stopWelcomeRest(); return; }
+                    if (welcomeRestInFlight) { scheduleNextWelcomeRest(3000); return; }
+                    const nowCheck = Date.now();
+                    const retryAt = getW429RetryAt();
+                    if (retryAt > nowCheck) { scheduleNextWelcomeRest(retryAt - nowCheck + 500); return; }
+                    if (!tryAcquireWLeader()) { scheduleNextWelcomeRest(4500); return; }
+
                     welcomeRestInFlight = true;
                     try {
                         const proj = configFirebase && configFirebase.projectId;
                         const key = configFirebase && configFirebase.apiKey;
                         if (!proj || !key) return;
                         const nowMs = Date.now();
-                        if (nowMs - lastWelcomeConfigRestMs >= 60000) {
-                            lastWelcomeConfigRestMs = nowMs;
+                        const cachedCfg = readWSharedCfg();
+                        if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= W_CFG_TTL_MS) {
                             const cfgRes = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                            if (cfgRes.status === 429) {
+                                welcome429Streak = Math.min(4, welcome429Streak + 1);
+                                const nextAt = Date.now() + Math.min(120000, 30000 * Math.pow(2, welcome429Streak - 1));
+                                setW429RetryAt(nextAt);
+                                broadcastWBus({ kind: 'quota429', retryAt: nextAt });
+                                return;
+                            }
                             if (cfgRes.ok) {
                                 const cfgJson = await cfgRes.json();
-                                if (cfgJson && cfgJson.fields) applyWelcomeConfigData(decodeWelcomeRestFields(cfgJson.fields));
+                                if (cfgJson && cfgJson.fields) {
+                                    const decodedCfg = decodeWelcomeRestFields(cfgJson.fields);
+                                    applyWelcomeConfigData(decodedCfg);
+                                    writeWSharedCfg(decodedCfg);
+                                    broadcastWBus({ kind: 'config', config: decodedCfg });
+                                }
                             }
                         }
-                        const structuredQuery = (!isInitialLoad && lastWelcomeTsIso)
+                        const structuredQuery = (restWelcomeInitDone && lastWelcomeTsIso)
                             ? {
                                 from: [{ collectionId: 'notifications' }],
                                 where: { fieldFilter: { field: { fieldPath: 'timestamp' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: lastWelcomeTsIso } } },
                                 orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'ASCENDING' }],
-                                limit: 8
+                                limit: 10
                             }
                             : {
                                 from: [{ collectionId: 'notifications' }],
@@ -638,7 +774,18 @@
                             cache: 'no-store',
                             body: JSON.stringify({ structuredQuery })
                         });
+                        if (res.status === 429) {
+                            welcome429Streak = Math.min(4, welcome429Streak + 1);
+                            const nextAt = Date.now() + Math.min(120000, 30000 * Math.pow(2, welcome429Streak - 1));
+                            setW429RetryAt(nextAt);
+                            broadcastWBus({ kind: 'quota429', retryAt: nextAt });
+                            return;
+                        }
                         if (!res.ok) return;
+                        if (welcome429Streak > 0 || getW429RetryAt() > 0) {
+                            welcome429Streak = 0;
+                            setW429RetryAt(0);
+                        }
                         const rows = await res.json();
                         const docs = (Array.isArray(rows) ? rows : [])
                             .filter(r => r && r.document && r.document.name)
@@ -648,29 +795,36 @@
                                 const tsIso = rawFields.timestamp && rawFields.timestamp.timestampValue ? rawFields.timestamp.timestampValue : null;
                                 return { id: parts[parts.length - 1], tsIso, data: decodeWelcomeRestFields(rawFields) };
                             });
-                        if (isInitialLoad) {
-                            isInitialLoad = false;
+                        if (!restWelcomeInitDone) {
+                            restWelcomeInitDone = true;
                             docs.forEach(d => {
                                 processedDocIds.add(d.id);
                                 const ms = extractWelcomeTsMs(d.data && d.data.timestamp);
                                 if (ms > maxInitialDocMs) maxInitialDocMs = ms;
-                                if (d.tsIso) lastWelcomeTsIso = d.tsIso;
+                                if (d.tsIso && isWelcomeIsoAfter(d.tsIso, lastWelcomeTsIso)) lastWelcomeTsIso = d.tsIso;
                             });
+                            if (!lastWelcomeTsIso) lastWelcomeTsIso = new Date(Date.now() - 5000).toISOString();
                             return;
                         }
+                        const freshForBus = [];
                         docs.forEach(d => {
-                            if (d.tsIso && (!lastWelcomeTsIso || d.tsIso > lastWelcomeTsIso)) lastWelcomeTsIso = d.tsIso;
+                            if (d.tsIso && isWelcomeIsoAfter(d.tsIso, lastWelcomeTsIso)) lastWelcomeTsIso = d.tsIso;
+                            if (!processedDocIds.has(d.id)) freshForBus.push(d);
                             handleWelcomeDoc(d.id, d.data);
                         });
+                        if (freshForBus.length > 0) {
+                            welcomeLastActivityMs = Date.now();
+                            broadcastWBus({ kind: 'notifs', docs: freshForBus });
+                        }
                     } catch (_) {} finally {
                         welcomeRestInFlight = false;
+                        scheduleNextWelcomeRest();
                     }
                 }
 
                 setTimeout(() => {
                     if (!welcomeServerSnapOk && !welcomeRestTimer) {
                         pollWelcomeRest();
-                        welcomeRestTimer = setInterval(pollWelcomeRest, 3000);
                     }
                 }, 3500);
 
@@ -679,13 +833,15 @@
                     .limit(15)
                     .onSnapshot(snap => {
                         const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
-                        if (fromCache && snap.size === 0 && isInitialLoad) return;
-                        if (!fromCache) {
-                            welcomeServerSnapOk = true;
-                            if (welcomeRestTimer) { clearInterval(welcomeRestTimer); welcomeRestTimer = null; }
+                        if (fromCache) {
+                            snap.docs.forEach(d => processedDocIds.add(d.id));
+                            return;
                         }
-                        if (isInitialLoad) {
-                            isInitialLoad = false;
+                        welcomeServerSnapOk = true;
+                        stopWelcomeRest();
+                        if (!sdkWelcomeInitDone) {
+                            sdkWelcomeInitDone = true;
+                            restWelcomeInitDone = true;
                             snap.docs.forEach(d => {
                                 processedDocIds.add(d.id);
                                 const ms = extractWelcomeTsMs(d.data() && d.data().timestamp);
@@ -701,6 +857,7 @@
                         });
                     }, err => {
                         console.error("[Firebase] Error en listener de bienvenidas:", err);
+                        if (!welcomeRestTimer) pollWelcomeRest();
                     });
             }
         } catch (e) {

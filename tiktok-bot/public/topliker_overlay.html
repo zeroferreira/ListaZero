@@ -2633,12 +2633,40 @@
                     }
                 }
 
-                async function pollTopLikersRest() {
+                const likerProjId = (localFirebaseConfig && localFirebaseConfig.projectId) || 'zero-strom-web';
+                const LIKER_CFG_CACHE_KEY = 'zero_fm_alerts_cfg_' + likerProjId;
+                const LIKER_429_KEY = 'zero_fm_rest_429_' + likerProjId;
+                let liker429Streak = 0;
+
+                function getLiker429At() {
+                    try { const v = Number(localStorage.getItem(LIKER_429_KEY) || 0); return Number.isFinite(v) ? v : 0; } catch (_) { return 0; }
+                }
+                function setLiker429At(ms) {
+                    try { if (ms > 0) localStorage.setItem(LIKER_429_KEY, String(ms)); else localStorage.removeItem(LIKER_429_KEY); } catch (_) {}
+                }
+                function scheduleNextLikerRest(customDelayMs) {
                     if (likerServerSnapOk) {
-                        if (likerRestTimer) { clearInterval(likerRestTimer); likerRestTimer = null; }
+                        if (likerRestTimer) { clearTimeout(likerRestTimer); likerRestTimer = null; }
                         return;
                     }
-                    if (likerRestInFlight) return;
+                    if (likerRestTimer) clearTimeout(likerRestTimer);
+                    const nowMs = Date.now();
+                    const retryAt = getLiker429At();
+                    let delayMs = Number.isFinite(customDelayMs) && customDelayMs > 0 ? customDelayMs : 10000;
+                    if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
+                    likerRestTimer = setTimeout(pollTopLikersRest, delayMs);
+                }
+
+                async function pollTopLikersRest() {
+                    if (likerServerSnapOk) {
+                        if (likerRestTimer) { clearTimeout(likerRestTimer); likerRestTimer = null; }
+                        return;
+                    }
+                    if (likerRestInFlight) { scheduleNextLikerRest(10000); return; }
+                    const nowCheck = Date.now();
+                    const retryAt = getLiker429At();
+                    if (retryAt > nowCheck) { scheduleNextLikerRest(retryAt - nowCheck + 500); return; }
+
                     likerRestInFlight = true;
                     try {
                         const proj = localFirebaseConfig && localFirebaseConfig.projectId;
@@ -2646,13 +2674,28 @@
                         if (!proj || !key) return;
                         const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents`;
                         const nowMs = Date.now();
-                        if (nowMs - lastLikerConfigRestMs >= 60000) {
+                        let sharedCfg = null;
+                        try { sharedCfg = JSON.parse(localStorage.getItem(LIKER_CFG_CACHE_KEY) || 'null'); } catch (_) {}
+                        if (sharedCfg && sharedCfg.cfg && (nowMs - Number(sharedCfg.ts || 0)) < 180000) {
+                            if (lastLikerConfigRestMs < Number(sharedCfg.ts || 0)) {
+                                lastLikerConfigRestMs = Number(sharedCfg.ts || 0);
+                                settings = Object.assign(settings, sharedCfg.cfg);
+                                mapIncomingConfig(sharedCfg.cfg);
+                                updateSettings(true);
+                            }
+                        } else if (nowMs - lastLikerConfigRestMs >= 180000) {
                             lastLikerConfigRestMs = nowMs;
                             const cfgRes = await fetch(`${base}/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                            if (cfgRes.status === 429) {
+                                liker429Streak = Math.min(4, liker429Streak + 1);
+                                setLiker429At(Date.now() + Math.min(120000, 30000 * Math.pow(2, liker429Streak - 1)));
+                                return;
+                            }
                             if (cfgRes.ok) {
                                 const cfgJson = await cfgRes.json();
                                 if (cfgJson && cfgJson.fields) {
                                     const data = decodeLikerRestFields(cfgJson.fields);
+                                    try { localStorage.setItem(LIKER_CFG_CACHE_KEY, JSON.stringify({ ts: nowMs, cfg: data })); } catch (_) {}
                                     settings = Object.assign(settings, data);
                                     mapIncomingConfig(data);
                                     updateSettings(true);
@@ -2660,19 +2703,25 @@
                             }
                         }
                         const res = await fetch(`${base}/globalStats/topLikers?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                        if (res.status === 429) {
+                            liker429Streak = Math.min(4, liker429Streak + 1);
+                            setLiker429At(Date.now() + Math.min(120000, 30000 * Math.pow(2, liker429Streak - 1)));
+                            return;
+                        }
                         if (res.ok) {
+                            if (liker429Streak > 0 || getLiker429At() > 0) { liker429Streak = 0; setLiker429At(0); }
                             const json = await res.json();
                             applyTopLikersData(json && json.fields ? decodeLikerRestFields(json.fields) : {});
                         }
                     } catch (_) {} finally {
                         likerRestInFlight = false;
+                        scheduleNextLikerRest();
                     }
                 }
 
                 setTimeout(() => {
                     if (!likerServerSnapOk && !likerRestTimer) {
                         pollTopLikersRest();
-                        likerRestTimer = setInterval(pollTopLikersRest, 6000);
                     }
                 }, 3500);
 
@@ -2680,7 +2729,7 @@
                 unsubLikers = db.collection('globalStats').doc('topLikers').onSnapshot(doc => {
                     if (!(doc.metadata && doc.metadata.fromCache)) {
                         likerServerSnapOk = true;
-                        if (likerRestTimer) { clearInterval(likerRestTimer); likerRestTimer = null; }
+                        if (likerRestTimer) { clearTimeout(likerRestTimer); likerRestTimer = null; }
                     }
                     applyTopLikersData(doc.exists ? (doc.data() || {}) : {});
                 }, err => {

@@ -2376,12 +2376,40 @@
                     }
                 }
 
-                async function pollTopGiftersRest() {
+                const gifterProjId = (localFirebaseConfig && localFirebaseConfig.projectId) || 'zero-strom-web';
+                const GIFTER_CFG_CACHE_KEY = 'zero_fm_alerts_cfg_' + gifterProjId;
+                const GIFTER_429_KEY = 'zero_fm_rest_429_' + gifterProjId;
+                let gifter429Streak = 0;
+
+                function getGifter429At() {
+                    try { const v = Number(localStorage.getItem(GIFTER_429_KEY) || 0); return Number.isFinite(v) ? v : 0; } catch (_) { return 0; }
+                }
+                function setGifter429At(ms) {
+                    try { if (ms > 0) localStorage.setItem(GIFTER_429_KEY, String(ms)); else localStorage.removeItem(GIFTER_429_KEY); } catch (_) {}
+                }
+                function scheduleNextGifterRest(customDelayMs) {
                     if (gifterServerSnapOk) {
-                        if (gifterRestTimer) { clearInterval(gifterRestTimer); gifterRestTimer = null; }
+                        if (gifterRestTimer) { clearTimeout(gifterRestTimer); gifterRestTimer = null; }
                         return;
                     }
-                    if (gifterRestInFlight) return;
+                    if (gifterRestTimer) clearTimeout(gifterRestTimer);
+                    const nowMs = Date.now();
+                    const retryAt = getGifter429At();
+                    let delayMs = Number.isFinite(customDelayMs) && customDelayMs > 0 ? customDelayMs : 10000;
+                    if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
+                    gifterRestTimer = setTimeout(pollTopGiftersRest, delayMs);
+                }
+
+                async function pollTopGiftersRest() {
+                    if (gifterServerSnapOk) {
+                        if (gifterRestTimer) { clearTimeout(gifterRestTimer); gifterRestTimer = null; }
+                        return;
+                    }
+                    if (gifterRestInFlight) { scheduleNextGifterRest(10000); return; }
+                    const nowCheck = Date.now();
+                    const retryAt = getGifter429At();
+                    if (retryAt > nowCheck) { scheduleNextGifterRest(retryAt - nowCheck + 500); return; }
+
                     gifterRestInFlight = true;
                     try {
                         const proj = localFirebaseConfig && localFirebaseConfig.projectId;
@@ -2389,13 +2417,28 @@
                         if (!proj || !key) return;
                         const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents`;
                         const nowMs = Date.now();
-                        if (nowMs - lastGifterConfigRestMs >= 60000) {
+                        let sharedCfg = null;
+                        try { sharedCfg = JSON.parse(localStorage.getItem(GIFTER_CFG_CACHE_KEY) || 'null'); } catch (_) {}
+                        if (sharedCfg && sharedCfg.cfg && (nowMs - Number(sharedCfg.ts || 0)) < 180000) {
+                            if (lastGifterConfigRestMs < Number(sharedCfg.ts || 0)) {
+                                lastGifterConfigRestMs = Number(sharedCfg.ts || 0);
+                                settings = Object.assign(settings, sharedCfg.cfg);
+                                mapIncomingConfig(sharedCfg.cfg);
+                                updateSettings(true);
+                            }
+                        } else if (nowMs - lastGifterConfigRestMs >= 180000) {
                             lastGifterConfigRestMs = nowMs;
                             const cfgRes = await fetch(`${base}/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                            if (cfgRes.status === 429) {
+                                gifter429Streak = Math.min(4, gifter429Streak + 1);
+                                setGifter429At(Date.now() + Math.min(120000, 30000 * Math.pow(2, gifter429Streak - 1)));
+                                return;
+                            }
                             if (cfgRes.ok) {
                                 const cfgJson = await cfgRes.json();
                                 if (cfgJson && cfgJson.fields) {
                                     const data = decodeGifterRestFields(cfgJson.fields);
+                                    try { localStorage.setItem(GIFTER_CFG_CACHE_KEY, JSON.stringify({ ts: nowMs, cfg: data })); } catch (_) {}
                                     settings = Object.assign(settings, data);
                                     mapIncomingConfig(data);
                                     updateSettings(true);
@@ -2403,19 +2446,25 @@
                             }
                         }
                         const res = await fetch(`${base}/globalStats/topGifters?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                        if (res.status === 429) {
+                            gifter429Streak = Math.min(4, gifter429Streak + 1);
+                            setGifter429At(Date.now() + Math.min(120000, 30000 * Math.pow(2, gifter429Streak - 1)));
+                            return;
+                        }
                         if (res.ok) {
+                            if (gifter429Streak > 0 || getGifter429At() > 0) { gifter429Streak = 0; setGifter429At(0); }
                             const json = await res.json();
                             applyTopGiftersData(json && json.fields ? decodeGifterRestFields(json.fields) : {});
                         }
                     } catch (_) {} finally {
                         gifterRestInFlight = false;
+                        scheduleNextGifterRest();
                     }
                 }
 
                 setTimeout(() => {
                     if (!gifterServerSnapOk && !gifterRestTimer) {
                         pollTopGiftersRest();
-                        gifterRestTimer = setInterval(pollTopGiftersRest, 6000);
                     }
                 }, 3500);
 
@@ -2423,7 +2472,7 @@
                 unsubGifters = db.collection('globalStats').doc('topGifters').onSnapshot(doc => {
                     if (!(doc.metadata && doc.metadata.fromCache)) {
                         gifterServerSnapOk = true;
-                        if (gifterRestTimer) { clearInterval(gifterRestTimer); gifterRestTimer = null; }
+                        if (gifterRestTimer) { clearTimeout(gifterRestTimer); gifterRestTimer = null; }
                     }
                     applyTopGiftersData(doc.exists ? (doc.data() || {}) : {});
                 }, err => {

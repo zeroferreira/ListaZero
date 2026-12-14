@@ -1051,12 +1051,92 @@
                     }
                 }
 
-                async function pollGoalRest() {
-                    if (goalServerSnapOk) {
-                        if (goalRestTimer) { clearInterval(goalRestTimer); goalRestTimer = null; }
-                        return;
+                const goalTabId = 'gl_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+                const goalProjId = (localFirebaseConfig && localFirebaseConfig.projectId) || 'zero-strom-web';
+                const GOAL_LEADER_KEY = 'zero_fm_goal_leader_' + goalProjId;
+                const GOAL_CFG_CACHE_KEY = 'zero_fm_goal_cfg_' + goalProjId;
+                const GOAL_429_KEY = 'zero_fm_rest_429_' + goalProjId;
+                const GOAL_BUS_KEY = 'zero_fm_goal_event_' + goalProjId;
+                let goal429Streak = 0;
+                let goalBusChannel = null;
+
+                function readGoalCfgCache() {
+                    try { const p = JSON.parse(localStorage.getItem(GOAL_CFG_CACHE_KEY) || 'null'); return p && p.cfg ? p : null; } catch (_) { return null; }
+                }
+                function writeGoalCfgCache(c) {
+                    try { localStorage.setItem(GOAL_CFG_CACHE_KEY, JSON.stringify({ ts: Date.now(), cfg: c })); } catch (_) {}
+                }
+                function getGoal429At() {
+                    try { const v = Number(localStorage.getItem(GOAL_429_KEY) || 0); return Number.isFinite(v) ? v : 0; } catch (_) { return 0; }
+                }
+                function setGoal429At(ms) {
+                    try { if (ms > 0) localStorage.setItem(GOAL_429_KEY, String(ms)); else localStorage.removeItem(GOAL_429_KEY); } catch (_) {}
+                }
+                function tryAcquireGoalLeader() {
+                    try {
+                        const now = Date.now();
+                        const lease = JSON.parse(localStorage.getItem(GOAL_LEADER_KEY) || 'null');
+                        if (lease && lease.id && lease.id !== goalTabId && (now - Number(lease.ts || 0)) < 18000) return false;
+                        localStorage.setItem(GOAL_LEADER_KEY, JSON.stringify({ id: goalTabId, ts: now }));
+                        return true;
+                    } catch (_) { return true; }
+                }
+                function releaseGoalLeader() {
+                    try {
+                        const lease = JSON.parse(localStorage.getItem(GOAL_LEADER_KEY) || 'null');
+                        if (lease && lease.id === goalTabId) localStorage.removeItem(GOAL_LEADER_KEY);
+                    } catch (_) {}
+                }
+                window.addEventListener('beforeunload', releaseGoalLeader);
+                window.addEventListener('pagehide', releaseGoalLeader);
+
+                function broadcastGoalBus(payload) {
+                    const msg = Object.assign({ sender: goalTabId, proj: goalProjId, sentAt: Date.now() }, payload);
+                    if (goalBusChannel) { try { goalBusChannel.postMessage(msg); } catch (_) {} }
+                    try { localStorage.setItem(GOAL_BUS_KEY, JSON.stringify(msg)); } catch (_) {}
+                }
+                function handleGoalBusMsg(msg) {
+                    if (!msg || msg.sender === goalTabId || msg.proj !== goalProjId) return;
+                    if (msg.kind === 'goalConfig' && msg.data) applyGoalOverlayConfigData(msg.data);
+                    else if (msg.kind === 'generalStats' && msg.data) applyGeneralStatsData(msg.data);
+                }
+                try {
+                    if (typeof BroadcastChannel !== 'undefined') {
+                        goalBusChannel = new BroadcastChannel('zero_fm_goal_bus_' + goalProjId);
+                        goalBusChannel.onmessage = (ev) => handleGoalBusMsg(ev && ev.data);
                     }
-                    if (goalRestInFlight) return;
+                } catch (_) {}
+                window.addEventListener('storage', (ev) => {
+                    if (ev && ev.key === GOAL_BUS_KEY && ev.newValue) {
+                        try { handleGoalBusMsg(JSON.parse(ev.newValue)); } catch (_) {}
+                    }
+                });
+
+                const initGoalCached = readGoalCfgCache();
+                if (initGoalCached && initGoalCached.cfg) applyGoalOverlayConfigData(initGoalCached.cfg);
+
+                function stopGoalRest() {
+                    if (goalRestTimer) { clearTimeout(goalRestTimer); goalRestTimer = null; }
+                    releaseGoalLeader();
+                }
+                function scheduleNextGoalRest(customDelayMs) {
+                    if (goalServerSnapOk) { stopGoalRest(); return; }
+                    if (goalRestTimer) clearTimeout(goalRestTimer);
+                    const nowMs = Date.now();
+                    const retryAt = getGoal429At();
+                    let delayMs = Number.isFinite(customDelayMs) && customDelayMs > 0 ? customDelayMs : 8000;
+                    if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
+                    goalRestTimer = setTimeout(pollGoalRest, delayMs);
+                }
+
+                async function pollGoalRest() {
+                    if (goalServerSnapOk) { stopGoalRest(); return; }
+                    if (goalRestInFlight) { scheduleNextGoalRest(8000); return; }
+                    const nowCheck = Date.now();
+                    const retryAt = getGoal429At();
+                    if (retryAt > nowCheck) { scheduleNextGoalRest(retryAt - nowCheck + 500); return; }
+                    if (!tryAcquireGoalLeader()) { scheduleNextGoalRest(9000); return; }
+
                     goalRestInFlight = true;
                     try {
                         const proj = localFirebaseConfig && localFirebaseConfig.projectId;
@@ -1064,28 +1144,48 @@
                         if (!proj || !key) return;
                         const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents`;
                         const nowMs = Date.now();
-                        if (nowMs - lastGoalConfigRestMs >= 60000) {
-                            lastGoalConfigRestMs = nowMs;
+                        const cachedCfg = readGoalCfgCache();
+                        if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= 180000) {
                             const cfgRes = await fetch(`${base}/systemConfig/goalOverlayConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                            if (cfgRes.status === 429) {
+                                goal429Streak = Math.min(4, goal429Streak + 1);
+                                setGoal429At(Date.now() + Math.min(120000, 30000 * Math.pow(2, goal429Streak - 1)));
+                                return;
+                            }
                             if (cfgRes.ok) {
                                 const cfgJson = await cfgRes.json();
-                                if (cfgJson && cfgJson.fields) applyGoalOverlayConfigData(decodeGoalRestFields(cfgJson.fields));
+                                if (cfgJson && cfgJson.fields) {
+                                    const decodedCfg = decodeGoalRestFields(cfgJson.fields);
+                                    applyGoalOverlayConfigData(decodedCfg);
+                                    writeGoalCfgCache(decodedCfg);
+                                    broadcastGoalBus({ kind: 'goalConfig', data: decodedCfg });
+                                }
                             }
                         }
                         const genRes = await fetch(`${base}/globalStats/general?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                        if (genRes.status === 429) {
+                            goal429Streak = Math.min(4, goal429Streak + 1);
+                            setGoal429At(Date.now() + Math.min(120000, 30000 * Math.pow(2, goal429Streak - 1)));
+                            return;
+                        }
                         if (genRes.ok) {
+                            if (goal429Streak > 0 || getGoal429At() > 0) { goal429Streak = 0; setGoal429At(0); }
                             const genJson = await genRes.json();
-                            if (genJson && genJson.fields) applyGeneralStatsData(decodeGoalRestFields(genJson.fields));
+                            if (genJson && genJson.fields) {
+                                const decodedStats = decodeGoalRestFields(genJson.fields);
+                                applyGeneralStatsData(decodedStats);
+                                broadcastGoalBus({ kind: 'generalStats', data: decodedStats });
+                            }
                         }
                     } catch (_) {} finally {
                         goalRestInFlight = false;
+                        scheduleNextGoalRest();
                     }
                 }
 
                 setTimeout(() => {
                     if (!goalServerSnapOk && !goalRestTimer) {
                         pollGoalRest();
-                        goalRestTimer = setInterval(pollGoalRest, 5000);
                     }
                 }, 3500);
 
@@ -1106,7 +1206,7 @@
                 unsubGeneral = db.collection('globalStats').doc('general').onSnapshot(doc => {
                     if (!(doc.metadata && doc.metadata.fromCache)) {
                         goalServerSnapOk = true;
-                        if (goalRestTimer) { clearInterval(goalRestTimer); goalRestTimer = null; }
+                        stopGoalRest();
                     }
                     if (doc.exists) {
                         applyGeneralStatsData(doc.data());

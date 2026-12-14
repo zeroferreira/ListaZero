@@ -1252,7 +1252,8 @@
                 if (unsubNotifications) unsubNotifications();
 
                 // Escuchar las notificaciones más recientes en tiempo real (100% inmune a desfases de reloj de la PC)
-                let initialSnapshotDone = false;
+                let sdkInitialDone = false;
+                let restInitialDone = false;
                 let serverSnapshotReceived = false;
                 let maxInitialDocMs = 0;
                 const playedNotificationIds = new Set();
@@ -1268,6 +1269,23 @@
                     }
                     if (typeof ts.seconds === 'number') return ts.seconds * 1000;
                     return 0;
+                }
+
+                function parseIsoToNanos(iso) {
+                    if (!iso || typeof iso !== 'string') return [0, 0];
+                    const ms = Date.parse(iso);
+                    if (!Number.isFinite(ms)) return [0, 0];
+                    const m = iso.match(/\.(\d+)Z$/i);
+                    const subMs = m ? Number((m[1] + '000000000').slice(3, 9)) : 0;
+                    return [ms, subMs];
+                }
+
+                function isIsoAfter(a, b) {
+                    if (!a) return false;
+                    if (!b) return true;
+                    const [ams, asub] = parseIsoToNanos(a);
+                    const [bms, bsub] = parseIsoToNanos(b);
+                    return ams > bms || (ams === bms && asub > bsub);
                 }
 
                 function decodeFirestoreRestValue(v) {
@@ -1352,44 +1370,245 @@
                     });
                 }
 
-                // Fallback REST automático para navegadores embebidos (ej. TikTok LIVE Studio CEF) donde WebChannel/LongPolling del SDK queda en caché offline
-                // Optimizado para cuota gratuita de Firebase: 1 lectura por consulta cada 3s (~1,200 lecturas/hora en lugar de 11,500+)
-                let restPollTimer = null;
+                // =========================================================================
+                // Fallback REST compartido (1 líder para TODAS las fuentes alerts/welcome
+                // del mismo proyecto en TikTok LIVE Studio CEF → ~85% menos cuota Firebase)
+                // =========================================================================
+                const notifTabId = 'al_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+                const notifProjId = (localFirebaseConfig && localFirebaseConfig.projectId) || 'zero-strom-web';
+                const NOTIF_LEADER_KEY = 'zero_fm_notif_leader_' + notifProjId;
+                const NOTIF_CFG_CACHE_KEY = 'zero_fm_alerts_cfg_' + notifProjId;
+                const NOTIF_429_KEY = 'zero_fm_rest_429_' + notifProjId;
+                const NOTIF_BUS_EVENT_KEY = 'zero_fm_notif_event_' + notifProjId;
+                const NOTIF_LEADER_TTL_MS = 11000;
+                const NOTIF_CFG_TTL_MS = 180000; // 3 minutos compartido entre fuentes
+
+                let restPollTimeout = null;
                 let isRestPolling = false;
-                let lastRestConfigFetchMs = 0;
                 let lastSeenTimestampIso = null;
+                let lastRestActivityMs = Date.now();
+                let rest429Streak = 0;
+                let notifBusChannel = null;
+
+                function readSharedAlertsCfgCache() {
+                    try {
+                        const raw = localStorage.getItem(NOTIF_CFG_CACHE_KEY);
+                        if (!raw) return null;
+                        const parsed = JSON.parse(raw);
+                        if (parsed && parsed.cfg && parsed.ts) return parsed;
+                    } catch (_) {}
+                    return null;
+                }
+
+                function writeSharedAlertsCfgCache(cfg) {
+                    try {
+                        localStorage.setItem(NOTIF_CFG_CACHE_KEY, JSON.stringify({ ts: Date.now(), cfg }));
+                    } catch (_) {}
+                }
+
+                function getShared429RetryAt() {
+                    try {
+                        const v = Number(localStorage.getItem(NOTIF_429_KEY) || 0);
+                        return Number.isFinite(v) ? v : 0;
+                    } catch (_) {
+                        return 0;
+                    }
+                }
+
+                function setShared429RetryAt(ms) {
+                    try {
+                        if (ms > 0) localStorage.setItem(NOTIF_429_KEY, String(ms));
+                        else localStorage.removeItem(NOTIF_429_KEY);
+                    } catch (_) {}
+                }
+
+                function tryAcquireNotifLeader() {
+                    try {
+                        const now = Date.now();
+                        const raw = localStorage.getItem(NOTIF_LEADER_KEY);
+                        if (raw) {
+                            const lease = JSON.parse(raw);
+                            if (lease && lease.id && lease.id !== notifTabId && (now - Number(lease.ts || 0)) < NOTIF_LEADER_TTL_MS) {
+                                return false;
+                            }
+                        }
+                        localStorage.setItem(NOTIF_LEADER_KEY, JSON.stringify({ id: notifTabId, ts: now }));
+                        return true;
+                    } catch (_) {
+                        return true;
+                    }
+                }
+
+                function releaseNotifLeader() {
+                    try {
+                        const raw = localStorage.getItem(NOTIF_LEADER_KEY);
+                        if (!raw) return;
+                        const lease = JSON.parse(raw);
+                        if (lease && lease.id === notifTabId) {
+                            localStorage.removeItem(NOTIF_LEADER_KEY);
+                        }
+                    } catch (_) {}
+                }
+
+                window.addEventListener('beforeunload', releaseNotifLeader);
+                window.addEventListener('pagehide', releaseNotifLeader);
+
+                function broadcastNotifBus(payload) {
+                    const msg = Object.assign({ sender: notifTabId, proj: notifProjId, sentAt: Date.now() }, payload);
+                    if (notifBusChannel) {
+                        try { notifBusChannel.postMessage(msg); } catch (_) {}
+                    }
+                    try {
+                        localStorage.setItem(NOTIF_BUS_EVENT_KEY, JSON.stringify(msg));
+                    } catch (_) {}
+                }
+
+                function handleBusPayload(msg) {
+                    if (!msg || msg.sender === notifTabId || msg.proj !== notifProjId) return;
+                    if (msg.kind === 'config' && msg.config) {
+                        window.overlayAlertsConfig = msg.config;
+                        if (msg.config.likeslockOpacity !== undefined) window.likeslockOpacityOverride = msg.config.likeslockOpacity;
+                        if (msg.config.likeslockRadius !== undefined) window.likeslockRadiusOverride = msg.config.likeslockRadius;
+                        applyInitialStyles();
+                        debugHudLog('BUS config recibida de líder ✓');
+                    } else if (msg.kind === 'notifs' && Array.isArray(msg.docs)) {
+                        restInitialDone = true;
+                        lastRestActivityMs = Date.now();
+                        msg.docs.forEach(d => {
+                            if (d && d.tsIso && isIsoAfter(d.tsIso, lastSeenTimestampIso)) {
+                                lastSeenTimestampIso = d.tsIso;
+                            }
+                            if (d && d.id && d.data) {
+                                handleIncomingNotification(d.id, d.data);
+                            }
+                        });
+                    } else if (msg.kind === 'quota429' && msg.retryAt) {
+                        const waitSec = Math.max(1, Math.round((msg.retryAt - Date.now()) / 1000));
+                        debugHudLog(`REST 429 QUOTA EXCEEDED — reintento en ${waitSec}s`);
+                    }
+                }
+
+                try {
+                    if (typeof BroadcastChannel !== 'undefined') {
+                        notifBusChannel = new BroadcastChannel('zero_fm_notif_bus_' + notifProjId);
+                        notifBusChannel.onmessage = (ev) => handleBusPayload(ev && ev.data);
+                    }
+                } catch (_) {}
+
+                window.addEventListener('storage', (ev) => {
+                    if (ev && ev.key === NOTIF_BUS_EVENT_KEY && ev.newValue) {
+                        try { handleBusPayload(JSON.parse(ev.newValue)); } catch (_) {}
+                    }
+                });
+
+                // Precargar configuración compartida en caché local si existe (0 lecturas)
+                const initialCachedCfg = readSharedAlertsCfgCache();
+                if (initialCachedCfg && initialCachedCfg.cfg && !window.overlayAlertsConfig) {
+                    window.overlayAlertsConfig = initialCachedCfg.cfg;
+                    applyInitialStyles();
+                }
+
+                function stopRestPolling() {
+                    if (restPollTimeout) {
+                        clearTimeout(restPollTimeout);
+                        restPollTimeout = null;
+                    }
+                    releaseNotifLeader();
+                }
+
+                function scheduleNextRestPoll(customDelayMs) {
+                    if (serverSnapshotReceived) {
+                        stopRestPolling();
+                        return;
+                    }
+                    if (restPollTimeout) clearTimeout(restPollTimeout);
+                    const nowMs = Date.now();
+                    const retry429At = getShared429RetryAt();
+                    let delayMs = customDelayMs;
+                    if (!Number.isFinite(delayMs) || delayMs <= 0) {
+                        const idleMs = nowMs - lastRestActivityMs;
+                        delayMs = idleMs > 180000 ? 5000 : 3000;
+                    }
+                    if (retry429At > nowMs) {
+                        delayMs = Math.max(delayMs, retry429At - nowMs + 500);
+                    }
+                    restPollTimeout = setTimeout(pollFirestoreRest, delayMs);
+                }
 
                 async function pollFirestoreRest() {
                     if (serverSnapshotReceived) {
-                        if (restPollTimer) { clearInterval(restPollTimer); restPollTimer = null; }
+                        stopRestPolling();
                         return;
                     }
-                    if (isRestPolling) return;
+                    if (isRestPolling) {
+                        scheduleNextRestPoll(3000);
+                        return;
+                    }
+
+                    const nowCheck = Date.now();
+                    const retry429At = getShared429RetryAt();
+                    if (retry429At > nowCheck) {
+                        const waitSec = Math.max(1, Math.round((retry429At - nowCheck) / 1000));
+                        debugHudLog(`REST 429 en pausa (${waitSec}s restantes)`);
+                        scheduleNextRestPoll(retry429At - nowCheck + 500);
+                        return;
+                    }
+
+                    // Si otra fuente ya es líder en este origen, esperar como seguidor (0 lecturas Firestore)
+                    if (!tryAcquireNotifLeader()) {
+                        const cached = readSharedAlertsCfgCache();
+                        if (cached && cached.cfg && !window.overlayAlertsConfig) {
+                            window.overlayAlertsConfig = cached.cfg;
+                            applyInitialStyles();
+                        }
+                        scheduleNextRestPoll(4500);
+                        return;
+                    }
+
                     isRestPolling = true;
                     try {
                         const proj = localFirebaseConfig && localFirebaseConfig.projectId;
                         const key = localFirebaseConfig && localFirebaseConfig.apiKey;
                         if (!proj || !key) return;
 
-                        // Cargar/refrescar diseño (overlayAlertsConfig) cada 60 segundos (solo 60 lecturas/hora)
+                        // Cargar/refrescar diseño (overlayAlertsConfig) máximo cada 3 minutos y compartirlo con todas las fuentes
                         const nowMs = Date.now();
-                        if (nowMs - lastRestConfigFetchMs >= 60000) {
-                            lastRestConfigFetchMs = nowMs;
-                            fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' })
-                                .then(r => r.ok ? r.json() : null)
-                                .then(docJson => {
+                        const cachedCfg = readSharedAlertsCfgCache();
+                        if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= NOTIF_CFG_TTL_MS) {
+                            try {
+                                const cfgRes = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                                if (cfgRes.status === 429) {
+                                    rest429Streak = Math.min(4, rest429Streak + 1);
+                                    const backoffMs = Math.min(120000, 30000 * Math.pow(2, rest429Streak - 1));
+                                    const nextAt = Date.now() + backoffMs;
+                                    setShared429RetryAt(nextAt);
+                                    broadcastNotifBus({ kind: 'quota429', retryAt: nextAt });
+                                    debugHudLog(`REST 429 QUOTA EXCEEDED (config) — pausa ${Math.round(backoffMs / 1000)}s`);
+                                    return;
+                                }
+                                if (cfgRes.ok) {
+                                    const docJson = await cfgRes.json();
                                     if (docJson && docJson.fields) {
-                                        window.overlayAlertsConfig = decodeFirestoreRestFields(docJson.fields);
+                                        const decodedCfg = decodeFirestoreRestFields(docJson.fields);
+                                        window.overlayAlertsConfig = decodedCfg;
+                                        if (decodedCfg.likeslockOpacity !== undefined) window.likeslockOpacityOverride = decodedCfg.likeslockOpacity;
+                                        if (decodedCfg.likeslockRadius !== undefined) window.likeslockRadiusOverride = decodedCfg.likeslockRadius;
+                                        writeSharedAlertsCfgCache(decodedCfg);
+                                        broadcastNotifBus({ kind: 'config', config: decodedCfg });
                                         applyInitialStyles();
-                                        debugHudLog('REST config sincronizada ✓');
+                                        debugHudLog('REST líder: config sincronizada ✓');
                                     }
-                                }).catch(() => {});
+                                }
+                            } catch (_) {}
+                        } else if (!window.overlayAlertsConfig && cachedCfg.cfg) {
+                            window.overlayAlertsConfig = cachedCfg.cfg;
+                            applyInitialStyles();
                         }
 
-                        // Primera consulta: traer solo 1 doc más reciente (1 lectura) para fijar el cursor de servidor
-                        // Consultas siguientes: filtrar por timestamp >= cursor (1 lectura en reposo, sin perder eventos simultáneos)
+                        // Primera consulta REST: traer solo 1 doc más reciente (1 lectura) para fijar el cursor de servidor
+                        // Consultas siguientes: filtrar por timestamp >= cursor (1 lectura en reposo)
                         let structuredQuery;
-                        if (!initialSnapshotDone || !lastSeenTimestampIso) {
+                        if (!restInitialDone || !lastSeenTimestampIso) {
                             structuredQuery = {
                                 from: [{ collectionId: 'notifications' }],
                                 orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'DESCENDING' }],
@@ -1406,7 +1625,7 @@
                                     }
                                 },
                                 orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'ASCENDING' }],
-                                limit: 8
+                                limit: 10
                             };
                         }
 
@@ -1416,10 +1635,26 @@
                             cache: 'no-store',
                             body: JSON.stringify({ structuredQuery })
                         });
+                        if (res.status === 429) {
+                            rest429Streak = Math.min(4, rest429Streak + 1);
+                            const backoffMs = Math.min(120000, 30000 * Math.pow(2, rest429Streak - 1));
+                            const nextAt = Date.now() + backoffMs;
+                            setShared429RetryAt(nextAt);
+                            broadcastNotifBus({ kind: 'quota429', retryAt: nextAt });
+                            debugHudLog(`REST 429 QUOTA EXCEEDED — pausa ${Math.round(backoffMs / 1000)}s`);
+                            return;
+                        }
                         if (!res.ok) {
                             debugHudLog(`REST HTTP ${res.status}`);
                             return;
                         }
+
+                        // Éxito: limpiar backoff 429
+                        if (rest429Streak > 0 || getShared429RetryAt() > 0) {
+                            rest429Streak = 0;
+                            setShared429RetryAt(0);
+                        }
+
                         const rows = await res.json();
                         const docs = (Array.isArray(rows) ? rows : [])
                             .filter(r => r && r.document && r.document.name)
@@ -1434,37 +1669,50 @@
                                 };
                             });
 
-                        if (!initialSnapshotDone) {
-                            initialSnapshotDone = true;
+                        if (!restInitialDone) {
+                            restInitialDone = true;
                             docs.forEach(d => {
                                 playedNotificationIds.add(d.id);
                                 const ms = extractDocTimestampMs(d.data && d.data.timestamp);
                                 if (ms > maxInitialDocMs) maxInitialDocMs = ms;
-                                if (d.tsIso) lastSeenTimestampIso = d.tsIso;
+                                if (d.tsIso && isIsoAfter(d.tsIso, lastSeenTimestampIso)) {
+                                    lastSeenTimestampIso = d.tsIso;
+                                }
                             });
-                            debugHudLog(`REST CONECTADO ✓ (modo ahorro cuota · 1 lectura/poll)`);
+                            if (!lastSeenTimestampIso) {
+                                lastSeenTimestampIso = new Date(Date.now() - 5000).toISOString();
+                            }
+                            debugHudLog(`REST LÍDER CONECTADO ✓ (1 poller compartido)`);
                             return;
                         }
 
+                        const freshForBus = [];
                         docs.forEach(d => {
-                            if (d.tsIso && (!lastSeenTimestampIso || d.tsIso > lastSeenTimestampIso)) {
+                            if (d.tsIso && isIsoAfter(d.tsIso, lastSeenTimestampIso)) {
                                 lastSeenTimestampIso = d.tsIso;
+                            }
+                            if (!playedNotificationIds.has(d.id)) {
+                                freshForBus.push(d);
                             }
                             handleIncomingNotification(d.id, d.data);
                         });
+                        if (freshForBus.length > 0) {
+                            lastRestActivityMs = Date.now();
+                            broadcastNotifBus({ kind: 'notifs', docs: freshForBus });
+                        }
                     } catch (restErr) {
                         debugHudLog('REST ERR: ' + (restErr && restErr.message || restErr));
                     } finally {
                         isRestPolling = false;
+                        scheduleNextRestPoll();
                     }
                 }
 
-                // Si el SDK no recibe respuesta del servidor en 3.5s (ej. CEF bloquea WebChannel), activar fallback REST automáticamente
+                // Si el SDK no recibe respuesta del servidor en 3.5s (ej. CEF bloquea WebChannel), activar fallback REST compartido
                 setTimeout(() => {
-                    if (!serverSnapshotReceived && !restPollTimer) {
-                        debugHudLog('SDK sin respuesta servidor -> activando REST...');
+                    if (!serverSnapshotReceived && !restPollTimeout) {
+                        debugHudLog('SDK sin respuesta servidor -> activando REST compartido...');
                         pollFirestoreRest();
-                        restPollTimer = setInterval(pollFirestoreRest, 3000);
                     }
                 }, 3500);
 
@@ -1473,27 +1721,29 @@
                     .limit(15)
                     .onSnapshot(snap => {
                         const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
-                        if (fromCache && snap.size === 0 && !initialSnapshotDone) {
-                            debugHudLog('SDK snapshot vacío desde caché (esperando servidor...)');
+                        if (fromCache) {
+                            // Nunca marcar restInitialDone ni serverSnapshotReceived desde caché local;
+                            // solo recordar IDs viejos para evitar reproducir alertas pasadas.
+                            snap.docs.forEach(d => playedNotificationIds.add(d.id));
+                            if (snap.size === 0) {
+                                debugHudLog('SDK snapshot vacío desde caché (esperando servidor...)');
+                            }
                             return;
                         }
-                        if (!fromCache) {
-                            serverSnapshotReceived = true;
-                            if (restPollTimer) {
-                                clearInterval(restPollTimer);
-                                restPollTimer = null;
-                            }
-                        }
 
-                        if (!initialSnapshotDone) {
-                            initialSnapshotDone = true;
+                        serverSnapshotReceived = true;
+                        stopRestPolling();
+
+                        if (!sdkInitialDone) {
+                            sdkInitialDone = true;
+                            restInitialDone = true;
                             snap.docs.forEach(d => {
                                 playedNotificationIds.add(d.id);
                                 const ms = extractDocTimestampMs(d.data() && d.data().timestamp);
                                 if (ms > maxInitialDocMs) maxInitialDocMs = ms;
                             });
-                            console.log(`[Firebase] Listener activo — esperando nuevas alertas ✓ (${snap.size} previas omitidas, fromCache=${fromCache})`);
-                            debugHudLog(`Listener CONECTADO ✓ (${snap.size} previas, cache=${fromCache})`);
+                            console.log(`[Firebase] Listener activo — esperando nuevas alertas ✓ (${snap.size} previas omitidas)`);
+                            debugHudLog(`Listener SDK CONECTADO ✓ (${snap.size} previas)`);
                             return;
                         }
 
@@ -1504,9 +1754,8 @@
                     }, err => {
                         console.error("[Firebase] Error en listener de notificaciones:", err.code, err.message);
                         debugHudLog(`FB LISTENER ERR: ${err && err.code} ${err && err.message}`);
-                        if (!restPollTimer) {
+                        if (!restPollTimeout) {
                             pollFirestoreRest();
-                            restPollTimer = setInterval(pollFirestoreRest, 3000);
                         }
                     });
             } else {
