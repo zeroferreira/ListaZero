@@ -477,8 +477,8 @@
 
             .username.is-marquee {
                 text-align: left !important;
-                mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
-                -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
+                mask-image: linear-gradient(90deg, #000 0%, #000 90%, transparent 100%);
+                -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 90%, transparent 100%);
             }
 
             .username.is-marquee .username-marquee-track {
@@ -2230,17 +2230,19 @@
                             return;
                         }
                         const ratio = boxW / naturalW;
-                        if (ratio >= 0.68) {
-                            // Ajuste inteligente: encoge suavemente (68%-98%) para que quepa completo en 1 sola línea uniforme
-                            const fittedPct = Math.max(68, Math.floor(ratio * 98));
+                        const basePx = parseFloat(window.getComputedStyle(this).fontSize) || 14;
+                        const minRatio = Math.max(0.58, 11 / basePx);
+                        if (ratio >= minRatio) {
+                            // Ajuste inteligente: encoge suavemente (hasta ~58% con piso de 11px) para que quepa completo en 1 sola línea uniforme
+                            const fittedPct = Math.max(Math.ceil(minRatio * 100), Math.floor(ratio * 98));
                             $track[0].style.fontSize = fittedPct + "%";
                             $el.removeClass("is-marquee");
                             this.style.removeProperty("--marquee-dist");
                             this.style.removeProperty("--marquee-dur");
                             return;
                         }
-                        // Nombre extra-largo: tamaño cómodo legible (82%) + deslizamiento suave en 1 sola línea uniforme
-                        $track[0].style.fontSize = "82%";
+                        // Nombre extra-largo: tamaño cómodo legible (78%) + deslizamiento suave en 1 sola línea uniforme
+                        $track[0].style.fontSize = "78%";
                         const scaledW = Math.ceil($track[0].scrollWidth || 0);
                         const overflow = scaledW - boxW;
                         if (overflow > 4) {
