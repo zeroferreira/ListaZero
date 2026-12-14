@@ -1353,42 +1353,68 @@
                 }
 
                 // Fallback REST automático para navegadores embebidos (ej. TikTok LIVE Studio CEF) donde WebChannel/LongPolling del SDK queda en caché offline
+                // Optimizado para cuota gratuita de Firebase: 1 lectura por consulta cada 3s (~1,200 lecturas/hora en lugar de 11,500+)
                 let restPollTimer = null;
-                let restConfigLoaded = false;
+                let isRestPolling = false;
+                let lastRestConfigFetchMs = 0;
+                let lastSeenTimestampIso = null;
+
                 async function pollFirestoreRest() {
                     if (serverSnapshotReceived) {
                         if (restPollTimer) { clearInterval(restPollTimer); restPollTimer = null; }
                         return;
                     }
-                    const proj = localFirebaseConfig && localFirebaseConfig.projectId;
-                    const key = localFirebaseConfig && localFirebaseConfig.apiKey;
-                    if (!proj || !key) return;
-
-                    if (!restConfigLoaded && !window.overlayAlertsConfig) {
-                        restConfigLoaded = true;
-                        fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' })
-                            .then(r => r.ok ? r.json() : null)
-                            .then(docJson => {
-                                if (docJson && docJson.fields) {
-                                    window.overlayAlertsConfig = decodeFirestoreRestFields(docJson.fields);
-                                    applyInitialStyles();
-                                    debugHudLog('REST config cargada ✓');
-                                }
-                            }).catch(() => {});
-                    }
-
+                    if (isRestPolling) return;
+                    isRestPolling = true;
                     try {
+                        const proj = localFirebaseConfig && localFirebaseConfig.projectId;
+                        const key = localFirebaseConfig && localFirebaseConfig.apiKey;
+                        if (!proj || !key) return;
+
+                        // Cargar/refrescar diseño (overlayAlertsConfig) cada 60 segundos (solo 60 lecturas/hora)
+                        const nowMs = Date.now();
+                        if (nowMs - lastRestConfigFetchMs >= 60000) {
+                            lastRestConfigFetchMs = nowMs;
+                            fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' })
+                                .then(r => r.ok ? r.json() : null)
+                                .then(docJson => {
+                                    if (docJson && docJson.fields) {
+                                        window.overlayAlertsConfig = decodeFirestoreRestFields(docJson.fields);
+                                        applyInitialStyles();
+                                        debugHudLog('REST config sincronizada ✓');
+                                    }
+                                }).catch(() => {});
+                        }
+
+                        // Primera consulta: traer solo 1 doc más reciente (1 lectura) para fijar el cursor de servidor
+                        // Consultas siguientes: filtrar por timestamp >= cursor (1 lectura en reposo, sin perder eventos simultáneos)
+                        let structuredQuery;
+                        if (!initialSnapshotDone || !lastSeenTimestampIso) {
+                            structuredQuery = {
+                                from: [{ collectionId: 'notifications' }],
+                                orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'DESCENDING' }],
+                                limit: 1
+                            };
+                        } else {
+                            structuredQuery = {
+                                from: [{ collectionId: 'notifications' }],
+                                where: {
+                                    fieldFilter: {
+                                        field: { fieldPath: 'timestamp' },
+                                        op: 'GREATER_THAN_OR_EQUAL',
+                                        value: { timestampValue: lastSeenTimestampIso }
+                                    }
+                                },
+                                orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'ASCENDING' }],
+                                limit: 8
+                            };
+                        }
+
                         const res = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents:runQuery?key=${encodeURIComponent(key)}`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             cache: 'no-store',
-                            body: JSON.stringify({
-                                structuredQuery: {
-                                    from: [{ collectionId: 'notifications' }],
-                                    orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'DESCENDING' }],
-                                    limit: 8
-                                }
-                            })
+                            body: JSON.stringify({ structuredQuery })
                         });
                         if (!res.ok) {
                             debugHudLog(`REST HTTP ${res.status}`);
@@ -1399,7 +1425,13 @@
                             .filter(r => r && r.document && r.document.name)
                             .map(r => {
                                 const parts = String(r.document.name).split('/');
-                                return { id: parts[parts.length - 1], data: decodeFirestoreRestFields(r.document.fields || {}) };
+                                const rawFields = r.document.fields || {};
+                                const tsIso = rawFields.timestamp && rawFields.timestamp.timestampValue ? rawFields.timestamp.timestampValue : null;
+                                return {
+                                    id: parts[parts.length - 1],
+                                    tsIso: tsIso,
+                                    data: decodeFirestoreRestFields(rawFields)
+                                };
                             });
 
                         if (!initialSnapshotDone) {
@@ -1408,15 +1440,22 @@
                                 playedNotificationIds.add(d.id);
                                 const ms = extractDocTimestampMs(d.data && d.data.timestamp);
                                 if (ms > maxInitialDocMs) maxInitialDocMs = ms;
+                                if (d.tsIso) lastSeenTimestampIso = d.tsIso;
                             });
-                            debugHudLog(`REST CONECTADO ✓ (${docs.length} previas omitidas)`);
+                            debugHudLog(`REST CONECTADO ✓ (modo ahorro cuota · 1 lectura/poll)`);
                             return;
                         }
 
-                        // Procesar de más vieja a más nueva entre las recién llegadas
-                        docs.slice().reverse().forEach(d => handleIncomingNotification(d.id, d.data));
+                        docs.forEach(d => {
+                            if (d.tsIso && (!lastSeenTimestampIso || d.tsIso > lastSeenTimestampIso)) {
+                                lastSeenTimestampIso = d.tsIso;
+                            }
+                            handleIncomingNotification(d.id, d.data);
+                        });
                     } catch (restErr) {
                         debugHudLog('REST ERR: ' + (restErr && restErr.message || restErr));
+                    } finally {
+                        isRestPolling = false;
                     }
                 }
 
@@ -1425,7 +1464,7 @@
                     if (!serverSnapshotReceived && !restPollTimer) {
                         debugHudLog('SDK sin respuesta servidor -> activando REST...');
                         pollFirestoreRest();
-                        restPollTimer = setInterval(pollFirestoreRest, 2500);
+                        restPollTimer = setInterval(pollFirestoreRest, 3000);
                     }
                 }, 3500);
 
@@ -1467,7 +1506,7 @@
                         debugHudLog(`FB LISTENER ERR: ${err && err.code} ${err && err.message}`);
                         if (!restPollTimer) {
                             pollFirestoreRest();
-                            restPollTimer = setInterval(pollFirestoreRest, 2500);
+                            restPollTimer = setInterval(pollFirestoreRest, 3000);
                         }
                     });
             } else {
