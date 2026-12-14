@@ -496,6 +496,60 @@
                 }
                 console.log("[Firebase] Bienvenidas conectadas correctamente ✓");
 
+                let welcomeServerSnapOk = false;
+                let welcomeRestTimer = null;
+                let welcomeRestInFlight = false;
+                let lastWelcomeConfigRestMs = 0;
+                let lastWelcomeTsIso = null;
+
+                function decodeWelcomeRestVal(v) {
+                    if (!v || typeof v !== 'object') return null;
+                    if ('stringValue' in v) return v.stringValue;
+                    if ('booleanValue' in v) return Boolean(v.booleanValue);
+                    if ('integerValue' in v) return Number(v.integerValue);
+                    if ('doubleValue' in v) return Number(v.doubleValue);
+                    if ('timestampValue' in v) return v.timestampValue;
+                    if ('nullValue' in v) return null;
+                    if ('arrayValue' in v) return Array.isArray(v.arrayValue.values) ? v.arrayValue.values.map(decodeWelcomeRestVal) : [];
+                    if ('mapValue' in v) return decodeWelcomeRestFields(v.mapValue.fields || {});
+                    return null;
+                }
+                function decodeWelcomeRestFields(fields) {
+                    const out = {};
+                    if (!fields || typeof fields !== 'object') return out;
+                    Object.keys(fields).forEach(k => { out[k] = decodeWelcomeRestVal(fields[k]); });
+                    return out;
+                }
+
+                function applyWelcomeConfigData(data) {
+                    if (!data || typeof data !== 'object') return;
+                    if (data.welcomeOverlayEnabled !== undefined) config.welcomeOverlayEnabled = data.welcomeOverlayEnabled;
+                    if (data.welcomeOverlayDuration !== undefined) config.welcomeOverlayDuration = Number(data.welcomeOverlayDuration) || 5;
+                    if (data.welcomeOverlayGreetingTemplate !== undefined) config.welcomeOverlayGreetingTemplate = data.welcomeOverlayGreetingTemplate;
+                    if (data.welcomeOverlayColor !== undefined) config.welcomeOverlayColor = data.welcomeOverlayColor;
+                    if (data.welcomeOverlaySoundEnabled !== undefined) config.welcomeOverlaySoundEnabled = data.welcomeOverlaySoundEnabled;
+                    if (data.welcomeOverlaySoundVolume !== undefined) config.welcomeOverlaySoundVolume = Number(data.welcomeOverlaySoundVolume) || 40;
+                    if (data.welcomeOverlayCardScale !== undefined) config.welcomeOverlayCardScale = Number(data.welcomeOverlayCardScale) || 1.0;
+                    if (data.welcomeOverlayBgColor !== undefined) config.welcomeOverlayBgColor = data.welcomeOverlayBgColor;
+                    if (data.welcomeOverlayBgOpacity !== undefined) config.welcomeOverlayBgOpacity = data.welcomeOverlayBgOpacity !== null ? Number(data.welcomeOverlayBgOpacity) : 78;
+                    if (data.welcomeOverlayBorderColor !== undefined) config.welcomeOverlayBorderColor = data.welcomeOverlayBorderColor;
+                    if (data.welcomeOverlayBorderOpacity !== undefined) config.welcomeOverlayBorderOpacity = data.welcomeOverlayBorderOpacity !== null ? Number(data.welcomeOverlayBorderOpacity) : 8;
+                    if (data.welcomeOverlayBorderWidth !== undefined) config.welcomeOverlayBorderWidth = data.welcomeOverlayBorderWidth !== null ? Number(data.welcomeOverlayBorderWidth) : 1;
+                    if (data.welcomeOverlayRadius !== undefined) config.welcomeOverlayRadius = data.welcomeOverlayRadius !== null ? Number(data.welcomeOverlayRadius) : 60;
+                    if (data.welcomeOverlayShowAvatar !== undefined) config.welcomeOverlayShowAvatar = data.welcomeOverlayShowAvatar;
+                    if (data.welcomeOverlayShowPulseWave !== undefined) config.welcomeOverlayShowPulseWave = data.welcomeOverlayShowPulseWave;
+                    if (data.welcomeOverlayFontFamily !== undefined) config.welcomeOverlayFontFamily = data.welcomeOverlayFontFamily;
+                    if (data.welcomeOverlayCardTheme !== undefined) config.welcomeOverlayCardTheme = data.welcomeOverlayCardTheme;
+                    if (data.welcomeOverlayCooldownEnabled !== undefined) config.welcomeOverlayCooldownEnabled = data.welcomeOverlayCooldownEnabled;
+                    if (data.welcomeOverlayCooldownMinutes !== undefined) config.welcomeOverlayCooldownMinutes = Number(data.welcomeOverlayCooldownMinutes) || 9;
+                    if (data.welcomeOverlayTemplates !== undefined) config.welcomeOverlayTemplates = data.welcomeOverlayTemplates || {};
+                    if (data.welcomeOverlayColors !== undefined) config.welcomeOverlayColors = data.welcomeOverlayColors || {};
+                    if (data.welcomeOverlaySounds !== undefined) config.welcomeOverlaySounds = data.welcomeOverlaySounds || {};
+                    if (data.welcomeOverlayUserSounds !== undefined) config.welcomeOverlayUserSounds = data.welcomeOverlayUserSounds || {};
+                    if (data.welcomeOverlaySoundUrl !== undefined) config.welcomeOverlaySoundUrl = data.welcomeOverlaySoundUrl;
+                    applyStyles();
+                }
+
                 // Desuscribir listener anterior si existe
                 if (unsubConfig) unsubConfig();
 
@@ -503,39 +557,7 @@
                 unsubConfig = db.collection('systemConfig').doc('overlayAlertsConfig')
                     .onSnapshot(doc => {
                         if (doc.exists) {
-                            const data = doc.data();
-                            // Mapear configuraciones si existen
-                            if (data.welcomeOverlayEnabled !== undefined) config.welcomeOverlayEnabled = data.welcomeOverlayEnabled;
-                            if (data.welcomeOverlayDuration !== undefined) config.welcomeOverlayDuration = Number(data.welcomeOverlayDuration) || 5;
-                            if (data.welcomeOverlayGreetingTemplate !== undefined) config.welcomeOverlayGreetingTemplate = data.welcomeOverlayGreetingTemplate;
-                            if (data.welcomeOverlayColor !== undefined) config.welcomeOverlayColor = data.welcomeOverlayColor;
-                            if (data.welcomeOverlaySoundEnabled !== undefined) config.welcomeOverlaySoundEnabled = data.welcomeOverlaySoundEnabled;
-                            if (data.welcomeOverlaySoundVolume !== undefined) config.welcomeOverlaySoundVolume = Number(data.welcomeOverlaySoundVolume) || 40;
-                            
-                            // Nuevas opciones personalizables
-                            if (data.welcomeOverlayCardScale !== undefined) config.welcomeOverlayCardScale = Number(data.welcomeOverlayCardScale) || 1.0;
-                            if (data.welcomeOverlayBgColor !== undefined) config.welcomeOverlayBgColor = data.welcomeOverlayBgColor;
-                            if (data.welcomeOverlayBgOpacity !== undefined) config.welcomeOverlayBgOpacity = data.welcomeOverlayBgOpacity !== null ? Number(data.welcomeOverlayBgOpacity) : 78;
-                            if (data.welcomeOverlayBorderColor !== undefined) config.welcomeOverlayBorderColor = data.welcomeOverlayBorderColor;
-                            if (data.welcomeOverlayBorderOpacity !== undefined) config.welcomeOverlayBorderOpacity = data.welcomeOverlayBorderOpacity !== null ? Number(data.welcomeOverlayBorderOpacity) : 8;
-                            if (data.welcomeOverlayBorderWidth !== undefined) config.welcomeOverlayBorderWidth = data.welcomeOverlayBorderWidth !== null ? Number(data.welcomeOverlayBorderWidth) : 1;
-                            if (data.welcomeOverlayRadius !== undefined) config.welcomeOverlayRadius = data.welcomeOverlayRadius !== null ? Number(data.welcomeOverlayRadius) : 60;
-                            if (data.welcomeOverlayShowAvatar !== undefined) config.welcomeOverlayShowAvatar = data.welcomeOverlayShowAvatar;
-                            if (data.welcomeOverlayShowPulseWave !== undefined) config.welcomeOverlayShowPulseWave = data.welcomeOverlayShowPulseWave;
-                            if (data.welcomeOverlayFontFamily !== undefined) config.welcomeOverlayFontFamily = data.welcomeOverlayFontFamily;
-                            if (data.welcomeOverlayCardTheme !== undefined) config.welcomeOverlayCardTheme = data.welcomeOverlayCardTheme;
-                            if (data.welcomeOverlayCooldownEnabled !== undefined) config.welcomeOverlayCooldownEnabled = data.welcomeOverlayCooldownEnabled;
-                            if (data.welcomeOverlayCooldownMinutes !== undefined) config.welcomeOverlayCooldownMinutes = Number(data.welcomeOverlayCooldownMinutes) || 9;
-
-                            // Mapear configuración de bienvenida por rol y por usuario
-                            if (data.welcomeOverlayTemplates !== undefined) config.welcomeOverlayTemplates = data.welcomeOverlayTemplates || {};
-                            if (data.welcomeOverlayColors !== undefined) config.welcomeOverlayColors = data.welcomeOverlayColors || {};
-                            if (data.welcomeOverlaySounds !== undefined) config.welcomeOverlaySounds = data.welcomeOverlaySounds || {};
-                            if (data.welcomeOverlayUserSounds !== undefined) config.welcomeOverlayUserSounds = data.welcomeOverlayUserSounds || {};
-                            if (data.welcomeOverlaySoundUrl !== undefined) config.welcomeOverlaySoundUrl = data.welcomeOverlaySoundUrl;
-
-                            // Aplicar estilos dinámicos
-                            applyStyles();
+                            applyWelcomeConfigData(doc.data());
                         }
                     });
 
@@ -554,16 +576,119 @@
                         return pHost === mHost && (mHost === 'localhost' || mHost === '127.0.0.1' || mHost === '::1' || mHost.endsWith('.local'));
                     } catch (_) { return false; }
                 }
+                function extractWelcomeTsMs(ts) {
+                    if (!ts) return 0;
+                    if (typeof ts.toMillis === 'function') return ts.toMillis();
+                    if (ts instanceof Date) return ts.getTime();
+                    if (typeof ts === 'string') { const p = Date.parse(ts); return Number.isFinite(p) ? p : 0; }
+                    if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+                    return 0;
+                }
+                function handleWelcomeDoc(docId, data) {
+                    if (!docId || !data || processedDocIds.has(docId)) return;
+                    processedDocIds.add(docId);
+                    if (processedDocIds.size > 500) {
+                        const first = processedDocIds.values().next().value;
+                        processedDocIds.delete(first);
+                    }
+                    const docMs = extractWelcomeTsMs(data.timestamp);
+                    if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) return;
+                    if (data.type === 'join' && (config.welcomeOverlayEnabled || data.isTest)) {
+                        if (isLocalDashboardPreview() && data.isTest) return;
+                        console.log("👤 Nuevo usuario en cola para saludar:", data.uniqueId);
+                        addWelcome(data);
+                    }
+                }
+
+                async function pollWelcomeRest() {
+                    if (welcomeServerSnapOk) {
+                        if (welcomeRestTimer) { clearInterval(welcomeRestTimer); welcomeRestTimer = null; }
+                        return;
+                    }
+                    if (welcomeRestInFlight) return;
+                    welcomeRestInFlight = true;
+                    try {
+                        const proj = configFirebase && configFirebase.projectId;
+                        const key = configFirebase && configFirebase.apiKey;
+                        if (!proj || !key) return;
+                        const nowMs = Date.now();
+                        if (nowMs - lastWelcomeConfigRestMs >= 60000) {
+                            lastWelcomeConfigRestMs = nowMs;
+                            const cfgRes = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                            if (cfgRes.ok) {
+                                const cfgJson = await cfgRes.json();
+                                if (cfgJson && cfgJson.fields) applyWelcomeConfigData(decodeWelcomeRestFields(cfgJson.fields));
+                            }
+                        }
+                        const structuredQuery = (!isInitialLoad && lastWelcomeTsIso)
+                            ? {
+                                from: [{ collectionId: 'notifications' }],
+                                where: { fieldFilter: { field: { fieldPath: 'timestamp' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: lastWelcomeTsIso } } },
+                                orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'ASCENDING' }],
+                                limit: 8
+                            }
+                            : {
+                                from: [{ collectionId: 'notifications' }],
+                                orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'DESCENDING' }],
+                                limit: 1
+                            };
+                        const res = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents:runQuery?key=${encodeURIComponent(key)}`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            cache: 'no-store',
+                            body: JSON.stringify({ structuredQuery })
+                        });
+                        if (!res.ok) return;
+                        const rows = await res.json();
+                        const docs = (Array.isArray(rows) ? rows : [])
+                            .filter(r => r && r.document && r.document.name)
+                            .map(r => {
+                                const parts = String(r.document.name).split('/');
+                                const rawFields = r.document.fields || {};
+                                const tsIso = rawFields.timestamp && rawFields.timestamp.timestampValue ? rawFields.timestamp.timestampValue : null;
+                                return { id: parts[parts.length - 1], tsIso, data: decodeWelcomeRestFields(rawFields) };
+                            });
+                        if (isInitialLoad) {
+                            isInitialLoad = false;
+                            docs.forEach(d => {
+                                processedDocIds.add(d.id);
+                                const ms = extractWelcomeTsMs(d.data && d.data.timestamp);
+                                if (ms > maxInitialDocMs) maxInitialDocMs = ms;
+                                if (d.tsIso) lastWelcomeTsIso = d.tsIso;
+                            });
+                            return;
+                        }
+                        docs.forEach(d => {
+                            if (d.tsIso && (!lastWelcomeTsIso || d.tsIso > lastWelcomeTsIso)) lastWelcomeTsIso = d.tsIso;
+                            handleWelcomeDoc(d.id, d.data);
+                        });
+                    } catch (_) {} finally {
+                        welcomeRestInFlight = false;
+                    }
+                }
+
+                setTimeout(() => {
+                    if (!welcomeServerSnapOk && !welcomeRestTimer) {
+                        pollWelcomeRest();
+                        welcomeRestTimer = setInterval(pollWelcomeRest, 3000);
+                    }
+                }, 3500);
+
                 unsubNotifications = db.collection('notifications')
                     .orderBy('timestamp', 'desc')
                     .limit(15)
                     .onSnapshot(snap => {
+                        const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
+                        if (fromCache && snap.size === 0 && isInitialLoad) return;
+                        if (!fromCache) {
+                            welcomeServerSnapOk = true;
+                            if (welcomeRestTimer) { clearInterval(welcomeRestTimer); welcomeRestTimer = null; }
+                        }
                         if (isInitialLoad) {
                             isInitialLoad = false;
                             snap.docs.forEach(d => {
                                 processedDocIds.add(d.id);
-                                const ts = d.data() && d.data().timestamp;
-                                const ms = ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0;
+                                const ms = extractWelcomeTsMs(d.data() && d.data().timestamp);
                                 if (ms > maxInitialDocMs) maxInitialDocMs = ms;
                             });
                             console.log("[Firebase] Carga inicial de bienvenidas ignorada para evitar reproducir alertas viejas.");
@@ -571,22 +696,7 @@
                         }
                         snap.docChanges().forEach(change => {
                             if (change.type === 'added') {
-                                if (processedDocIds.has(change.doc.id)) return;
-                                processedDocIds.add(change.doc.id);
-                                if (processedDocIds.size > 500) {
-                                    const first = processedDocIds.values().next().value;
-                                    processedDocIds.delete(first);
-                                }
-                                const data = change.doc.data();
-                                const ts = data && data.timestamp;
-                                const docMs = ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0;
-                                if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) return;
-                                // Capturar eventos de tipo join (entrada)
-                                if (data.type === 'join' && (config.welcomeOverlayEnabled || data.isTest)) {
-                                    if (isLocalDashboardPreview() && data.isTest) return; // Ya reproducido por postMessage en el preview del Dashboard
-                                    console.log("👤 Nuevo usuario en cola para saludar:", data.uniqueId);
-                                    addWelcome(data);
-                                }
+                                handleWelcomeDoc(change.doc.id, change.doc.data());
                             }
                         });
                     }, err => {

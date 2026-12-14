@@ -2289,13 +2289,35 @@
                 }
                 console.log("[Firebase] Conectado exitosamente en TopLiker ✓");
 
-                if (unsubLikers) unsubLikers();
-                unsubLikers = db.collection('globalStats').doc('topLikers').onSnapshot(doc => {
+                let likerServerSnapOk = false;
+                let likerRestTimer = null;
+                let likerRestInFlight = false;
+                let lastLikerConfigRestMs = 0;
+
+                function decodeLikerRestVal(v) {
+                    if (!v || typeof v !== 'object') return null;
+                    if ('stringValue' in v) return v.stringValue;
+                    if ('booleanValue' in v) return Boolean(v.booleanValue);
+                    if ('integerValue' in v) return Number(v.integerValue);
+                    if ('doubleValue' in v) return Number(v.doubleValue);
+                    if ('timestampValue' in v) return v.timestampValue;
+                    if ('nullValue' in v) return null;
+                    if ('arrayValue' in v) return Array.isArray(v.arrayValue.values) ? v.arrayValue.values.map(decodeLikerRestVal) : [];
+                    if ('mapValue' in v) return decodeLikerRestFields(v.mapValue.fields || {});
+                    return null;
+                }
+                function decodeLikerRestFields(fields) {
+                    const out = {};
+                    if (!fields || typeof fields !== 'object') return out;
+                    Object.keys(fields).forEach(k => { out[k] = decodeLikerRestVal(fields[k]); });
+                    return out;
+                }
+
+                function applyTopLikersData(data) {
                     firebaseSnapshotReceived = true;
-                    const data = doc.exists ? (doc.data() || {}) : {};
-                    const rawList = Array.isArray(data.list) ? data.list : [];
+                    const rawList = Array.isArray(data && data.list) ? data.list : [];
                     const cleanList = rawList
-                        .filter(u => u && u.username && !(data.testAudit && u.username === 'audit_tester'))
+                        .filter(u => u && u.username && !(data && data.testAudit && u.username === 'audit_tester'))
                         .map(u => Object.assign({}, u, {
                             totalAmount: Number(u.totalAmount !== undefined ? u.totalAmount : u.likes) || 0
                         }));
@@ -2309,6 +2331,58 @@
                     if (!window.isTestActive) {
                         updateRanking(cleanList);
                     }
+                }
+
+                async function pollTopLikersRest() {
+                    if (likerServerSnapOk) {
+                        if (likerRestTimer) { clearInterval(likerRestTimer); likerRestTimer = null; }
+                        return;
+                    }
+                    if (likerRestInFlight) return;
+                    likerRestInFlight = true;
+                    try {
+                        const proj = localFirebaseConfig && localFirebaseConfig.projectId;
+                        const key = localFirebaseConfig && localFirebaseConfig.apiKey;
+                        if (!proj || !key) return;
+                        const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents`;
+                        const nowMs = Date.now();
+                        if (nowMs - lastLikerConfigRestMs >= 60000) {
+                            lastLikerConfigRestMs = nowMs;
+                            const cfgRes = await fetch(`${base}/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                            if (cfgRes.ok) {
+                                const cfgJson = await cfgRes.json();
+                                if (cfgJson && cfgJson.fields) {
+                                    const data = decodeLikerRestFields(cfgJson.fields);
+                                    settings = Object.assign(settings, data);
+                                    mapIncomingConfig(data);
+                                    updateSettings(true);
+                                }
+                            }
+                        }
+                        const res = await fetch(`${base}/globalStats/topLikers?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                        if (res.ok) {
+                            const json = await res.json();
+                            applyTopLikersData(json && json.fields ? decodeLikerRestFields(json.fields) : {});
+                        }
+                    } catch (_) {} finally {
+                        likerRestInFlight = false;
+                    }
+                }
+
+                setTimeout(() => {
+                    if (!likerServerSnapOk && !likerRestTimer) {
+                        pollTopLikersRest();
+                        likerRestTimer = setInterval(pollTopLikersRest, 6000);
+                    }
+                }, 3500);
+
+                if (unsubLikers) unsubLikers();
+                unsubLikers = db.collection('globalStats').doc('topLikers').onSnapshot(doc => {
+                    if (!(doc.metadata && doc.metadata.fromCache)) {
+                        likerServerSnapOk = true;
+                        if (likerRestTimer) { clearInterval(likerRestTimer); likerRestTimer = null; }
+                    }
+                    applyTopLikersData(doc.exists ? (doc.data() || {}) : {});
                 }, err => {
                     console.warn("[Firebase] Error en onSnapshot de topLikers:", err);
                 });

@@ -2328,13 +2328,35 @@
                 }
                 console.log("[Firebase] Conectado exitosamente en TopGifter ✓");
 
-                if (unsubGifters) unsubGifters();
-                unsubGifters = db.collection('globalStats').doc('topGifters').onSnapshot(doc => {
+                let gifterServerSnapOk = false;
+                let gifterRestTimer = null;
+                let gifterRestInFlight = false;
+                let lastGifterConfigRestMs = 0;
+
+                function decodeGifterRestVal(v) {
+                    if (!v || typeof v !== 'object') return null;
+                    if ('stringValue' in v) return v.stringValue;
+                    if ('booleanValue' in v) return Boolean(v.booleanValue);
+                    if ('integerValue' in v) return Number(v.integerValue);
+                    if ('doubleValue' in v) return Number(v.doubleValue);
+                    if ('timestampValue' in v) return v.timestampValue;
+                    if ('nullValue' in v) return null;
+                    if ('arrayValue' in v) return Array.isArray(v.arrayValue.values) ? v.arrayValue.values.map(decodeGifterRestVal) : [];
+                    if ('mapValue' in v) return decodeGifterRestFields(v.mapValue.fields || {});
+                    return null;
+                }
+                function decodeGifterRestFields(fields) {
+                    const out = {};
+                    if (!fields || typeof fields !== 'object') return out;
+                    Object.keys(fields).forEach(k => { out[k] = decodeGifterRestVal(fields[k]); });
+                    return out;
+                }
+
+                function applyTopGiftersData(data) {
                     firebaseSnapshotReceived = true;
-                    const data = doc.exists ? (doc.data() || {}) : {};
-                    const rawList = Array.isArray(data.list) ? data.list : [];
+                    const rawList = Array.isArray(data && data.list) ? data.list : [];
                     const cleanList = rawList
-                        .filter(u => u && u.username && !(data.testAudit && u.username === 'audit_tester'))
+                        .filter(u => u && u.username && !(data && data.testAudit && u.username === 'audit_tester'))
                         .map(u => Object.assign({}, u, {
                             totalAmount: Number(u.totalAmount !== undefined ? u.totalAmount : u.coins) || 0
                         }));
@@ -2352,6 +2374,58 @@
                     if (!window.isTestActive) {
                         updateRanking(cleanList);
                     }
+                }
+
+                async function pollTopGiftersRest() {
+                    if (gifterServerSnapOk) {
+                        if (gifterRestTimer) { clearInterval(gifterRestTimer); gifterRestTimer = null; }
+                        return;
+                    }
+                    if (gifterRestInFlight) return;
+                    gifterRestInFlight = true;
+                    try {
+                        const proj = localFirebaseConfig && localFirebaseConfig.projectId;
+                        const key = localFirebaseConfig && localFirebaseConfig.apiKey;
+                        if (!proj || !key) return;
+                        const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents`;
+                        const nowMs = Date.now();
+                        if (nowMs - lastGifterConfigRestMs >= 60000) {
+                            lastGifterConfigRestMs = nowMs;
+                            const cfgRes = await fetch(`${base}/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                            if (cfgRes.ok) {
+                                const cfgJson = await cfgRes.json();
+                                if (cfgJson && cfgJson.fields) {
+                                    const data = decodeGifterRestFields(cfgJson.fields);
+                                    settings = Object.assign(settings, data);
+                                    mapIncomingConfig(data);
+                                    updateSettings(true);
+                                }
+                            }
+                        }
+                        const res = await fetch(`${base}/globalStats/topGifters?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                        if (res.ok) {
+                            const json = await res.json();
+                            applyTopGiftersData(json && json.fields ? decodeGifterRestFields(json.fields) : {});
+                        }
+                    } catch (_) {} finally {
+                        gifterRestInFlight = false;
+                    }
+                }
+
+                setTimeout(() => {
+                    if (!gifterServerSnapOk && !gifterRestTimer) {
+                        pollTopGiftersRest();
+                        gifterRestTimer = setInterval(pollTopGiftersRest, 6000);
+                    }
+                }, 3500);
+
+                if (unsubGifters) unsubGifters();
+                unsubGifters = db.collection('globalStats').doc('topGifters').onSnapshot(doc => {
+                    if (!(doc.metadata && doc.metadata.fromCache)) {
+                        gifterServerSnapOk = true;
+                        if (gifterRestTimer) { clearInterval(gifterRestTimer); gifterRestTimer = null; }
+                    }
+                    applyTopGiftersData(doc.exists ? (doc.data() || {}) : {});
                 }, err => {
                     console.warn("[Firebase] Error en onSnapshot de topGifters:", err);
                 });
@@ -2377,7 +2451,9 @@
         // =============================================
         var io = null;
         try {
-            io = window.io ? window.io("http://localhost:21213") : null;
+            const _gh = String(window.location.hostname || '').toLowerCase();
+            const _isLocalGifterHost = (_gh === 'localhost' || _gh === '127.0.0.1' || _gh === '::1' || window.location.protocol === 'file:');
+            io = (_isLocalGifterHost && window.io) ? window.io("http://localhost:21213") : null;
             if (io) {
                 io.on("connect", function() {
                     io.emit("joinWidget", { cid: CID, widget: "topgifter" });

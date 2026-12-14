@@ -944,74 +944,158 @@
                 }
                 hasFirebase = true;
 
+                let goalServerSnapOk = false;
+                let goalRestTimer = null;
+                let goalRestInFlight = false;
+                let lastGoalConfigRestMs = 0;
+
+                function decodeGoalRestVal(v) {
+                    if (!v || typeof v !== 'object') return null;
+                    if ('stringValue' in v) return v.stringValue;
+                    if ('booleanValue' in v) return Boolean(v.booleanValue);
+                    if ('integerValue' in v) return Number(v.integerValue);
+                    if ('doubleValue' in v) return Number(v.doubleValue);
+                    if ('timestampValue' in v) return v.timestampValue;
+                    if ('nullValue' in v) return null;
+                    if ('arrayValue' in v) return Array.isArray(v.arrayValue.values) ? v.arrayValue.values.map(decodeGoalRestVal) : [];
+                    if ('mapValue' in v) return decodeGoalRestFields(v.mapValue.fields || {});
+                    return null;
+                }
+                function decodeGoalRestFields(fields) {
+                    const out = {};
+                    if (!fields || typeof fields !== 'object') return out;
+                    Object.keys(fields).forEach(k => { out[k] = decodeGoalRestVal(fields[k]); });
+                    return out;
+                }
+
+                function applyGoalOverlayConfigData(d) {
+                    if (!d || typeof d !== 'object') return;
+                    console.log('[Firebase] goalOverlayConfig actualizado ✓', d);
+
+                    // URL params take priority over Firestore config
+                    if (!P_TYPE) {
+                        if (d['likes'] && d['likes'].enabled !== false) {
+                            cfg.goalType = 'likes';
+                        } else if (d.goalType) {
+                            cfg.goalType = d.goalType;
+                        } else {
+                            const available = ['likes', 'follows', 'coins', 'shares'].find(t => d[t] && d[t].enabled);
+                            cfg.goalType = available || cfg.goalType || 'likes';
+                        }
+                    } else {
+                        cfg.goalType = P_TYPE;
+                    }
+
+                    const typeConfig = d[cfg.goalType] || {};
+                    cfg.goalTarget     = P_TARGET || typeConfig.goalTarget     || typeConfig.target || d.goalTarget || d.target || cfg.goalTarget;
+                    cfg.goalLabel      = P_LABEL  || typeConfig.goalLabel      || typeConfig.title  || d.goalLabel  || d.title  || cfg.goalLabel;
+                    cfg.goalRewardText = typeConfig.goalRewardText || d.goalRewardText || cfg.goalRewardText;
+                    cfg.primaryColor   = P_COLOR  || typeConfig.primaryColor   || d.primaryColor   || cfg.primaryColor;
+                    cfg.enabled        = typeConfig.enabled !== undefined ? typeConfig.enabled : (d.enabled !== undefined ? d.enabled : true);
+                    cfg.goalsOpacity   = typeConfig.goalsOpacity !== undefined ? typeConfig.goalsOpacity : (d.goalsOpacity !== undefined ? d.goalsOpacity : 0.85);
+                    cfg.goalsRadius    = typeConfig.goalsRadius !== undefined ? typeConfig.goalsRadius : (d.goalsRadius !== undefined ? d.goalsRadius : 22);
+                    cfg.autoLoop       = typeConfig.autoLoop !== undefined ? typeConfig.autoLoop : (d.autoLoop !== undefined ? d.autoLoop : false);
+
+                    cfg.layoutMode     = typeConfig.layoutMode     || d.layoutMode     || 'premium';
+                    cfg.barHeight      = typeConfig.barHeight !== undefined ? typeConfig.barHeight : (d.barHeight !== undefined ? d.barHeight : 18);
+                    cfg.barRadius      = typeConfig.barRadius !== undefined ? typeConfig.barRadius : (d.barRadius !== undefined ? d.barRadius : 100);
+                    cfg.barBgColor     = typeConfig.barBgColor     || d.barBgColor     || 'rgba(255, 255, 255, 0.06)';
+                    cfg.fontFamily     = typeConfig.fontFamily     || d.fontFamily     || 'Outfit';
+                    cfg.fontSize       = typeConfig.fontSize !== undefined ? typeConfig.fontSize : (d.fontSize !== undefined ? d.fontSize : 14);
+                    cfg.textColor      = typeConfig.textColor      || d.textColor      || '#ffffff';
+                    cfg.showIcon       = typeConfig.showIcon !== undefined ? typeConfig.showIcon : (d.showIcon !== undefined ? d.showIcon : true);
+                    cfg.showReward     = typeConfig.showReward !== undefined ? typeConfig.showReward : (d.showReward !== undefined ? d.showReward : true);
+                    cfg.showPercentage = typeConfig.showPercentage !== undefined ? typeConfig.showPercentage : (d.showPercentage !== undefined ? d.showPercentage : true);
+                    cfg.customWidth    = typeConfig.customWidth !== undefined ? typeConfig.customWidth : (d.customWidth !== undefined ? d.customWidth : 500);
+                    cfg.showCardBg     = typeConfig.showCardBg !== undefined ? typeConfig.showCardBg : (d.showCardBg !== undefined ? d.showCardBg : true);
+                    cfg.countersAlign  = typeConfig.countersAlign  || d.countersAlign  || 'center';
+                    cfg.countersSpacing = typeConfig.countersSpacing !== undefined ? typeConfig.countersSpacing : (d.countersSpacing !== undefined ? d.countersSpacing : 8);
+                    cfg.countersLabel   = typeConfig.countersLabel !== undefined ? typeConfig.countersLabel : (d.countersLabel !== undefined ? d.countersLabel : '');
+                    cfg.countersFontSize = typeConfig.countersFontSize !== undefined ? typeConfig.countersFontSize : (d.countersFontSize !== undefined ? d.countersFontSize : 13);
+                    cfg.textShadowInside = typeConfig.textShadowInside !== undefined ? typeConfig.textShadowInside : (d.textShadowInside || '');
+                    cfg.textShadowOutside = typeConfig.textShadowOutside !== undefined ? typeConfig.textShadowOutside : (d.textShadowOutside || '');
+
+                    cfg.insideShadowEnabled = typeConfig.insideShadowEnabled !== undefined ? typeConfig.insideShadowEnabled : (d.insideShadowEnabled !== undefined ? d.insideShadowEnabled : false);
+                    cfg.insideShadowX = typeConfig.insideShadowX !== undefined ? typeConfig.insideShadowX : (d.insideShadowX !== undefined ? d.insideShadowX : 1);
+                    cfg.insideShadowY = typeConfig.insideShadowY !== undefined ? typeConfig.insideShadowY : (d.insideShadowY !== undefined ? d.insideShadowY : 1);
+                    cfg.insideShadowBlur = typeConfig.insideShadowBlur !== undefined ? typeConfig.insideShadowBlur : (d.insideShadowBlur !== undefined ? d.insideShadowBlur : 2);
+                    cfg.insideShadowColor = typeConfig.insideShadowColor || d.insideShadowColor || '#000000';
+                    cfg.insideShadowOpacity = typeConfig.insideShadowOpacity !== undefined ? typeConfig.insideShadowOpacity : (d.insideShadowOpacity !== undefined ? d.insideShadowOpacity : 80);
+
+                    cfg.outsideShadowEnabled = typeConfig.outsideShadowEnabled !== undefined ? typeConfig.outsideShadowEnabled : (d.outsideShadowEnabled !== undefined ? d.outsideShadowEnabled : false);
+                    cfg.outsideShadowX = typeConfig.outsideShadowX !== undefined ? typeConfig.outsideShadowX : (d.outsideShadowX !== undefined ? d.outsideShadowX : 1);
+                    cfg.outsideShadowY = typeConfig.outsideShadowY !== undefined ? typeConfig.outsideShadowY : (d.outsideShadowY !== undefined ? d.outsideShadowY : 1);
+                    cfg.outsideShadowBlur = typeConfig.outsideShadowBlur !== undefined ? typeConfig.outsideShadowBlur : (d.outsideShadowBlur !== undefined ? d.outsideShadowBlur : 2);
+                    cfg.outsideShadowColor = typeConfig.outsideShadowColor || d.outsideShadowColor || '#000000';
+                    cfg.outsideShadowOpacity = typeConfig.outsideShadowOpacity !== undefined ? typeConfig.outsideShadowOpacity : (d.outsideShadowOpacity !== undefined ? d.outsideShadowOpacity : 80);
+
+                    applyConfig();
+                }
+
+                function applyGeneralStatsData(d) {
+                    if (!d || typeof d !== 'object') return;
+                    const params = new URLSearchParams(window.location.search);
+                    const useStreamLikes = params.get('streamLikes') === 'true' || params.get('useStreamLikes') === 'true';
+                    const fieldMap = {
+                        follows: 'sessionFollows',
+                        likes:   useStreamLikes ? 'streamTotalLikes' : 'sessionLikes',
+                        shares:  'sessionShares',
+                        coins:   'sessionCoins'
+                    };
+                    const field = fieldMap[cfg.goalType] || 'sessionFollows';
+                    const val   = Number(d[field] || 0);
+                    console.log(`[Firebase] globalStats.general → ${field} = ${val}`);
+                    window.lastRealProgress = val;
+                    if (!window.isTestActive) {
+                        updateProgress(val);
+                    }
+                }
+
+                async function pollGoalRest() {
+                    if (goalServerSnapOk) {
+                        if (goalRestTimer) { clearInterval(goalRestTimer); goalRestTimer = null; }
+                        return;
+                    }
+                    if (goalRestInFlight) return;
+                    goalRestInFlight = true;
+                    try {
+                        const proj = localFirebaseConfig && localFirebaseConfig.projectId;
+                        const key = localFirebaseConfig && localFirebaseConfig.apiKey;
+                        if (!proj || !key) return;
+                        const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents`;
+                        const nowMs = Date.now();
+                        if (nowMs - lastGoalConfigRestMs >= 60000) {
+                            lastGoalConfigRestMs = nowMs;
+                            const cfgRes = await fetch(`${base}/systemConfig/goalOverlayConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                            if (cfgRes.ok) {
+                                const cfgJson = await cfgRes.json();
+                                if (cfgJson && cfgJson.fields) applyGoalOverlayConfigData(decodeGoalRestFields(cfgJson.fields));
+                            }
+                        }
+                        const genRes = await fetch(`${base}/globalStats/general?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
+                        if (genRes.ok) {
+                            const genJson = await genRes.json();
+                            if (genJson && genJson.fields) applyGeneralStatsData(decodeGoalRestFields(genJson.fields));
+                        }
+                    } catch (_) {} finally {
+                        goalRestInFlight = false;
+                    }
+                }
+
+                setTimeout(() => {
+                    if (!goalServerSnapOk && !goalRestTimer) {
+                        pollGoalRest();
+                        goalRestTimer = setInterval(pollGoalRest, 5000);
+                    }
+                }, 3500);
+
                 // Desuscribir listener anterior si existe
                 if (unsubConfig) unsubConfig();
 
                 // Listen: systemConfig/goalOverlayConfig
                 unsubConfig = db.collection('systemConfig').doc('goalOverlayConfig').onSnapshot(doc => {
                     if (doc.exists) {
-                        const d = doc.data();
-                        console.log('[Firebase] goalOverlayConfig actualizado ✓', d);
-
-                        // URL params take priority over Firestore config
-                        if (!P_TYPE) {
-                            if (d['likes'] && d['likes'].enabled !== false) {
-                                cfg.goalType = 'likes';
-                            } else if (d.goalType) {
-                                cfg.goalType = d.goalType;
-                            } else {
-                                const available = ['likes', 'follows', 'coins', 'shares'].find(t => d[t] && d[t].enabled);
-                                cfg.goalType = available || cfg.goalType || 'likes';
-                            }
-                        } else {
-                            cfg.goalType = P_TYPE;
-                        }
-                        
-                        const typeConfig = d[cfg.goalType] || {};
-                        cfg.goalTarget     = P_TARGET || typeConfig.goalTarget     || typeConfig.target || d.goalTarget || d.target || cfg.goalTarget;
-                        cfg.goalLabel      = P_LABEL  || typeConfig.goalLabel      || typeConfig.title  || d.goalLabel  || d.title  || cfg.goalLabel;
-                        cfg.goalRewardText = typeConfig.goalRewardText || d.goalRewardText || cfg.goalRewardText;
-                        cfg.primaryColor   = P_COLOR  || typeConfig.primaryColor   || d.primaryColor   || cfg.primaryColor;
-                        cfg.enabled        = typeConfig.enabled !== undefined ? typeConfig.enabled : (d.enabled !== undefined ? d.enabled : true);
-                        cfg.goalsOpacity   = typeConfig.goalsOpacity !== undefined ? typeConfig.goalsOpacity : (d.goalsOpacity !== undefined ? d.goalsOpacity : 0.85);
-                        cfg.goalsRadius    = typeConfig.goalsRadius !== undefined ? typeConfig.goalsRadius : (d.goalsRadius !== undefined ? d.goalsRadius : 22);
-                        cfg.autoLoop       = typeConfig.autoLoop !== undefined ? typeConfig.autoLoop : (d.autoLoop !== undefined ? d.autoLoop : false);
-
-                        // New customizable parameters
-                        cfg.layoutMode     = typeConfig.layoutMode     || d.layoutMode     || 'premium';
-                        cfg.barHeight      = typeConfig.barHeight !== undefined ? typeConfig.barHeight : (d.barHeight !== undefined ? d.barHeight : 18);
-                        cfg.barRadius      = typeConfig.barRadius !== undefined ? typeConfig.barRadius : (d.barRadius !== undefined ? d.barRadius : 100);
-                        cfg.barBgColor     = typeConfig.barBgColor     || d.barBgColor     || 'rgba(255, 255, 255, 0.06)';
-                        cfg.fontFamily     = typeConfig.fontFamily     || d.fontFamily     || 'Outfit';
-                        cfg.fontSize       = typeConfig.fontSize !== undefined ? typeConfig.fontSize : (d.fontSize !== undefined ? d.fontSize : 14);
-                        cfg.textColor      = typeConfig.textColor      || d.textColor      || '#ffffff';
-                        cfg.showIcon       = typeConfig.showIcon !== undefined ? typeConfig.showIcon : (d.showIcon !== undefined ? d.showIcon : true);
-                        cfg.showReward     = typeConfig.showReward !== undefined ? typeConfig.showReward : (d.showReward !== undefined ? d.showReward : true);
-                        cfg.showPercentage = typeConfig.showPercentage !== undefined ? typeConfig.showPercentage : (d.showPercentage !== undefined ? d.showPercentage : true);
-                        cfg.customWidth    = typeConfig.customWidth !== undefined ? typeConfig.customWidth : (d.customWidth !== undefined ? d.customWidth : 500);
-                        cfg.showCardBg     = typeConfig.showCardBg !== undefined ? typeConfig.showCardBg : (d.showCardBg !== undefined ? d.showCardBg : true);
-                        cfg.countersAlign  = typeConfig.countersAlign  || d.countersAlign  || 'center';
-                        cfg.countersSpacing = typeConfig.countersSpacing !== undefined ? typeConfig.countersSpacing : (d.countersSpacing !== undefined ? d.countersSpacing : 8);
-                        cfg.countersLabel   = typeConfig.countersLabel !== undefined ? typeConfig.countersLabel : (d.countersLabel !== undefined ? d.countersLabel : '');
-                        cfg.countersFontSize = typeConfig.countersFontSize !== undefined ? typeConfig.countersFontSize : (d.countersFontSize !== undefined ? d.countersFontSize : 13);
-                        cfg.textShadowInside = typeConfig.textShadowInside !== undefined ? typeConfig.textShadowInside : (d.textShadowInside || '');
-                        cfg.textShadowOutside = typeConfig.textShadowOutside !== undefined ? typeConfig.textShadowOutside : (d.textShadowOutside || '');
-
-                        cfg.insideShadowEnabled = typeConfig.insideShadowEnabled !== undefined ? typeConfig.insideShadowEnabled : (d.insideShadowEnabled !== undefined ? d.insideShadowEnabled : false);
-                        cfg.insideShadowX = typeConfig.insideShadowX !== undefined ? typeConfig.insideShadowX : (d.insideShadowX !== undefined ? d.insideShadowX : 1);
-                        cfg.insideShadowY = typeConfig.insideShadowY !== undefined ? typeConfig.insideShadowY : (d.insideShadowY !== undefined ? d.insideShadowY : 1);
-                        cfg.insideShadowBlur = typeConfig.insideShadowBlur !== undefined ? typeConfig.insideShadowBlur : (d.insideShadowBlur !== undefined ? d.insideShadowBlur : 2);
-                        cfg.insideShadowColor = typeConfig.insideShadowColor || d.insideShadowColor || '#000000';
-                        cfg.insideShadowOpacity = typeConfig.insideShadowOpacity !== undefined ? typeConfig.insideShadowOpacity : (d.insideShadowOpacity !== undefined ? d.insideShadowOpacity : 80);
-
-                        cfg.outsideShadowEnabled = typeConfig.outsideShadowEnabled !== undefined ? typeConfig.outsideShadowEnabled : (d.outsideShadowEnabled !== undefined ? d.outsideShadowEnabled : false);
-                        cfg.outsideShadowX = typeConfig.outsideShadowX !== undefined ? typeConfig.outsideShadowX : (d.outsideShadowX !== undefined ? d.outsideShadowX : 1);
-                        cfg.outsideShadowY = typeConfig.outsideShadowY !== undefined ? typeConfig.outsideShadowY : (d.outsideShadowY !== undefined ? d.outsideShadowY : 1);
-                        cfg.outsideShadowBlur = typeConfig.outsideShadowBlur !== undefined ? typeConfig.outsideShadowBlur : (d.outsideShadowBlur !== undefined ? d.outsideShadowBlur : 2);
-                        cfg.outsideShadowColor = typeConfig.outsideShadowColor || d.outsideShadowColor || '#000000';
-                        cfg.outsideShadowOpacity = typeConfig.outsideShadowOpacity !== undefined ? typeConfig.outsideShadowOpacity : (d.outsideShadowOpacity !== undefined ? d.outsideShadowOpacity : 80);
-
-                        applyConfig();
+                        applyGoalOverlayConfigData(doc.data());
                     }
                 }, err => console.warn('[Firebase] goalOverlayConfig error:', err));
 
@@ -1020,25 +1104,12 @@
 
                 // Listen: globalStats/general
                 unsubGeneral = db.collection('globalStats').doc('general').onSnapshot(doc => {
+                    if (!(doc.metadata && doc.metadata.fromCache)) {
+                        goalServerSnapOk = true;
+                        if (goalRestTimer) { clearInterval(goalRestTimer); goalRestTimer = null; }
+                    }
                     if (doc.exists) {
-                        const d = doc.data();
-                        const params = new URLSearchParams(window.location.search);
-                        // Usar sessionLikes por defecto (respeta el reinicio de metas y el offset de sesión).
-                        // Si se pasa ?streamLikes=true o ?useStreamLikes=true en la URL, usa streamTotalLikes acumulado global.
-                        const useStreamLikes = params.get('streamLikes') === 'true' || params.get('useStreamLikes') === 'true';
-                        const fieldMap = {
-                            follows: 'sessionFollows',
-                            likes:   useStreamLikes ? 'streamTotalLikes' : 'sessionLikes',
-                            shares:  'sessionShares',
-                            coins:   'sessionCoins'
-                        };
-                        const field = fieldMap[cfg.goalType] || 'sessionFollows';
-                        const val   = Number(d[field] || 0);
-                        console.log(`[Firebase] globalStats.general → ${field} = ${val}`);
-                        window.lastRealProgress = val;
-                        if (!window.isTestActive) {
-                            updateProgress(val);
-                        }
+                        applyGeneralStatsData(doc.data());
                     }
                 }, err => console.warn('[Firebase] globalStats/general error:', err));
             }
