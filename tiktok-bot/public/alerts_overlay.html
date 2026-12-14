@@ -1253,6 +1253,7 @@
 
                 // Escuchar las notificaciones más recientes en tiempo real (100% inmune a desfases de reloj de la PC)
                 let initialSnapshotDone = false;
+                let serverSnapshotReceived = false;
                 let maxInitialDocMs = 0;
                 const playedNotificationIds = new Set();
 
@@ -1261,14 +1262,190 @@
                     if (typeof ts.toMillis === 'function') return ts.toMillis();
                     if (ts instanceof Date) return ts.getTime();
                     if (typeof ts === 'number') return ts;
+                    if (typeof ts === 'string') {
+                        const parsed = Date.parse(ts);
+                        return Number.isFinite(parsed) ? parsed : 0;
+                    }
                     if (typeof ts.seconds === 'number') return ts.seconds * 1000;
                     return 0;
                 }
+
+                function decodeFirestoreRestValue(v) {
+                    if (!v || typeof v !== 'object') return null;
+                    if ('stringValue' in v) return v.stringValue;
+                    if ('booleanValue' in v) return Boolean(v.booleanValue);
+                    if ('integerValue' in v) return Number(v.integerValue);
+                    if ('doubleValue' in v) return Number(v.doubleValue);
+                    if ('timestampValue' in v) return v.timestampValue;
+                    if ('nullValue' in v) return null;
+                    if ('arrayValue' in v) return Array.isArray(v.arrayValue.values) ? v.arrayValue.values.map(decodeFirestoreRestValue) : [];
+                    if ('mapValue' in v) return decodeFirestoreRestFields(v.mapValue.fields || {});
+                    return null;
+                }
+
+                function decodeFirestoreRestFields(fields) {
+                    const out = {};
+                    if (!fields || typeof fields !== 'object') return out;
+                    Object.keys(fields).forEach(k => { out[k] = decodeFirestoreRestValue(fields[k]); });
+                    return out;
+                }
+
+                function handleIncomingNotification(docId, rawData) {
+                    if (!docId || !rawData) return;
+                    if (playedNotificationIds.has(docId)) return;
+                    if (playedNotificationIds.size >= 500) {
+                        const first = playedNotificationIds.values().next().value;
+                        playedNotificationIds.delete(first);
+                    }
+                    playedNotificationIds.add(docId);
+
+                    let data = rawData;
+                    const docMs = extractDocTimestampMs(data && data.timestamp);
+
+                    // Si entró un documento antiguo por backfill del limit(15) tras borrado, ignorarlo
+                    if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) {
+                        return;
+                    }
+
+                    // Normalizar subtipos de puntos (points_gift, points_like, points_tts) → 'points'
+                    if (['points_gift', 'points_like', 'points_tts', 'points_follow', 'points_share'].includes(data.type)) {
+                        data = { ...data, type: 'points' };
+                    }
+                    // Los tickets de ruleta y el minijuego tragamonedas (!zr ludo) tienen sus propios overlays;
+                    // evitar inundar el overlay de alertas general y el TTS.
+                    if (data.subtype === 'roulette_ticket' || data.type === 'roulette_ticket' || data.type === 'roulette_ticket_denied' || data.type === 'ludo_spin' || data.type === 'ludo_denied') return;
+                    if (!['follow', 'subscribe', 'gift', 'like', 'chat', 'reward', 'points'].includes(data.type)) return;
+
+                    // Si estamos en el iframe de vista previa del Dashboard local y es una alerta de prueba (isTest),
+                    // ya se mostró inmediatamente vía postMessage (triggerTestAlert), evitar duplicarla
+                    if (isPreviewIframe && data.isTest) return;
+
+                    const playAudioAndTts = shouldPlayAudioHere(window.location.hostname, window.activeDashboardHost, window.activeDashboardTime);
+
+                    // Filtrar por tipo si está fijado en la URL
+                    const _giftKey = String(data.giftName || '').toLowerCase()
+                        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                        .replace(/[^a-z0-9]+/g, '').trim();
+                    const _isQuiereme = (
+                        data.type === 'gift' &&
+                        (data.isQuiereme === true || Number(data.giftId) === 7934 || _giftKey === 'heartme' || _giftKey === 'quiereme')
+                    );
+
+                    if (urlType === 'quiereme') {
+                        if (!_isQuiereme) return;
+                    } else if (urlType === 'gift') {
+                        if (data.type !== 'gift') return;
+                        if (excludeQuiereme && _isQuiereme) return;
+                    } else if (urlType !== 'all' && data.type !== 'chat') {
+                        if (data.type !== urlType) return;
+                    } else {
+                        if (excludeQuiereme && _isQuiereme) return;
+                    }
+
+                    console.log(`🔔 [${data.type}] ${data.user || data.uniqueId || '?'} — mostrando alerta (reproducir sonido/TTS: ${playAudioAndTts})`);
+                    debugHudLog(`ALERTA RECIBIDA: [${data.type}] ${data.user || data.uniqueId || '?'}`);
+                    addAlert({
+                        ...data,
+                        id: docId,
+                        _docId: docId,
+                        playAudioAndTts: playAudioAndTts
+                    });
+                }
+
+                // Fallback REST automático para navegadores embebidos (ej. TikTok LIVE Studio CEF) donde WebChannel/LongPolling del SDK queda en caché offline
+                let restPollTimer = null;
+                let restConfigLoaded = false;
+                async function pollFirestoreRest() {
+                    if (serverSnapshotReceived) {
+                        if (restPollTimer) { clearInterval(restPollTimer); restPollTimer = null; }
+                        return;
+                    }
+                    const proj = localFirebaseConfig && localFirebaseConfig.projectId;
+                    const key = localFirebaseConfig && localFirebaseConfig.apiKey;
+                    if (!proj || !key) return;
+
+                    if (!restConfigLoaded && !window.overlayAlertsConfig) {
+                        restConfigLoaded = true;
+                        fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents/systemConfig/overlayAlertsConfig?key=${encodeURIComponent(key)}`, { cache: 'no-store' })
+                            .then(r => r.ok ? r.json() : null)
+                            .then(docJson => {
+                                if (docJson && docJson.fields) {
+                                    window.overlayAlertsConfig = decodeFirestoreRestFields(docJson.fields);
+                                    applyInitialStyles();
+                                    debugHudLog('REST config cargada ✓');
+                                }
+                            }).catch(() => {});
+                    }
+
+                    try {
+                        const res = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(proj)}/databases/(default)/documents:runQuery?key=${encodeURIComponent(key)}`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            cache: 'no-store',
+                            body: JSON.stringify({
+                                structuredQuery: {
+                                    from: [{ collectionId: 'notifications' }],
+                                    orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'DESCENDING' }],
+                                    limit: 8
+                                }
+                            })
+                        });
+                        if (!res.ok) {
+                            debugHudLog(`REST HTTP ${res.status}`);
+                            return;
+                        }
+                        const rows = await res.json();
+                        const docs = (Array.isArray(rows) ? rows : [])
+                            .filter(r => r && r.document && r.document.name)
+                            .map(r => {
+                                const parts = String(r.document.name).split('/');
+                                return { id: parts[parts.length - 1], data: decodeFirestoreRestFields(r.document.fields || {}) };
+                            });
+
+                        if (!initialSnapshotDone) {
+                            initialSnapshotDone = true;
+                            docs.forEach(d => {
+                                playedNotificationIds.add(d.id);
+                                const ms = extractDocTimestampMs(d.data && d.data.timestamp);
+                                if (ms > maxInitialDocMs) maxInitialDocMs = ms;
+                            });
+                            debugHudLog(`REST CONECTADO ✓ (${docs.length} previas omitidas)`);
+                            return;
+                        }
+
+                        // Procesar de más vieja a más nueva entre las recién llegadas
+                        docs.slice().reverse().forEach(d => handleIncomingNotification(d.id, d.data));
+                    } catch (restErr) {
+                        debugHudLog('REST ERR: ' + (restErr && restErr.message || restErr));
+                    }
+                }
+
+                // Si el SDK no recibe respuesta del servidor en 3.5s (ej. CEF bloquea WebChannel), activar fallback REST automáticamente
+                setTimeout(() => {
+                    if (!serverSnapshotReceived && !restPollTimer) {
+                        debugHudLog('SDK sin respuesta servidor -> activando REST...');
+                        pollFirestoreRest();
+                        restPollTimer = setInterval(pollFirestoreRest, 2500);
+                    }
+                }, 3500);
 
                 unsubNotifications = db.collection('notifications')
                     .orderBy('timestamp', 'desc')
                     .limit(15)
                     .onSnapshot(snap => {
+                        const fromCache = Boolean(snap.metadata && snap.metadata.fromCache);
+                        if (fromCache && snap.size === 0 && !initialSnapshotDone) {
+                            debugHudLog('SDK snapshot vacío desde caché (esperando servidor...)');
+                            return;
+                        }
+                        if (!fromCache) {
+                            serverSnapshotReceived = true;
+                            if (restPollTimer) {
+                                clearInterval(restPollTimer);
+                                restPollTimer = null;
+                            }
+                        }
+
                         if (!initialSnapshotDone) {
                             initialSnapshotDone = true;
                             snap.docs.forEach(d => {
@@ -1276,84 +1453,22 @@
                                 const ms = extractDocTimestampMs(d.data() && d.data().timestamp);
                                 if (ms > maxInitialDocMs) maxInitialDocMs = ms;
                             });
-                            console.log(`[Firebase] Listener activo — esperando nuevas alertas ✓ (${snap.size} previas omitidas)`);
-                            debugHudLog(`Listener CONECTADO ✓ (${snap.size} previas omitidas)`);
+                            console.log(`[Firebase] Listener activo — esperando nuevas alertas ✓ (${snap.size} previas omitidas, fromCache=${fromCache})`);
+                            debugHudLog(`Listener CONECTADO ✓ (${snap.size} previas, cache=${fromCache})`);
                             return;
                         }
 
                         snap.docChanges().forEach(change => {
                             if (change.type !== 'added') return;
-
-                            const docId = change.doc.id;
-                            if (playedNotificationIds.has(docId)) {
-                                return;
-                            }
-                            if (playedNotificationIds.size >= 500) {
-                                const first = playedNotificationIds.values().next().value;
-                                playedNotificationIds.delete(first);
-                            }
-                            playedNotificationIds.add(docId);
-
-                            let data = change.doc.data();
-                            const docMs = extractDocTimestampMs(data && data.timestamp);
-
-                            // Si entró un documento antiguo por backfill del limit(15) tras borrado, ignorarlo
-                            if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) {
-                                return;
-                            }
-
-                            // Validar que sea un tipo de alerta soportado
-                            // Normalizar subtipos de puntos (points_gift, points_like, points_tts) → 'points'
-                            if (['points_gift', 'points_like', 'points_tts', 'points_follow', 'points_share'].includes(data.type)) {
-                                data = { ...data, type: 'points' };
-                            }
-                            // Los tickets de ruleta y el minijuego tragamonedas (!zr ludo) tienen sus propios overlays;
-                            // evitar inundar el overlay de alertas general y el TTS.
-                            if (data.subtype === 'roulette_ticket' || data.type === 'roulette_ticket' || data.type === 'roulette_ticket_denied' || data.type === 'ludo_spin' || data.type === 'ludo_denied') return;
-                            if (!['follow', 'subscribe', 'gift', 'like', 'chat', 'reward', 'points'].includes(data.type)) return;
-
-                            // Si estamos en el iframe de vista previa del Dashboard y es una alerta de prueba (isTest),
-                            // ya se mostró inmediatamente vía postMessage (triggerTestAlert), evitar duplicarla
-                            if (isPreviewIframe && data.isTest) return;
-
-                            const playAudioAndTts = shouldPlayAudioHere(window.location.hostname, window.activeDashboardHost, window.activeDashboardTime);
-
-                            // Filtrar por tipo si está fijado en la URL
-                            const _giftKey = String(data.giftName || '').toLowerCase()
-                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-                                .replace(/[^a-z0-9]+/g, '').trim();
-                            const _isQuiereme = (
-                                data.type === 'gift' &&
-                                (data.isQuiereme === true || Number(data.giftId) === 7934 || _giftKey === 'heartme' || _giftKey === 'quiereme')
-                            );
-
-                            if (urlType === 'quiereme') {
-                                // Solo Quiéreme exacto
-                                if (!_isQuiereme) return;
-                            } else if (urlType === 'gift') {
-                                // Regalos — solo excluye Quiéreme si se especificó &exclude=quiereme
-                                if (data.type !== 'gift') return;
-                                if (excludeQuiereme && _isQuiereme) return;
-                            } else if (urlType !== 'all' && data.type !== 'chat') {
-                                if (data.type !== urlType) return;
-                            } else {
-                                // urlType === 'all': respetar &exclude=quiereme si el usuario usa dos fuentes
-                                if (excludeQuiereme && _isQuiereme) return;
-                            }
-
-                            console.log(`🔔 [${data.type}] ${data.user || data.uniqueId || '?'} — mostrando alerta (reproducir sonido/TTS: ${playAudioAndTts})`);
-                            debugHudLog(`ALERTA RECIBIDA: [${data.type}] ${data.user || data.uniqueId || '?'}`);
-                            addAlert({
-                                ...data,
-                                id: docId,
-                                _docId: docId,
-                                playAudioAndTts: playAudioAndTts
-                            });
+                            handleIncomingNotification(change.doc.id, change.doc.data());
                         });
                     }, err => {
                         console.error("[Firebase] Error en listener de notificaciones:", err.code, err.message);
                         debugHudLog(`FB LISTENER ERR: ${err && err.code} ${err && err.message}`);
-                        // No recargamos para evitar loops. El listener se reintentará automáticamente.
+                        if (!restPollTimer) {
+                            pollFirestoreRest();
+                            restPollTimer = setInterval(pollFirestoreRest, 2500);
+                        }
                     });
             } else {
                 console.error("[Firebase] SDK no disponible. Verifica que los scripts cargaron correctamente.");
