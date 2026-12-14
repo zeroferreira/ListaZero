@@ -4538,9 +4538,12 @@ function startBot() {
             const randomId = Math.floor(Math.random() * 70) + 1;
             const avatarUrl = `https://i.pravatar.cc/100?img=${randomId}`;
 
-            // Obtener configuración actual de overlays
-            const docSnap = await getDocFn(docFn(db, 'systemConfig', 'overlayAlertsConfig'));
-            const overlayConfig = docSnap.exists() ? docSnap.data() : {};
+            // Obtener configuración actual de overlays (con fallback en memoria si Firestore está en 429)
+            let overlayConfig = (typeof overlayAlertsConfig === 'object' && overlayAlertsConfig) ? overlayAlertsConfig : {};
+            try {
+                const docSnap = await getDocFn(docFn(db, 'systemConfig', 'overlayAlertsConfig'));
+                if (docSnap && docSnap.exists()) overlayConfig = docSnap.data() || overlayConfig;
+            } catch (_) {}
 
             const likesMsg = overlayConfig.likesAlertMsg || "¡Envió {likes} likes! ❤️";
             const giftsMsg = overlayConfig.giftsAlertMsg || "¡Gracias por {repeatCount}x {giftName}! 🎁";
@@ -4785,8 +4788,17 @@ function startBot() {
                 return;
             }
 
-            await addDocFn(collectionFn(db, 'notifications'), mockData);
-            res.json({ success: true, message: `Alerta ${type} enviada!` });
+            try {
+                await addDocFn(collectionFn(db, 'notifications'), mockData);
+                res.json({ success: true, message: `Alerta ${type} enviada!` });
+            } catch (fsErr) {
+                if (rtdb) {
+                    console.warn(`⚠️ Firestore falló en alerta de prueba (${fsErr.message}), enviada por RTDB.`);
+                    res.json({ success: true, rtdbOnly: true, message: `Alerta ${type} enviada por RTDB!` });
+                } else {
+                    throw fsErr;
+                }
+            }
         } catch (e) {
             console.error("Error enviando alerta de prueba:", e);
             res.status(500).json({ error: e.message });

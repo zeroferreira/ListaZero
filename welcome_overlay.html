@@ -753,7 +753,14 @@
                                 const rw = await fetch(`${rtdbBase}/liveOverlays/welcome.json`, { cache: 'no-store' });
                                 if (rw.ok) {
                                     const rawObj = await rw.json();
-                                    if (rawObj && typeof rawObj === 'object') {
+                                    if (rawObj === null) {
+                                        if (!restWelcomeInitDone) {
+                                            restWelcomeInitDone = true;
+                                            isInitialLoad = false;
+                                        }
+                                        return;
+                                    }
+                                    if (typeof rawObj === 'object') {
                                         const docs = Object.entries(rawObj)
                                             .filter(([k, v]) => k && v && typeof v === 'object')
                                             .map(([k, v]) => ({ id: v.id || k, ts: Number(v.ts) || extractWelcomeTsMs(v.timestamp), data: v }))

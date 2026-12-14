@@ -1567,7 +1567,15 @@
                             return false;
                         }
                         const rawObj = await res.json();
-                        if (!rawObj || typeof rawObj !== 'object') return false;
+                        if (rawObj === null) {
+                            if (!restInitialDone) {
+                                restInitialDone = true;
+                                initialSnapshotDone = true;
+                                debugHudLog('RTDB CONECTADO ✓ (0 lecturas Firestore · esperando 1ª alerta)');
+                            }
+                            return true;
+                        }
+                        if (typeof rawObj !== 'object') return false;
 
                         const docs = Object.entries(rawObj)
                             .filter(([k, v]) => k && v && typeof v === 'object')
