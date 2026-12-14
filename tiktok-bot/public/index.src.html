@@ -1485,6 +1485,10 @@
                 topgifter_crown_style: 'tikfinity',
                 topgifter_icon_style: 'tiktok-coin',
                 topgifter_avatar_frame: 'classic',
+                topgifter_name_mode: 'auto',
+                topgifter_show_nickname: true,
+                topgifter_usernameColor: '',
+                topgifter_pointsColor: '',
                 topgifter_show_progress: false,
                 topgifter_show_particles: true,
                 topgifter_show_shimmer: false,
@@ -1626,6 +1630,18 @@
                 topgifterShadowColor: '#000000',
                 topgifterShadowBlur: 20,
                 topgifterShadowOpacity: 35,
+                topgifterShadowOffsetY: 4,
+                topgifterShadowSpread: 0,
+                topgifterTextShadowEnabled: true,
+                topgifterTextShadowColor: '#000000',
+                topgifterTextShadowBlur: 4,
+                topgifterTextShadowOffsetY: 2,
+                topgifterTextShadowOpacity: 85,
+                topgifterTextOutline: false,
+                topgifterAvatarShadowEnabled: true,
+                topgifterAvatarShadowColor: '#000000',
+                topgifterAvatarShadowBlur: 10,
+                topgifterAvatarShadowOpacity: 55,
                 topgifterAnimationDuration: 0.35,
                 
                 toplikerOpacity: 0.85,
@@ -3701,7 +3717,8 @@
                             mockCiderPort: data.mockCiderPort || 10767,
                             queueLength: queueLen,
                             localIps: data.localIps || [],
-                            dashboardPort: data.dashboardPort || 3000
+                            dashboardPort: data.dashboardPort || 3000,
+                            health: data.health || null
                         });
 
                         if (!!data.isRetrying) {
@@ -5746,7 +5763,9 @@
                 'Top Gifter': [
                     'topgifter_style', 'topgifter_layout', 'topgifter_motion', 'topgifter_motion_speed',
                     'topgifter_crown_style', 'topgifter_icon_style',
-                    'topgifter_avatar_frame', 'topgifter_show_progress', 'topgifter_show_particles', 'topgifter_show_shimmer',
+                    'topgifter_avatar_frame', 'topgifter_name_mode', 'topgifter_show_nickname',
+                    'topgifter_usernameColor', 'topgifter_pointsColor',
+                    'topgifter_show_progress', 'topgifter_show_particles', 'topgifter_show_shimmer',
                     'topgifter_show_crown', 'topgifter_show_coin_symbol', 'topgifter_max',
                     'topgifter_rainbow_username', 'topgifter_gradient_theme', 'topgifter_gradient_scope',
                     'topgifter_bounce_username', 'topgifter_bounce_scope', 'topgifter_bounce_coins',
@@ -5756,7 +5775,11 @@
                     'topgifterWidth', 'topgifterGap', 'topgifterCardPadding', 'topgifterBorderColor',
                     'topgifterBorderWidth', 'topgifterBorderOpacity', 'topgifterBorderStyle',
                     'topgifterShowShadow', 'topgifterShadowColor', 'topgifterShadowBlur',
-                    'topgifterShadowOpacity', 'topgifterAnimationDuration', 'topgifterMediaSpacing'
+                    'topgifterShadowOpacity', 'topgifterShadowOffsetY', 'topgifterShadowSpread',
+                    'topgifterTextShadowEnabled', 'topgifterTextShadowColor', 'topgifterTextShadowBlur',
+                    'topgifterTextShadowOffsetY', 'topgifterTextShadowOpacity', 'topgifterTextOutline',
+                    'topgifterAvatarShadowEnabled', 'topgifterAvatarShadowColor', 'topgifterAvatarShadowBlur',
+                    'topgifterAvatarShadowOpacity', 'topgifterAnimationDuration', 'topgifterMediaSpacing'
                 ],
                 'Top Liker': [
                     'topliker_style', 'topliker_layout', 'topliker_motion', 'topliker_motion_speed',
@@ -7241,7 +7264,14 @@
                             <div className={`badge ${status.tiktokState === 'connected' ? 'active' : (status.isConnecting || status.isRetrying) ? 'pending' : 'inactive'}`} style={{ paddingRight: '6px', flexDirection: 'column', alignItems: 'flex-start', gap: '2px' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                     <div className="badge-dot"></div>
-                                    <span>TikTok: {status.isConnecting ? 'Conectando...' : status.isRetrying ? `Reintentando en ${retryCount || status.retrySecondsRemaining || 10}s...` : status.tiktokState === 'connected' ? 'Conectado' : 'Inactivo'}</span>
+                                    <span>
+                                        TikTok: {status.isConnecting ? 'Conectando...' : status.isRetrying ? `Reintentando en ${retryCount || status.retrySecondsRemaining || 10}s...` : status.tiktokState === 'connected' ? 'Conectado' : 'Inactivo'}
+                                        {status.tiktokState === 'connected' && status.health && status.health.lastTikTokEventAgeSec !== null && (
+                                            <span style={{ marginLeft: '6px', fontSize: '0.72rem', opacity: 0.85, color: status.health.lastTikTokEventAgeSec > 120 ? '#fbbf24' : '#86efac' }}>
+                                                • {status.health.lastTikTokEventAgeSec < 60 ? `${status.health.lastTikTokEventAgeSec}s` : `${Math.floor(status.health.lastTikTokEventAgeSec / 60)}m`}
+                                            </span>
+                                        )}
+                                    </span>
                                     <button 
                                         onClick={handleToggleTikTok}
                                         style={{
@@ -7277,6 +7307,30 @@
                                     </div>
                                 )}
                             </div>
+                            {status.health && (
+                                <>
+                                    <div
+                                        className={`badge ${status.health.firebaseQuota429 ? 'inactive' : 'active'}`}
+                                        title={`Lecturas est.: ${status.health.firestoreReadsEst || 0} | Escrituras est.: ${status.health.firestoreWritesEst || 0} | Caché likes: ${status.health.likeCacheHits || 0} hits | Joins filtrados: ${status.health.joinBurstSkipped || 0}${status.health.lastFirestoreError ? ' | Último error: ' + status.health.lastFirestoreError : ''}`}
+                                    >
+                                        <div className="badge-dot"></div>
+                                        <span>
+                                            {status.health.firebaseQuota429
+                                                ? '🔥 Firebase: 429 CUOTA'
+                                                : `Firebase: OK (${status.health.firestoreReadsEst || 0}R / ${status.health.firestoreWritesEst || 0}W)`}
+                                        </span>
+                                    </div>
+                                    <div
+                                        className="badge active"
+                                        style={{ background: 'rgba(139, 92, 246, 0.12)', borderColor: 'rgba(139, 92, 246, 0.35)', color: '#ddd6fe' }}
+                                        title={`Caja Negra: ${status.health.blackBoxAgeSec !== null ? 'guardada hace ' + status.health.blackBoxAgeSec + 's' : 'esperando live'} | Watchdog reconexiones: ${status.health.watchdogReconnects || 0} | Likers: ${status.health.sessionLikersCount || 0} | Gifters: ${status.health.sessionGiftersCount || 0}`}
+                                    >
+                                        <span>
+                                            💾 {status.health.blackBoxAgeSec !== null ? `Respaldo ${status.health.blackBoxAgeSec}s` : 'Caja Negra'} • 🎰 {status.health.ludoEnabled ? 'ON' : 'OFF'} • 🎡 {status.health.rouletteEnabled ? 'ON' : 'OFF'}
+                                        </span>
+                                    </div>
+                                </>
+                            )}
                         </div>
                     </header>
 
@@ -11604,13 +11658,59 @@
                                                 </div>
                                             </div>
 
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginBottom: '12px' }}>
+                                                <div className="form-group" style={{ margin: 0 }}>
+                                                    <label style={{ fontSize: '0.78rem', color: '#fde047' }}>🏷️ Visualización de Nombre</label>
+                                                    <select
+                                                        value={overlays.topgifter_name_mode || 'auto'}
+                                                        onChange={(e) => setOverlays({ ...overlays, topgifter_name_mode: e.target.value })}
+                                                        style={{ width: '100%', height: '36px', padding: '0 10px', background: 'rgba(0,0,0,0.45)', color: '#fff', border: '1px solid rgba(255,255,255,0.14)', borderRadius: '8px', fontSize: '0.83rem' }}
+                                                    >
+                                                        <option value="auto">🧠 Inteligente (Auto-Ajuste Uniforme)</option>
+                                                        <option value="scroll">🎞️ Auto-Deslizante (1 Línea)</option>
+                                                        <option value="full">📝 Multilínea Completa</option>
+                                                        <option value="ellipsis">✂️ Compacto con puntos (...)</option>
+                                                    </select>
+                                                </div>
+
+                                                <div className="form-group" style={{ margin: 0 }}>
+                                                    <label style={{ fontSize: '0.78rem', color: '#fde047' }}>👤 Mostrar en Lista</label>
+                                                    <select
+                                                        value={overlays.topgifter_show_nickname !== false ? 'nickname' : 'username'}
+                                                        onChange={(e) => setOverlays({ ...overlays, topgifter_show_nickname: e.target.value === 'nickname' })}
+                                                        style={{ width: '100%', height: '36px', padding: '0 10px', background: 'rgba(0,0,0,0.45)', color: '#fff', border: '1px solid rgba(255,255,255,0.14)', borderRadius: '8px', fontSize: '0.83rem' }}
+                                                    >
+                                                        <option value="nickname">✨ Apodo de TikTok (Completo)</option>
+                                                        <option value="username">🆔 @Usuario único</option>
+                                                    </select>
+                                                </div>
+
+                                                <div className="form-group" style={{ margin: 0 }}>
+                                                    <label style={{ fontSize: '0.78rem', color: '#fde047' }}>📏 Ancho del Overlay: {overlays.topgifterWidth || 340}px</label>
+                                                    <input
+                                                        type="range"
+                                                        min="220"
+                                                        max="700"
+                                                        step="10"
+                                                        value={overlays.topgifterWidth || 340}
+                                                        onChange={(e) => setOverlays({ ...overlays, topgifterWidth: parseInt(e.target.value) })}
+                                                        style={{ width: '100%', marginTop: '8px', accentColor: '#facc15', cursor: 'pointer' }}
+                                                    />
+                                                </div>
+                                            </div>
+
                                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', paddingTop: '6px' }}>
                                                 {[
-                                                    { key: 'topgifter_show_progress',  label: '📊 Barra de Progreso' },
-                                                    { key: 'topgifter_show_particles', label: '✨ Partículas Flotantes' },
-                                                    { key: 'topgifter_show_shimmer',   label: '💫 Brillo Metálico (Shimmer)' }
+                                                    { key: 'topgifterShowShadow',         label: '🌫️ Sombra Tarjeta',       defaultOn: true },
+                                                    { key: 'topgifterTextShadowEnabled',  label: '🔤 Sombra Texto',          defaultOn: true },
+                                                    { key: 'topgifterTextOutline',        label: '🖊️ Contorno Texto',        defaultOn: false },
+                                                    { key: 'topgifterAvatarShadowEnabled', label: '🟣 Sombra Avatar',        defaultOn: true },
+                                                    { key: 'topgifterShowCardBg',         label: '🪪 Fondo Tarjeta',         defaultOn: true },
+                                                    { key: 'topgifter_show_progress',     label: '📊 Barra de Progreso',     defaultOn: false },
+                                                    { key: 'topgifter_show_particles',    label: '✨ Partículas Flotantes',  defaultOn: true },
+                                                    { key: 'topgifter_show_shimmer',      label: '💫 Brillo Metálico',       defaultOn: false }
                                                 ].map(fx => {
-                                                    const isOn = fx.key === 'topgifter_show_particles'
+                                                    const isOn = fx.defaultOn
                                                         ? overlays[fx.key] !== false
                                                         : !!overlays[fx.key];
                                                     return (
@@ -11637,17 +11737,17 @@
                                         </div>
 
                                         <div className="form-group" style={{ marginTop: '18px' }}>
-                                            <label>Enlace de OBS (Sincronizado con el Panel — 340 × 600 px)</label>
+                                            <label>Enlace de OBS (Sincronizado con el Panel — {overlays.topgifterWidth || 340} × 600 px)</label>
                                             <div className="copy-url-row">
                                                 <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/topgifter_overlay.html`} onClick={(e) => e.target.select()} />
                                                 <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/topgifter_overlay.html`)}>Copiar URL</button>
                                             </div>
                                             {renderTikTokStudioUrlRow('topgifter_overlay.html')}
                                             <div className="copy-url-row" style={{ marginTop: '6px' }}>
-                                                <input type="text" className="copy-url-input" style={{ fontSize: '0.76rem', opacity: 0.85 }} readOnly value={`${currentOrigin}/topgifter_overlay.html?style=${overlays.topgifter_style || 'tikfinity'}&layout=${overlays.topgifter_layout || 'list'}&motion=${overlays.topgifter_motion || 'unfold'}&motion_speed=${overlays.topgifter_motion_speed || 8}&crown=${overlays.topgifter_crown_style || 'tikfinity'}&icon=${overlays.topgifter_icon_style || 'tiktok-coin'}&frame=${overlays.topgifter_avatar_frame || 'classic'}`} onClick={(e) => e.target.select()} />
-                                                <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/topgifter_overlay.html?style=${overlays.topgifter_style || 'tikfinity'}&layout=${overlays.topgifter_layout || 'list'}&motion=${overlays.topgifter_motion || 'unfold'}&motion_speed=${overlays.topgifter_motion_speed || 8}&crown=${overlays.topgifter_crown_style || 'tikfinity'}&icon=${overlays.topgifter_icon_style || 'tiktok-coin'}&frame=${overlays.topgifter_avatar_frame || 'classic'}`)}>Copiar con Estilo Fijo</button>
+                                                <input type="text" className="copy-url-input" style={{ fontSize: '0.76rem', opacity: 0.85 }} readOnly value={`${currentOrigin}/topgifter_overlay.html?style=${overlays.topgifter_style || 'tikfinity'}&layout=${overlays.topgifter_layout || 'list'}&motion=${overlays.topgifter_motion || 'unfold'}&motion_speed=${overlays.topgifter_motion_speed || 8}&crown=${overlays.topgifter_crown_style || 'tikfinity'}&icon=${overlays.topgifter_icon_style || 'tiktok-coin'}&frame=${overlays.topgifter_avatar_frame || 'classic'}&name_mode=${overlays.topgifter_name_mode || 'auto'}`} onClick={(e) => e.target.select()} />
+                                                <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/topgifter_overlay.html?style=${overlays.topgifter_style || 'tikfinity'}&layout=${overlays.topgifter_layout || 'list'}&motion=${overlays.topgifter_motion || 'unfold'}&motion_speed=${overlays.topgifter_motion_speed || 8}&crown=${overlays.topgifter_crown_style || 'tikfinity'}&icon=${overlays.topgifter_icon_style || 'tiktok-coin'}&frame=${overlays.topgifter_avatar_frame || 'classic'}&name_mode=${overlays.topgifter_name_mode || 'auto'}`)}>Copiar con Estilo Fijo</button>
                                             </div>
-                                            {renderTikTokStudioUrlRow(`topgifter_overlay.html?style=${overlays.topgifter_style || 'tikfinity'}&layout=${overlays.topgifter_layout || 'list'}&motion=${overlays.topgifter_motion || 'unfold'}&motion_speed=${overlays.topgifter_motion_speed || 8}&crown=${overlays.topgifter_crown_style || 'tikfinity'}&icon=${overlays.topgifter_icon_style || 'tiktok-coin'}&frame=${overlays.topgifter_avatar_frame || 'classic'}`, '🎵 TikTok Estilo Fijo')}
+                                            {renderTikTokStudioUrlRow(`topgifter_overlay.html?style=${overlays.topgifter_style || 'tikfinity'}&layout=${overlays.topgifter_layout || 'list'}&motion=${overlays.topgifter_motion || 'unfold'}&motion_speed=${overlays.topgifter_motion_speed || 8}&crown=${overlays.topgifter_crown_style || 'tikfinity'}&icon=${overlays.topgifter_icon_style || 'tiktok-coin'}&frame=${overlays.topgifter_avatar_frame || 'classic'}&name_mode=${overlays.topgifter_name_mode || 'auto'}`, '🎵 TikTok Estilo Fijo')}
                                         </div>
 
                                         <div style={{ display: 'flex', gap: '10px', marginTop: '18px', flexWrap: 'wrap' }}>
@@ -11702,10 +11802,6 @@
                                                             <label>Tamaño Letra: {overlays.topgifterFontSize}px</label>
                                                             <input type="range" min="10" max="24" step="1" value={overlays.topgifterFontSize} onChange={(e) => setOverlays({ ...overlays, topgifterFontSize: parseInt(e.target.value) })} />
                                                         </div>
-                                                        <div className="form-group">
-                                                            <label>🎬 Separación Multimedia: {overlays.topgifterMediaSpacing !== undefined ? overlays.topgifterMediaSpacing : -40}px</label>
-                                                            <input type="range" min="-120" max="80" step="2" value={overlays.topgifterMediaSpacing !== undefined ? overlays.topgifterMediaSpacing : -40} onChange={(e) => setOverlays({ ...overlays, topgifterMediaSpacing: parseInt(e.target.value) })} />
-                                                        </div>
                                                         </div>
                                                     </details>
 
@@ -11727,7 +11823,38 @@
 
                                                         <div className="form-group">
                                                             <label>Ancho del Ranking: {overlays.topgifterWidth || 340}px</label>
-                                                            <input type="range" min="200" max="600" step="10" value={overlays.topgifterWidth || 340} onChange={(e) => setOverlays({ ...overlays, topgifterWidth: parseInt(e.target.value) })} />
+                                                            <input type="range" min="220" max="700" step="10" value={overlays.topgifterWidth || 340} onChange={(e) => setOverlays({ ...overlays, topgifterWidth: parseInt(e.target.value) })} />
+                                                        </div>
+
+                                                        <div className="form-group">
+                                                            <label>Visualización de Nombres Largos</label>
+                                                            <select value={overlays.topgifter_name_mode || 'auto'} onChange={(e) => setOverlays({ ...overlays, topgifter_name_mode: e.target.value })} style={{ width: '100%', height: '36px', padding: '0 10px', background: 'rgba(0,0,0,0.4)', color: '#fff', border: '1px solid var(--border-glass)', borderRadius: '8px', fontSize: '0.85rem' }}>
+                                                                <option value="auto">🧠 Inteligente (Auto-Ajuste Uniforme)</option>
+                                                                <option value="scroll">🎞️ Auto-Deslizante (Marquesina suave)</option>
+                                                                <option value="full">📝 Multilínea Completa</option>
+                                                                <option value="ellipsis">✂️ Una línea con puntos (...)</option>
+                                                            </select>
+                                                        </div>
+
+                                                        <div className="grid-2" style={{ marginBottom: '12px' }}>
+                                                            <div className="form-group" style={{ margin: 0 }}>
+                                                                <label style={{ fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                                    <span>Color de Nombre</span>
+                                                                    {overlays.topgifter_usernameColor && (
+                                                                        <button type="button" onClick={() => setOverlays({ ...overlays, topgifter_usernameColor: '' })} style={{ background: 'none', border: 'none', color: '#fde047', fontSize: '0.7rem', cursor: 'pointer' }}>Auto</button>
+                                                                    )}
+                                                                </label>
+                                                                <input type="color" value={overlays.topgifter_usernameColor || '#ffffff'} onChange={(e) => setOverlays({ ...overlays, topgifter_usernameColor: e.target.value })} style={{ width: '100%', height: '34px', cursor: 'pointer', border: 'none', borderRadius: '8px' }} />
+                                                            </div>
+                                                            <div className="form-group" style={{ margin: 0 }}>
+                                                                <label style={{ fontSize: '0.78rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                                    <span>Color de Monedas</span>
+                                                                    {overlays.topgifter_pointsColor && (
+                                                                        <button type="button" onClick={() => setOverlays({ ...overlays, topgifter_pointsColor: '' })} style={{ background: 'none', border: 'none', color: '#fde047', fontSize: '0.7rem', cursor: 'pointer' }}>Auto</button>
+                                                                    )}
+                                                                </label>
+                                                                <input type="color" value={overlays.topgifter_pointsColor || '#fde047'} onChange={(e) => setOverlays({ ...overlays, topgifter_pointsColor: e.target.value })} style={{ width: '100%', height: '34px', cursor: 'pointer', border: 'none', borderRadius: '8px' }} />
+                                                            </div>
                                                         </div>
 
                                                         <div className="form-group">
@@ -11779,29 +11906,112 @@
                                                                 </div>
                                                         </div>
 
-                                                        <div style={{ background: 'rgba(255,255,255,0.01)', padding: '12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.04)', marginBottom: '15px' }}>
-                                                                <label style={{ fontWeight: 'bold', color: '#a855f7', fontSize: '0.85rem' }}>Personalizar Sombra de Tarjeta</label>
+                                                        <div style={{ background: 'rgba(255,255,255,0.015)', padding: '12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)', marginBottom: '12px' }}>
+                                                                <label style={{ fontWeight: 'bold', color: '#a855f7', fontSize: '0.85rem' }}>🌫️ Sombra de Tarjeta (Todos los Temas)</label>
                                                                 <div className="toggle-row" style={{ padding: '6px 0', borderBottom: 'none' }}>
-                                                                    <span>Mostrar Sombra</span>
+                                                                    <span>Mostrar Sombra de Tarjeta</span>
                                                                     <label className="switch">
-                                                                        <input type="checkbox" checked={overlays.topgifterShowShadow} onChange={(e) => setOverlays({ ...overlays, topgifterShowShadow: e.target.checked })} />
+                                                                        <input type="checkbox" checked={overlays.topgifterShowShadow !== false} onChange={(e) => setOverlays({ ...overlays, topgifterShowShadow: e.target.checked })} />
                                                                         <span className="slider"></span>
                                                                     </label>
                                                                 </div>
-                                                                <div className="form-group">
-                                                                    <label>Color de Sombra</label>
-                                                                    <input type="color" value={overlays.topgifterShadowColor || '#000000'} onChange={(e) => setOverlays({ ...overlays, topgifterShadowColor: e.target.value })} style={{ width: '100%', height: '36px', cursor: 'pointer', border: 'none', borderRadius: '8px' }} />
+                                                                {overlays.topgifterShowShadow !== false && (
+                                                                    <>
+                                                                        <div className="form-group">
+                                                                            <label>Color de Sombra</label>
+                                                                            <input type="color" value={overlays.topgifterShadowColor || '#000000'} onChange={(e) => setOverlays({ ...overlays, topgifterShadowColor: e.target.value })} style={{ width: '100%', height: '36px', cursor: 'pointer', border: 'none', borderRadius: '8px' }} />
+                                                                        </div>
+                                                                        <div className="grid-2">
+                                                                            <div className="form-group">
+                                                                                <label>Desenfoque: {overlays.topgifterShadowBlur !== undefined ? overlays.topgifterShadowBlur : 20}px</label>
+                                                                                <input type="range" min="0" max="80" step="2" value={overlays.topgifterShadowBlur !== undefined ? overlays.topgifterShadowBlur : 20} onChange={(e) => setOverlays({ ...overlays, topgifterShadowBlur: parseInt(e.target.value) })} />
+                                                                            </div>
+                                                                            <div className="form-group">
+                                                                                <label>Opacidad: {overlays.topgifterShadowOpacity !== undefined ? overlays.topgifterShadowOpacity : 35}%</label>
+                                                                                <input type="range" min="0" max="100" step="5" value={overlays.topgifterShadowOpacity !== undefined ? overlays.topgifterShadowOpacity : 35} onChange={(e) => setOverlays({ ...overlays, topgifterShadowOpacity: parseInt(e.target.value) })} />
+                                                                            </div>
+                                                                        </div>
+                                                                        <div className="grid-2">
+                                                                            <div className="form-group">
+                                                                                <label>Desplazamiento Y: {overlays.topgifterShadowOffsetY !== undefined ? overlays.topgifterShadowOffsetY : 4}px</label>
+                                                                                <input type="range" min="-10" max="30" step="1" value={overlays.topgifterShadowOffsetY !== undefined ? overlays.topgifterShadowOffsetY : 4} onChange={(e) => setOverlays({ ...overlays, topgifterShadowOffsetY: parseInt(e.target.value) })} />
+                                                                            </div>
+                                                                            <div className="form-group">
+                                                                                <label>Expansión (Spread): {overlays.topgifterShadowSpread !== undefined ? overlays.topgifterShadowSpread : 0}px</label>
+                                                                                <input type="range" min="-10" max="20" step="1" value={overlays.topgifterShadowSpread !== undefined ? overlays.topgifterShadowSpread : 0} onChange={(e) => setOverlays({ ...overlays, topgifterShadowSpread: parseInt(e.target.value) })} />
+                                                                            </div>
+                                                                        </div>
+                                                                    </>
+                                                                )}
+                                                        </div>
+
+                                                        <div style={{ background: 'rgba(255,255,255,0.015)', padding: '12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)', marginBottom: '12px' }}>
+                                                                <label style={{ fontWeight: 'bold', color: '#a855f7', fontSize: '0.85rem' }}>🔤 Sombra y Contorno de Texto (Nombres y Monedas)</label>
+                                                                <div className="toggle-row" style={{ padding: '6px 0', borderBottom: 'none' }}>
+                                                                    <span>Mostrar Sombra en Texto</span>
+                                                                    <label className="switch">
+                                                                        <input type="checkbox" checked={overlays.topgifterTextShadowEnabled !== false} onChange={(e) => setOverlays({ ...overlays, topgifterTextShadowEnabled: e.target.checked })} />
+                                                                        <span className="slider"></span>
+                                                                    </label>
                                                                 </div>
-                                                                <div className="grid-2">
-                                                                    <div className="form-group">
-                                                                        <label>Desenfoque: {overlays.topgifterShadowBlur || 0}px</label>
-                                                                        <input type="range" min="0" max="100" step="5" value={overlays.topgifterShadowBlur || 0} onChange={(e) => setOverlays({ ...overlays, topgifterShadowBlur: parseInt(e.target.value) })} />
-                                                                    </div>
-                                                                    <div className="form-group">
-                                                                        <label>Opacidad Sombra: {overlays.topgifterShadowOpacity || 0}%</label>
-                                                                        <input type="range" min="0" max="100" step="5" value={overlays.topgifterShadowOpacity || 0} onChange={(e) => setOverlays({ ...overlays, topgifterShadowOpacity: parseInt(e.target.value) })} />
-                                                                    </div>
+                                                                {overlays.topgifterTextShadowEnabled !== false && (
+                                                                    <>
+                                                                        <div className="toggle-row" style={{ padding: '4px 0 8px 0', borderBottom: 'none' }}>
+                                                                            <span>Contorno Reforzado (Ideal sin fondo)</span>
+                                                                            <label className="switch">
+                                                                                <input type="checkbox" checked={!!overlays.topgifterTextOutline} onChange={(e) => setOverlays({ ...overlays, topgifterTextOutline: e.target.checked })} />
+                                                                                <span className="slider"></span>
+                                                                            </label>
+                                                                        </div>
+                                                                        <div className="form-group">
+                                                                            <label>Color Sombra de Texto</label>
+                                                                            <input type="color" value={overlays.topgifterTextShadowColor || '#000000'} onChange={(e) => setOverlays({ ...overlays, topgifterTextShadowColor: e.target.value })} style={{ width: '100%', height: '36px', cursor: 'pointer', border: 'none', borderRadius: '8px' }} />
+                                                                        </div>
+                                                                        <div className="grid-2">
+                                                                            <div className="form-group">
+                                                                                <label>Desenfoque: {overlays.topgifterTextShadowBlur !== undefined ? overlays.topgifterTextShadowBlur : 4}px</label>
+                                                                                <input type="range" min="0" max="24" step="1" value={overlays.topgifterTextShadowBlur !== undefined ? overlays.topgifterTextShadowBlur : 4} onChange={(e) => setOverlays({ ...overlays, topgifterTextShadowBlur: parseInt(e.target.value) })} />
+                                                                            </div>
+                                                                            <div className="form-group">
+                                                                                <label>Opacidad: {overlays.topgifterTextShadowOpacity !== undefined ? overlays.topgifterTextShadowOpacity : 85}%</label>
+                                                                                <input type="range" min="0" max="100" step="5" value={overlays.topgifterTextShadowOpacity !== undefined ? overlays.topgifterTextShadowOpacity : 85} onChange={(e) => setOverlays({ ...overlays, topgifterTextShadowOpacity: parseInt(e.target.value) })} />
+                                                                            </div>
+                                                                        </div>
+                                                                        <div className="form-group">
+                                                                            <label>Desplazamiento Vertical: {overlays.topgifterTextShadowOffsetY !== undefined ? overlays.topgifterTextShadowOffsetY : 2}px</label>
+                                                                            <input type="range" min="0" max="10" step="1" value={overlays.topgifterTextShadowOffsetY !== undefined ? overlays.topgifterTextShadowOffsetY : 2} onChange={(e) => setOverlays({ ...overlays, topgifterTextShadowOffsetY: parseInt(e.target.value) })} />
+                                                                        </div>
+                                                                    </>
+                                                                )}
+                                                        </div>
+
+                                                        <div style={{ background: 'rgba(255,255,255,0.015)', padding: '12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)', marginBottom: '15px' }}>
+                                                                <label style={{ fontWeight: 'bold', color: '#a855f7', fontSize: '0.85rem' }}>🟣 Sombra de Avatar e Insignias (Flotante)</label>
+                                                                <div className="toggle-row" style={{ padding: '6px 0', borderBottom: 'none' }}>
+                                                                    <span>Mostrar Sombra en Avatar</span>
+                                                                    <label className="switch">
+                                                                        <input type="checkbox" checked={overlays.topgifterAvatarShadowEnabled !== false} onChange={(e) => setOverlays({ ...overlays, topgifterAvatarShadowEnabled: e.target.checked })} />
+                                                                        <span className="slider"></span>
+                                                                    </label>
                                                                 </div>
+                                                                {overlays.topgifterAvatarShadowEnabled !== false && (
+                                                                    <>
+                                                                        <div className="form-group">
+                                                                            <label>Color Sombra Avatar</label>
+                                                                            <input type="color" value={overlays.topgifterAvatarShadowColor || '#000000'} onChange={(e) => setOverlays({ ...overlays, topgifterAvatarShadowColor: e.target.value })} style={{ width: '100%', height: '36px', cursor: 'pointer', border: 'none', borderRadius: '8px' }} />
+                                                                        </div>
+                                                                        <div className="grid-2">
+                                                                            <div className="form-group">
+                                                                                <label>Desenfoque: {overlays.topgifterAvatarShadowBlur !== undefined ? overlays.topgifterAvatarShadowBlur : 10}px</label>
+                                                                                <input type="range" min="0" max="30" step="1" value={overlays.topgifterAvatarShadowBlur !== undefined ? overlays.topgifterAvatarShadowBlur : 10} onChange={(e) => setOverlays({ ...overlays, topgifterAvatarShadowBlur: parseInt(e.target.value) })} />
+                                                                            </div>
+                                                                            <div className="form-group">
+                                                                                <label>Opacidad: {overlays.topgifterAvatarShadowOpacity !== undefined ? overlays.topgifterAvatarShadowOpacity : 55}%</label>
+                                                                                <input type="range" min="0" max="100" step="5" value={overlays.topgifterAvatarShadowOpacity !== undefined ? overlays.topgifterAvatarShadowOpacity : 55} onChange={(e) => setOverlays({ ...overlays, topgifterAvatarShadowOpacity: parseInt(e.target.value) })} />
+                                                                            </div>
+                                                                        </div>
+                                                                    </>
+                                                                )}
                                                         </div>
                                                         </div>
                                                     </details>

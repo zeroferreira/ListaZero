@@ -182,12 +182,36 @@ function stopLiveHeartbeat() {
         }
     } catch (_) {}
 }
+let consecutiveReconnectFailures = 0;
+
 function startLiveHeartbeat() {
     stopLiveHeartbeat();
-    // 90s mantiene fresco system/status dentro del umbral de 2 min de lista.js y evita escrituras redundantes a general
+    // 90s mantiene fresco system/status dentro del umbral de 2 min de lista.js, respalda Caja Negra local y corre Watchdog anti-freeze
     liveHeartbeatInterval = setInterval(async () => {
         try { updateLiveStatus(true); } catch (_) {}
+        try { saveLocalLiveSessionState(true); } catch (_) {}
         try { await syncRoomLikesFromApi(); } catch (_) {}
+
+        // 🩺 Watchdog Anti-Freeze de TikTok Live:
+        // Si la conexión parece abierta pero pasan >4 min sin recibir NINGÚN evento (ni siquiera roomUser),
+        // reconectamos en caliente sin perder likes/donaciones/metas.
+        try {
+            const isConn = Boolean(tiktokLiveConnection && tiktokLiveConnection.isConnected);
+            const lastEv = botHealthTelemetry.lastTikTokEventAt || 0;
+            const silenceMs = lastEv > 0 ? (Date.now() - lastEv) : 0;
+            if (isConn && !manualDisconnect && !isConnecting && silenceMs > 4 * 60 * 1000) {
+                botHealthTelemetry.watchdogReconnects++;
+                console.warn(`🩺 [Watchdog] Silencio detectado (${Math.round(silenceMs / 1000)}s sin eventos TikTok). Reconectando en caliente sin borrar contadores...`);
+                saveLocalLiveSessionState(true);
+                botHealthTelemetry.lastTikTokEventAt = Date.now();
+                try { tiktokLiveConnection.disconnect(); } catch (_) {}
+                setTimeout(() => {
+                    if (!manualDisconnect && !isConnecting) {
+                        connectToLive();
+                    }
+                }, 3000);
+            }
+        } catch (_) {}
     }, 90 * 1000);
 }
 function initStatusUpdater(firebaseConfig) {
@@ -370,6 +394,74 @@ runTransaction = runTransactionFn;
 // Lectura autoritativa estricta desde servidor:
 // NUNCA cae a caché local parcial (que devuelve totalPoints=undefined -> 0 cuando hay un setDoc(merge) en vuelo).
 const knownUserPointsCache = new Map(); // userKey -> lastConfirmedPoints
+const userLikeStatsCache = new Map(); // userKey -> { totalLikes, totalLikesPoints, sessionId, fetchedAt }
+
+// Telemetría de salud del bot (0 cuota Firebase; expuesta en /api/status para la Torre de Control del Dashboard)
+const botHealthTelemetry = {
+    startedAt: Date.now(),
+    lastTikTokEventAt: 0,
+    lastTikTokEventType: '',
+    lastFirestoreOkAt: 0,
+    lastFirestore429At: 0,
+    lastFirestoreError: '',
+    firestoreReadsEst: 0,
+    firestoreWritesEst: 0,
+    likeCacheHits: 0,
+    joinBurstSkipped: 0,
+    watchdogReconnects: 0,
+    lastBlackBoxSaveAt: 0,
+    blackBoxRecovered: false
+};
+
+function trackFirestoreRead(count = 1) {
+    botHealthTelemetry.firestoreReadsEst += Math.max(1, Number(count) || 1);
+    botHealthTelemetry.lastFirestoreOkAt = Date.now();
+}
+
+function trackFirestoreWrite(count = 1) {
+    botHealthTelemetry.firestoreWritesEst += Math.max(1, Number(count) || 1);
+    botHealthTelemetry.lastFirestoreOkAt = Date.now();
+}
+
+function trackFirestoreError(err) {
+    const msg = String((err && (err.code || err.message)) || err || '');
+    if (!msg) return;
+    botHealthTelemetry.lastFirestoreError = msg.slice(0, 140);
+    if (/resource[-_ ]?exhausted|quota|429/i.test(msg)) {
+        botHealthTelemetry.lastFirestore429At = Date.now();
+    }
+}
+
+function isFirestoreQuotaCooldown() {
+    return botHealthTelemetry.lastFirestore429At > 0 && (Date.now() - botHealthTelemetry.lastFirestore429At) < 120000;
+}
+
+function markTikTokEvent(evType) {
+    botHealthTelemetry.lastTikTokEventAt = Date.now();
+    if (evType) botHealthTelemetry.lastTikTokEventType = String(evType);
+}
+
+async function purgeOldNotificationsOnce() {
+    if (!db || isFirestoreQuotaCooldown()) return;
+    try {
+        const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const q = queryFn(
+            collectionFn(db, 'notifications'),
+            whereFn('timestamp', '<', cutoff),
+            limit(40)
+        );
+        const snap = await getDocsFn(q);
+        trackFirestoreRead(Math.max(1, snap.size || 1));
+        if (snap.empty) return;
+        const batch = writeBatchFn(db);
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+        trackFirestoreWrite(snap.size);
+        console.log(`🧹 [Auto-Purge] Eliminadas ${snap.size} notificaciones antiguas (>24h) para mantener Firestore ligero.`);
+    } catch (e) {
+        trackFirestoreError(e);
+    }
+}
 
 function rememberUserPoints(userKey, pts) {
     const k = String(userKey || '').trim().toLowerCase();
@@ -1514,6 +1606,10 @@ function isReservedZrSubcommand(queryText) {
     if (/^(?:ludo|tragamonedas|slots?)(?:\s+(?:[-+]?\d+(?:\s*(?:pts|puntos))?|todos?|all|max|min|de\s+\d+)?)?[!?.]*$/i.test(q)) {
         return true;
     }
+    // Variantes de consulta de puesto/ranking: top, puesto, mi puesto, rank, ranking
+    if (/^(?:top|puesto|mipuesto|mi\s+puesto|rank|ranking)(?:\s+(?:likes?|regalos?|gifts?|monedas?|coins?))?[!?.]*$/i.test(q)) {
+        return true;
+    }
     // Cualquier intento de "ludo <algo corto>" o "ticket <algo corto>" (<= 2 palabras sin guion de artista-canción)
     const words = q.split(/\s+/).filter(Boolean);
     if (words.length <= 2 && !q.includes('-') && /^(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?)[!?.]*$/i.test(words[0])) {
@@ -1913,10 +2009,12 @@ async function grantSuperFanFromTikTok(userId, displayName) {
     }
 }
 
-async function refreshBadgeSets() {
+async function refreshBadgeSets(force = false) {
     try {
         if (!db || typeof getDocs !== 'function' || typeof collection !== 'function') return;
         if (badgeSetsRefreshing) return;
+        if (!force && badgeSetsUpdatedAt && (Date.now() - badgeSetsUpdatedAt) < 30000) return;
+        if (isFirestoreQuotaCooldown()) return;
         badgeSetsRefreshing = true;
         const targets = [
             { col: 'vipUsers', set: badgeSets.vip, field: 'name' },
@@ -1965,11 +2063,17 @@ async function refreshBadgeSets() {
         } catch (_) {}
 
         badgeSetsUpdatedAt = Date.now();
+        trackFirestoreRead(
+            badgeSets.superfan.size + badgeSets.vip.size + badgeSets.z0Vip.size +
+            badgeSets.donador.size + badgeSets.z0Fan.size + badgeSets.z0Platinum.size +
+            badgeSets.selected.size + badgeSets.aliases.size + 8
+        );
         console.log(`🏷️ Insignias sincronizadas: superfan=${badgeSets.superfan.size} vip=${badgeSets.vip.size} z0Vip=${badgeSets.z0Vip.size} donador=${badgeSets.donador.size} z0Fan=${badgeSets.z0Fan.size} z0Platino=${badgeSets.z0Platinum.size} selected=${badgeSets.selected.size} aliases=${badgeSets.aliases.size}`);
         
         // Sincronizar también los alias de vinculación
         await refreshUserAliases();
     } catch (e) {
+        trackFirestoreError(e);
         console.warn('⚠️ No se pudieron actualizar insignias (vip/z0/donador):', e && e.message ? e.message : String(e));
     } finally {
         badgeSetsRefreshing = false;
@@ -1994,7 +2098,7 @@ async function ensureBadgeSetsFresh() {
         if (!db) return;
         const now = Date.now();
         const age = badgeSetsUpdatedAt ? (now - badgeSetsUpdatedAt) : Infinity;
-        if (age > 15 * 60 * 1000) {
+        if (age > 30 * 60 * 1000) {
             await refreshBadgeSets();
         } else if (!badgeSetsUpdatedAt) {
             await refreshBadgeSets();
@@ -2504,8 +2608,10 @@ function startBot() {
     try { refreshBadgeSets(); } catch (_) {}
     try {
         if (badgeRefreshInterval) clearInterval(badgeRefreshInterval);
-        badgeRefreshInterval = setInterval(() => { refreshBadgeSets().catch(() => {}); }, 5 * 60 * 1000);
+        // Cada 30 min (en vez de 5 min): ahorra ~83% de lecturas de colecciones completas
+        badgeRefreshInterval = setInterval(() => { refreshBadgeSets().catch(() => {}); }, 30 * 60 * 1000);
     } catch (_) {}
+    setTimeout(() => { purgeOldNotificationsOnce().catch(() => {}); }, 25000);
 
     // --- SERVIDOR WEB (DASHBOARD) ---
     const app = express();
@@ -2948,6 +3054,14 @@ function startBot() {
                 }
             }
         }
+        const nowMs = Date.now();
+        const quota429Active = isFirestoreQuotaCooldown();
+        const lastEvAgeSec = botHealthTelemetry.lastTikTokEventAt > 0
+            ? Math.max(0, Math.round((nowMs - botHealthTelemetry.lastTikTokEventAt) / 1000))
+            : null;
+        const blackBoxAgeSec = botHealthTelemetry.lastBlackBoxSaveAt > 0
+            ? Math.max(0, Math.round((nowMs - botHealthTelemetry.lastBlackBoxSaveAt) / 1000))
+            : null;
         res.json({
             activeProfile: activeProfile,
             tiktokUsername: TIKTOK_USERNAME,
@@ -2961,7 +3075,25 @@ function startBot() {
             mockCiderActive: !!mockCiderIo,
             mockCiderPort: mockCiderPort || null,
             localIps: localIps,
-            dashboardPort: PORT
+            dashboardPort: PORT,
+            health: {
+                uptimeSec: Math.max(0, Math.round((nowMs - botHealthTelemetry.startedAt) / 1000)),
+                lastTikTokEventAgeSec: lastEvAgeSec,
+                lastTikTokEventType: botHealthTelemetry.lastTikTokEventType || '',
+                firebaseQuota429: quota429Active,
+                lastFirestoreError: botHealthTelemetry.lastFirestoreError || '',
+                firestoreReadsEst: botHealthTelemetry.firestoreReadsEst,
+                firestoreWritesEst: botHealthTelemetry.firestoreWritesEst,
+                likeCacheHits: botHealthTelemetry.likeCacheHits,
+                joinBurstSkipped: botHealthTelemetry.joinBurstSkipped,
+                watchdogReconnects: botHealthTelemetry.watchdogReconnects,
+                blackBoxAgeSec: blackBoxAgeSec,
+                blackBoxRecovered: botHealthTelemetry.blackBoxRecovered,
+                ludoEnabled: Boolean(overlayAlertsConfig && overlayAlertsConfig.ludoOverlayEnabled !== false),
+                rouletteEnabled: Boolean(overlayAlertsConfig && overlayAlertsConfig.rouletteOverlayEnabled !== false),
+                sessionLikersCount: sessionLikes.size,
+                sessionGiftersCount: sessionDonations.size
+            }
         });
     });
 
@@ -5492,6 +5624,8 @@ function setupListeners() {
     
     // Debug: Log de conexión exitosa
     tiktokLiveConnection.on('connected', async (state) => {
+        consecutiveReconnectFailures = 0;
+        markTikTokEvent('connected');
         const incomingRoomId = state && state.roomId ? String(state.roomId).trim() : '';
         console.log(`🟢 Conectado exitosamente (Room ID: ${incomingRoomId || 'desconocido'})`);
 
@@ -5530,6 +5664,7 @@ function setupListeners() {
                 if (giftersSnap.exists()) giftersSnapData = giftersSnap.data() || {};
             } catch (e) {
                 firestoreReadFailed = true;
+                trackFirestoreError(e);
                 console.error('⚠️ Error al leer estado previo de Firestore al reconectar:', e);
             }
 
@@ -5550,6 +5685,7 @@ function setupListeners() {
 
                 // 0. Restaurar primero desde caché local de sesión (conserva TODOS los usuarios, no solo el Top 20)
                 if (localState && localRoomId === incomingRoomId) {
+                    botHealthTelemetry.blackBoxRecovered = true;
                     if (Number.isFinite(Number(localState.likesGoalStartOffset))) {
                         likesGoalStartOffset = Math.max(0, Number(localState.likesGoalStartOffset));
                     }
@@ -5742,20 +5878,30 @@ function setupListeners() {
         startLiveHeartbeat();
     });
     
+    // Latido de audiencia (roomUser) para Watchdog anti-freeze y telemetría de último evento
+    tiktokLiveConnection.on('roomUser', () => {
+        markTikTokEvent('roomUser');
+    });
+
     // Solo un listener de 'disconnected' principal que maneja ambas cosas
     tiktokLiveConnection.on('disconnected', () => {
         console.log('🔴 Desconectado del live.');
         isConnecting = false;
+        saveLocalLiveSessionState(true);
         resetLikeTracking({ resetSession: false, resetTopLiker: false });
         stopLiveHeartbeat();
         updateLiveStatus(false); // Actualizar estado a OFFLINE
         if (!manualDisconnect) {
-            console.log('🔄 Volviendo a buscar Live...');
+            consecutiveReconnectFailures = Math.min(6, consecutiveReconnectFailures + 1);
+            const backoffSec = Math.min(45, 5 * Math.pow(2, consecutiveReconnectFailures - 1));
+            const backoffMs = backoffSec * 1000;
+            console.log(`🔄 Volviendo a buscar Live en ${backoffSec}s (intento #${consecutiveReconnectFailures})...`);
             isRetrying = true;
-            retryTimeoutEnd = Date.now() + 10000;
+            retryTimeoutEnd = Date.now() + backoffMs;
             if (retryTimeoutId) clearTimeout(retryTimeoutId);
-            retryTimeoutId = setTimeout(connectToLive, 10000); 
+            retryTimeoutId = setTimeout(connectToLive, backoffMs);
         } else {
+            consecutiveReconnectFailures = 0;
             isRetrying = false;
             console.log('⏹️ Desconexión manual activa. No se reintentará conexión.');
         }
@@ -5795,6 +5941,7 @@ function setupListeners() {
             if (global.giftCoinRemainder) global.giftCoinRemainder.clear();
             livePresenceMap.clear();
             likeBuffer.clear();
+            userLikeStatsCache.clear();
             lastLikeAlertMilestone.clear();
             lastLikeCountMap.clear();
             lastLikeTimeMap.clear();
@@ -5813,9 +5960,12 @@ function setupListeners() {
     // CHAT
     // Cache de usuarios saludados recientemente (para evitar spam por reconexiones rápidas de TikTok)
     const recentWelcomedUsers = new Map(); // uid -> timestamp
+    const recentJoinWaveTimestamps = []; // ventana móvil de 10s anti-avalancha de joins
+    const MAX_JOIN_NOTIFS_PER_10S = 6;
 
     // ─── PRESENCIA: registrar entrada de usuarios al live (evento 'member') ────
     tiktokLiveConnection.on('member', async (data) => {
+        markTikTokEvent('member');
         if (data && data.action === 3) {
             // Es una suscripción. Redirigir al manejador de suscripciones.
             handleSubscription(data);
@@ -5871,6 +6021,17 @@ function setupListeners() {
                         }
                         recentWelcomedUsers.set(lowerUid, nowMs);
 
+                        // Protección anti-avalancha: máximo 6 notificaciones de bienvenida en 10 segundos
+                        // para que una oleada de bots/viewers no dispare decenas de lecturas en cascada.
+                        while (recentJoinWaveTimestamps.length > 0 && (nowMs - recentJoinWaveTimestamps[0]) > 10000) {
+                            recentJoinWaveTimestamps.shift();
+                        }
+                        if (recentJoinWaveTimestamps.length >= MAX_JOIN_NOTIFS_PER_10S) {
+                            botHealthTelemetry.joinBurstSkipped++;
+                            return;
+                        }
+                        recentJoinWaveTimestamps.push(nowMs);
+
                         // Limpieza periódica del mapa en memoria si crece demasiado
                         if (recentWelcomedUsers.size > 2000) {
                             const cutoff = nowMs - cooldownMs;
@@ -5911,25 +6072,30 @@ function setupListeners() {
                             roles: roles,
                             timestamp: serverTimestamp()
                         });
+                        trackFirestoreWrite(1);
 
                         // Guardar/Actualizar el registro en liveUsers para el registro histórico del mes (asíncrono seguro)
-                        try {
-                            const now = new Date();
-                            const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-                            const { doc: docInst, setDoc: setDocInst, increment: incInst } = require('firebase/firestore');
-                            await setDocInst(docInst(db, 'liveUsers', uid), {
-                                uniqueId: uid,
-                                nickname: nickname,
-                                profilePic: avatarUrl,
-                                roles: roles,
-                                joinCount: incInst(1),
-                                lastJoined: serverTimestamp(),
-                                monthJoined: currentMonth
-                            }, { merge: true });
-                        } catch (errLive) {
-                            // Si cuota o red de liveUsers falla, no afecta la alerta en pantalla
+                        if (!isFirestoreQuotaCooldown()) {
+                            try {
+                                const now = new Date();
+                                const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+                                const { doc: docInst, setDoc: setDocInst, increment: incInst } = require('firebase/firestore');
+                                await setDocInst(docInst(db, 'liveUsers', uid), {
+                                    uniqueId: uid,
+                                    nickname: nickname,
+                                    profilePic: avatarUrl,
+                                    roles: roles,
+                                    joinCount: incInst(1),
+                                    lastJoined: serverTimestamp(),
+                                    monthJoined: currentMonth
+                                }, { merge: true });
+                                trackFirestoreWrite(1);
+                            } catch (errLive) {
+                                trackFirestoreError(errLive);
+                            }
                         }
                     } catch (e) {
+                        trackFirestoreError(e);
                         console.error('⚠️ Error enviando notificación de bienvenida a Firestore:', e);
                     }
                 }
@@ -5942,6 +6108,7 @@ function setupListeners() {
     const SR_COOLDOWN_MS = 15000; // 15 segundos entre pedidos del mismo usuario
 
     tiktokLiveConnection.on('chat', async (data) => {
+        markTikTokEvent('chat');
         // ── DEDUPLICACIÓN: descartar si este msgId ya fue procesado ──
         if (isDuplicate(data.msgId)) {
             // console.log(`[DEDUP] Mensaje duplicado ignorado: ${data.msgId}`);
@@ -6327,6 +6494,136 @@ function setupListeners() {
                 console.error(`Error consultando puntos de ${dn}:`, e);
             }
             return; 
+        }
+
+        // --- COMANDO DE POSICIÓN EN EL TOP (!top / !puesto / !mi puesto) — 0 lecturas Firestore ---
+        const normalizedRankMsg = lowerMsg.replace(/\s+/g, ' ').trim();
+        const isRankCmd = /^(?:!|\/|\.)?(?:zr\s+)?(?:top|puesto|mipuesto|mi puesto|rank|ranking)(?:\s+(?:likes?|regalos?|gifts?|monedas?|coins?))?[!?.]*$/i.test(normalizedRankMsg)
+            && (normalizedRankMsg.startsWith('!') || normalizedRankMsg.startsWith('/') || normalizedRankMsg.startsWith('.') || /^zr\s+/i.test(normalizedRankMsg));
+
+        if (isRankCmd) {
+            const rankCooldownKey = String(userId || displayName || '').toLowerCase();
+            const nowRankMs = Date.now();
+            const lastRankAt = rankCmdCooldowns.get(rankCooldownKey) || 0;
+            if (!isStreamer && (nowRankMs - lastRankAt) < 15000) {
+                return;
+            }
+            if (rankCmdCooldowns.size > 500) {
+                for (const [k, ts] of rankCmdCooldowns.entries()) {
+                    if (nowRankMs - ts > 60000) rankCmdCooldowns.delete(k);
+                }
+            }
+            rankCmdCooldowns.set(rankCooldownKey, nowRankMs);
+
+            const wantsGifts = /\b(?:regalos?|gifts?|monedas?|coins?)\b/i.test(normalizedRankMsg);
+            const wantsLikes = /\blikes?\b/i.test(normalizedRankMsg);
+            const targetUidLower = String(userId || '').toLowerCase();
+
+            const likesBoard = Array.from(sessionLikes.entries())
+                .filter(([, amt]) => Number(amt) > 0)
+                .map(([uid, amt]) => ({
+                    uid,
+                    uidLower: String(uid).toLowerCase(),
+                    name: (sessionLikerDetails.get(uid) && sessionLikerDetails.get(uid).nickname) || uid,
+                    amount: Math.floor(Number(amt) || 0)
+                }))
+                .sort((a, b) => b.amount - a.amount);
+
+            const giftsBoard = Array.from(sessionDonations.entries())
+                .filter(([, amt]) => Number(amt) > 0)
+                .map(([uid, amt]) => ({
+                    uid,
+                    uidLower: String(uid).toLowerCase(),
+                    name: (sessionGifterDetails.get(uid) && sessionGifterDetails.get(uid).nickname) || uid,
+                    amount: Math.floor(Number(amt) || 0)
+                }))
+                .sort((a, b) => b.amount - a.amount);
+
+            const likesIdx = likesBoard.findIndex(u => u.uidLower === targetUidLower);
+            const giftsIdx = giftsBoard.findIndex(u => u.uidLower === targetUidLower);
+            const rankLikes = likesIdx >= 0 ? likesIdx + 1 : 0;
+            const rankGifts = giftsIdx >= 0 ? giftsIdx + 1 : 0;
+
+            let useGifts = false;
+            if (wantsGifts) useGifts = true;
+            else if (wantsLikes) useGifts = false;
+            else if (rankGifts > 0 && (rankLikes === 0 || rankGifts < rankLikes || rankGifts <= 3)) useGifts = true;
+
+            const board = useGifts ? giftsBoard : likesBoard;
+            const myIdx = useGifts ? giftsIdx : likesIdx;
+            const myRank = myIdx >= 0 ? myIdx + 1 : 0;
+            const myAmt = myIdx >= 0 ? board[myIdx].amount : 0;
+            const unitLabel = useGifts ? ' MONEDAS' : ' LIKES';
+            const unitShort = useGifts ? ' 🪙' : ' ❤️';
+            const catLabel = useGifts ? 'DONADORES' : 'LIKES';
+
+            let battleIcon = useGifts ? '💎' : '🔥';
+            let battlePill = '';
+            let battleSub = '';
+            let gapToNext = 0;
+            let rivalName = '';
+
+            if (myRank === 1) {
+                battleIcon = '👑';
+                battlePill = `#1 · ${myAmt.toLocaleString('es-MX')}${unitShort}`;
+                if (board.length >= 2) {
+                    const second = board[1];
+                    const lead = Math.max(0, myAmt - second.amount);
+                    rivalName = second.name;
+                    battleSub = `¡LÍDER #1 EN ${catLabel}! +${lead.toLocaleString('es-MX')} SOBRE ${second.name}`;
+                } else {
+                    battleSub = `¡ERES EL #1 INDISCUTIBLE EN ${catLabel}!`;
+                }
+            } else if (myRank > 1) {
+                const rival = board[myIdx - 1];
+                gapToNext = Math.max(1, (rival.amount - myAmt) + 1);
+                rivalName = rival.name;
+                battleIcon = myRank <= 3 ? '🏆' : (useGifts ? '💎' : '🔥');
+                battlePill = `#${myRank} · ${myAmt.toLocaleString('es-MX')}${unitShort}`;
+                battleSub = `¡TE FALTAN ${gapToNext.toLocaleString('es-MX')}${unitLabel} PARA PASAR A ${rival.name} (#${myRank - 1})!`;
+            } else {
+                battleIcon = '⚡';
+                battlePill = `SIN TOP AÚN`;
+                if (board.length > 0) {
+                    const entryIdx = Math.min(board.length - 1, 9);
+                    const entryTarget = board[entryIdx];
+                    gapToNext = Math.max(1, entryTarget.amount + 1);
+                    battleSub = useGifts
+                        ? `¡ENVÍA ${gapToNext.toLocaleString('es-MX')} MONEDAS PARA ENTRAR AL TOP ${entryIdx + 1}!`
+                        : `¡MANDA ${gapToNext.toLocaleString('es-MX')} LIKES PARA ENTRAR AL TOP ${entryIdx + 1}!`;
+                } else {
+                    battleSub = useGifts
+                        ? `¡ENVÍA UN REGALO Y TOMA EL #1 DEL LIVE!`
+                        : `¡MANDA LIKES Y TOMA EL #1 DEL LIVE!`;
+                }
+            }
+
+            console.log(`🏆 [!top] @${displayName} -> ${battlePill} | ${battleSub}`);
+
+            if (db && !isFirestoreQuotaCooldown() && typeof addDoc === 'function' && typeof collection === 'function') {
+                try {
+                    await addDoc(collection(db, 'notifications'), {
+                        type: 'rank_status',
+                        user: displayName,
+                        uniqueId: userId,
+                        category: useGifts ? 'gifts' : 'likes',
+                        rank: myRank,
+                        amount: myAmt,
+                        gap: gapToNext,
+                        rivalName,
+                        icon: battleIcon,
+                        pill: battlePill,
+                        sub: battleSub,
+                        message: `${displayName} (${battlePill}): ${battleSub}`,
+                        timestamp: serverTimestamp()
+                    });
+                    trackFirestoreWrite(1);
+                } catch (e) {
+                    trackFirestoreError(e);
+                    console.error(`Error enviando notificación !top de ${displayName}:`, e.message || e);
+                }
+            }
+            return;
         }
 
         // --- COMANDO DE VINCULACIÓN (!link o !vincular) ---
@@ -7003,6 +7300,7 @@ function setupListeners() {
 
     // REGALOS
     tiktokLiveConnection.on('gift', async (data) => {
+        markTikTokEvent('gift');
         const { uniqueId: uid, nickname: displayName, profilePictureUrl: profilePic } = extractUserInfo(data);
         if (!uid) return;
 
@@ -7452,6 +7750,7 @@ function setupListeners() {
     //                   totalLikeCount = acumulativo global del stream
     // TikFinity suma likeCount directamente por usuario, igual que hacemos aquí.
     tiktokLiveConnection.on('like', (data) => {
+        markTikTokEvent('like');
         // Extracción robusta de usuario (soporta objetos planos o anidados en data.user)
         const { uniqueId, nickname, profilePictureUrl: profilePic } = extractUserInfo(data);
         
@@ -7553,6 +7852,7 @@ function setupListeners() {
 
     // SEGUIDORES (FOLLOW)
     tiktokLiveConnection.on('follow', async (data) => {
+        markTikTokEvent('follow');
         const { uniqueId: uid, nickname: displayName, profilePictureUrl: profilePic } = extractUserInfo(data);
         if (!uid) return;
 
@@ -7624,11 +7924,13 @@ function setupListeners() {
 
     // SUSCRIPTORES (SUBSCRIBE)
     tiktokLiveConnection.on('subscribe', async (data) => {
+        markTikTokEvent('subscribe');
         handleSubscription(data);
     });
 
     // ─── COMPARTIDOS (SHARE) ───────────────────────────────────────────────────
     tiktokLiveConnection.on('share', async (data) => {
+        markTikTokEvent('share');
         const { uniqueId: uid, nickname: displayName, profilePictureUrl: profilePic } = extractUserInfo(data);
         if (!uid) return;
 
@@ -7676,6 +7978,7 @@ function setupListeners() {
 
 // --- BUFFER DE LIKES ---
 const likeBuffer = new Map();
+const rankCmdCooldowns = new Map();
 // Tracking de sesión para Top Liker
 const sessionLikes = new Map();
 const sessionLikerDetails = new Map();
@@ -7733,6 +8036,7 @@ function saveLocalLiveSessionState(immediate = false) {
             const tmpPath = `${LIVE_SESSION_STATE_FILE}.tmp`;
             fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
             fs.renameSync(tmpPath, LIVE_SESSION_STATE_FILE);
+            botHealthTelemetry.lastBlackBoxSaveAt = Date.now();
         } catch (e) {
             console.warn('⚠️ No se pudo guardar live_session_state.json:', e.message);
         }
@@ -8065,8 +8369,9 @@ function scheduleUpdateGlobalTopLiker(name, count) {
     }, 2000);
 }
 
-// Flush periódico de likes (cada 5 segundos, con protección anti-solapamiento)
+// Flush periódico de likes (cada 11 segundos, con caché RAM de userStats + writeBatch → -90% lecturas)
 let isFlushingLikes = false;
+const LIKE_STATS_CACHE_TTL_MS = 15 * 60 * 1000;
 if (likeFlushInterval) clearInterval(likeFlushInterval);
 likeFlushInterval = setInterval(async () => {
     if (isFlushingLikes || isRecoveringSession || !db) return;
@@ -8082,6 +8387,11 @@ likeFlushInterval = setInterval(async () => {
     // Copiar y limpiar buffer
     const entries = Array.from(likeBuffer.entries());
     likeBuffer.clear(); 
+
+    const useBatch = typeof writeBatch === 'function';
+    const likesBatch = useBatch ? writeBatch(db) : null;
+    const batchAppliedMeta = []; // para actualizar userLikeStatsCache solo tras commit exitoso
+    let batchOpCount = 0;
 
     for (const [uid, data] of entries) {
         let userSaved = false;
@@ -8099,19 +8409,30 @@ likeFlushInterval = setInterval(async () => {
                 : 300;
             const totalLikesInBatch = data.likes;
             
-            // --- RESTAURADO: Cálculo de puntos ACUMULATIVO ---
-            // Se calcula sobre el TOTAL histórico de likes del usuario.
-            // Si envía 150 likes ahora y 150 después, suman 300 y gana 1 punto.
+            // --- Cálculo de puntos ACUMULATIVO con caché en RAM (evita repetir getDoc cada 11s) ---
             const userRef = doc(db, 'userStats', userKey);
-            const userSnap = await getDoc(userRef);
+            const nowCacheMs = Date.now();
+            const cachedStats = userLikeStatsCache.get(userKey);
             let currentTotalLikes = 0;
             let currentTotalLikesPoints = 0;
-            let userData = {};
-            
-            if (userSnap.exists()) {
-                userData = userSnap.data() || {};
-                currentTotalLikes = userData.totalLikes || 0;
-                currentTotalLikesPoints = userData.totalLikesPoints || 0;
+            let userSessionId = '';
+            let fetchedAt = nowCacheMs;
+
+            if (cachedStats && (nowCacheMs - cachedStats.fetchedAt) < LIKE_STATS_CACHE_TTL_MS) {
+                currentTotalLikes = cachedStats.totalLikes;
+                currentTotalLikesPoints = cachedStats.totalLikesPoints;
+                userSessionId = cachedStats.sessionId;
+                fetchedAt = cachedStats.fetchedAt;
+                botHealthTelemetry.likeCacheHits++;
+            } else {
+                const userSnap = await getDoc(userRef);
+                trackFirestoreRead(1);
+                if (userSnap.exists()) {
+                    const userData = userSnap.data() || {};
+                    currentTotalLikes = Number(userData.totalLikes || 0);
+                    currentTotalLikesPoints = Number(userData.totalLikesPoints || 0);
+                    userSessionId = String(userData.sessionId || '');
+                }
             }
 
             const newTotalLikes = currentTotalLikes + totalLikesInBatch;
@@ -8120,7 +8441,7 @@ likeFlushInterval = setInterval(async () => {
             const expectedTotalPoints = Math.floor(newTotalLikes / LIKES_PER_POINT);
             
             // Los puntos a añadir son la diferencia entre lo que debería tener y lo que ya se le dio
-            const pointsToAdd = expectedTotalPoints - currentTotalLikesPoints;
+            const pointsToAdd = Math.max(0, expectedTotalPoints - currentTotalLikesPoints);
             
             // Datos a actualizar
             const updateData = {
@@ -8132,7 +8453,6 @@ likeFlushInterval = setInterval(async () => {
 
             // Guardar likes específicos de la sesión actual
             const currentRoomId = activeLiveRoomId || 'no_active_room';
-            const userSessionId = userData.sessionId || '';
             if (userSessionId !== currentRoomId) {
                 updateData.sessionLikes = totalLikesInBatch;
                 updateData.sessionId = currentRoomId;
@@ -8148,26 +8468,50 @@ likeFlushInterval = setInterval(async () => {
                 console.log(`✨ @${finalName} ganó ${pointsToAdd} puntos! (Total Likes: ${newTotalLikes})`);
                 
                 // Notificar visualmente
-                await addDoc(collection(db, 'notifications'), {
+                const notifPayload = {
                     type: 'points_like',
                     user: finalName,
                     points: pointsToAdd,
                     message: `+${pointsToAdd} pts por likes ❤️`,
                     timestamp: serverTimestamp()
-                });
+                };
+                if (likesBatch) {
+                    likesBatch.set(doc(collection(db, 'notifications')), notifPayload);
+                    batchOpCount++;
+                } else {
+                    await addDoc(collection(db, 'notifications'), notifPayload);
+                    trackFirestoreWrite(1);
+                }
             } else {
-                // Solo log si hubo muchos likes pero no alcanzaron para punto
                 if (totalLikesInBatch > 50) {
                    console.log(`❤️ @${finalName} envió ${totalLikesInBatch} likes (Acumulados: ${newTotalLikes}, Faltan ${LIKES_PER_POINT - (newTotalLikes % LIKES_PER_POINT)} para el siguiente punto)`);
                 }
             }
 
-            await setDoc(userRef, updateData, { merge: true });
-            userSaved = true;
+            const nextCacheEntry = {
+                totalLikes: newTotalLikes,
+                totalLikesPoints: currentTotalLikesPoints + pointsToAdd,
+                sessionId: currentRoomId,
+                fetchedAt
+            };
+
+            if (likesBatch) {
+                likesBatch.set(userRef, updateData, { merge: true });
+                batchOpCount++;
+                batchAppliedMeta.push({ uid, data, userKey, nextCacheEntry });
+                userSaved = true;
+            } else {
+                await setDoc(userRef, updateData, { merge: true });
+                trackFirestoreWrite(1);
+                if (userLikeStatsCache.size > 1500 && !userLikeStatsCache.has(userKey)) {
+                    const oldest = userLikeStatsCache.keys().next().value;
+                    if (oldest !== undefined) userLikeStatsCache.delete(oldest);
+                }
+                userLikeStatsCache.set(userKey, nextCacheEntry);
+                userSaved = true;
+            }
 
             // ─── ALERTA DE HITOS ACUMULADOS ───────────────────────────────────────
-            // Dispara cuando el TOTAL ACUMULADO de sesión cruza un múltiplo del umbral
-            // Ejemplo con umbral=100: dispara en 100, 200, 300, 400...
             const milestoneStep = Number(overlayAlertsConfig.minLikesAlert) || 100;
             const sessionTotal = sessionLikes.get(uid) || totalLikesInBatch;
             const currentMilestone = Math.floor(sessionTotal / milestoneStep) * milestoneStep;
@@ -8183,7 +8527,7 @@ likeFlushInterval = setInterval(async () => {
                         .replace(/{total}/g, sessionTotal.toLocaleString())
                         .replace(/{milestone}/g, currentMilestone.toLocaleString());
 
-                    await addDoc(collection(db, 'notifications'), {
+                    const milestoneNotif = {
                         type: 'like',
                         user: finalName,
                         uniqueId: uid,
@@ -8193,16 +8537,24 @@ likeFlushInterval = setInterval(async () => {
                         message: customMsg,
                         profilePic: data.profilePic || '',
                         timestamp: serverTimestamp()
-                    });
+                    };
+                    if (likesBatch) {
+                        likesBatch.set(doc(collection(db, 'notifications')), milestoneNotif);
+                        batchOpCount++;
+                    } else {
+                        await addDoc(collection(db, 'notifications'), milestoneNotif);
+                        trackFirestoreWrite(1);
+                    }
                     console.log(`📣 Alerta de hito: @${finalName} alcanzó ${currentMilestone} likes (total sesión: ${sessionTotal})`);
                 } catch (e) {
+                    trackFirestoreError(e);
                     console.error('Error guardando notificación de likes en Firestore:', e);
                 }
             }
 
         } catch (e) {
+            trackFirestoreError(e);
             console.error(`Error procesando likes para ${data.displayName}:`, e);
-            // Si falló antes de guardar en Firestore, devolver los likes al buffer (máx. 3 reintentos)
             const retries = Number(data.retries || 0);
             if (!userSaved && retries < 3 && data.likes > 0) {
                 const existing = likeBuffer.get(uid) || {
@@ -8218,10 +8570,43 @@ likeFlushInterval = setInterval(async () => {
             }
         }
     }
+
+    if (likesBatch && batchOpCount > 0) {
+        try {
+            await likesBatch.commit();
+            trackFirestoreWrite(batchOpCount);
+            batchAppliedMeta.forEach(({ userKey, nextCacheEntry }) => {
+                if (userLikeStatsCache.size > 1500 && !userLikeStatsCache.has(userKey)) {
+                    const oldest = userLikeStatsCache.keys().next().value;
+                    if (oldest !== undefined) userLikeStatsCache.delete(oldest);
+                }
+                userLikeStatsCache.set(userKey, nextCacheEntry);
+            });
+        } catch (batchErr) {
+            trackFirestoreError(batchErr);
+            console.error('⚠️ Error al hacer commit batch de likes, reencolando usuarios:', batchErr && batchErr.message ? batchErr.message : batchErr);
+            batchAppliedMeta.forEach(({ uid, data }) => {
+                const retries = Number(data.retries || 0);
+                if (retries < 3 && data.likes > 0) {
+                    const existing = likeBuffer.get(uid) || {
+                        userId: data.userId,
+                        displayName: data.displayName,
+                        profilePic: data.profilePic,
+                        likes: 0,
+                        retries: 0
+                    };
+                    existing.likes += data.likes;
+                    existing.retries = Math.max(Number(existing.retries || 0), retries + 1);
+                    likeBuffer.set(uid, existing);
+                }
+            });
+        }
+    }
     
     try {
         await recalculateLikerRanks();
     } catch (err) {
+        trackFirestoreError(err);
         console.error('Error recalculando ranking de likes en buffer:', err);
     }
 
@@ -8229,12 +8614,13 @@ likeFlushInterval = setInterval(async () => {
     try {
         syncSessionCountersToFirestore(true);
     } catch (err) {
+        trackFirestoreError(err);
         console.error('Error sincronizando contadores de likes al final del buffer:', err);
     }
     } finally {
         isFlushingLikes = false;
     }
-}, 9000); // 9 segundos (balance entre interactividad y ahorro de cuota Firestore)
+}, 11000); // 11 segundos + caché RAM + writeBatch (ahorro ~90% lecturas Firestore)
 
 async function recalculateLikerRanks() {
     if (!db) return;

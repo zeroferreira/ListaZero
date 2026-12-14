@@ -115,6 +115,7 @@ function syncRootOverlays() {
     'logo_zerofm.svg',
     'particles.js',
     'tops.html',
+    'comandos.html',
     'firebase-config.js',
     'regalos.html',
     'lista.html',

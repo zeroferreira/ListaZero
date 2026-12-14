@@ -2238,6 +2238,14 @@
         box-shadow: 0 18px 46px rgba(0, 0, 0, 0.68), 0 0 34px rgba(250, 204, 21, 0.52) !important;
       }
 
+      #ad-banner.big-alert-rank .ad-big-alert {
+        background: linear-gradient(125deg, rgba(14, 116, 144, 0.95), rgba(30, 27, 75, 0.95) 54%, rgba(180, 83, 9, 0.92));
+      }
+      #ad-banner.big-alert-rank #ad-banner-inner {
+        border-color: rgba(56, 189, 248, 0.95) !important;
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 36px rgba(56, 189, 248, 0.52) !important;
+      }
+
       .ad-big-alert-left {
         display: flex;
         align-items: center;
@@ -2316,6 +2324,12 @@
         background: linear-gradient(135deg, #facc15, #f59e0b);
         border-color: #fef08a;
         color: #090d16;
+      }
+
+      #ad-banner.big-alert-rank .ad-big-alert-pill {
+        background: linear-gradient(135deg, #38bdf8, #6366f1);
+        border-color: #bae6fd;
+        color: #ffffff;
       }
     }
   </style>
@@ -3861,7 +3875,7 @@
                 ludoSeenIds.delete(first);
               }
               const data = change.doc.data() || {};
-              if (data.type !== 'ludo_spin' && data.type !== 'ludo_denied' && data.type !== 'points' && data.type !== 'roulette_ticket_denied') return;
+              if (data.type !== 'ludo_spin' && data.type !== 'ludo_denied' && data.type !== 'points' && data.type !== 'roulette_ticket_denied' && data.type !== 'rank_status') return;
               let docMs = 0;
               if (data.timestamp && typeof data.timestamp.toMillis === 'function') {
                 docMs = data.timestamp.toMillis();
@@ -4206,12 +4220,12 @@
 
       function enqueueCapsuleLudoEvent(evt) {
         if (!evt) return;
-        const isPointsAlert = evt.type === 'points' || evt.type === 'roulette_ticket_denied';
+        const isPointsAlert = evt.type === 'points' || evt.type === 'roulette_ticket_denied' || evt.type === 'rank_status';
         if (!isPointsAlert && currentConfig.adsWidgetLudoEnabled === false) return;
         if (!isPointsAlert && !globalLudoEnabled && !evt.isTest && !isPreviewMode) return;
-        if ((evt.type === 'ludo_denied' || evt.type === 'roulette_ticket_denied') && ludoEventQueue.length >= 2) return;
+        if ((evt.type === 'ludo_denied' || evt.type === 'roulette_ticket_denied' || evt.type === 'rank_status') && ludoEventQueue.length >= 2) return;
         if (ludoEventQueue.length >= 60) {
-          const dIdx = ludoEventQueue.findIndex(x => x && (x.type === 'ludo_denied' || x.type === 'roulette_ticket_denied'));
+          const dIdx = ludoEventQueue.findIndex(x => x && (x.type === 'ludo_denied' || x.type === 'roulette_ticket_denied' || x.type === 'rank_status'));
           if (dIdx >= 0) ludoEventQueue.splice(dIdx, 1);
           else ludoEventQueue.shift();
         }
@@ -4222,7 +4236,7 @@
 
       async function playCapsuleBigAlert({ kind = 'denied', icon = '🚫', title = '', sub = '', pill = '', durationMs = 2800, sfx = 'lose' }) {
         wakeBannerForLudo();
-        bannerEl.classList.remove('ludo-open', 'ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied', 'big-alert-active', 'big-alert-denied', 'big-alert-points');
+        bannerEl.classList.remove('ludo-open', 'ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied', 'big-alert-active', 'big-alert-denied', 'big-alert-points', 'big-alert-rank');
         if (bigAlertIconEl) bigAlertIconEl.textContent = icon;
         if (bigAlertTitleEl) bigAlertTitleEl.textContent = title;
         if (bigAlertSubEl) bigAlertSubEl.textContent = sub;
@@ -4231,18 +4245,36 @@
           bigAlertPillEl.style.display = pill ? '' : 'none';
         }
         void bannerEl.offsetWidth;
-        bannerEl.classList.add('big-alert-active', kind === 'points' ? 'big-alert-points' : 'big-alert-denied');
+        const kindClass = kind === 'points'
+          ? 'big-alert-points'
+          : (kind === 'rank' ? 'big-alert-rank' : 'big-alert-denied');
+        bannerEl.classList.add('big-alert-active', kindClass);
         if (sfx) playLudoCapsuleSfx(sfx);
         await new Promise(r => setTimeout(r, durationMs));
-        bannerEl.classList.remove('big-alert-active', 'big-alert-denied', 'big-alert-points');
+        bannerEl.classList.remove('big-alert-active', 'big-alert-denied', 'big-alert-points', 'big-alert-rank');
       }
 
       async function playCapsuleLudoSpin(evt, tok) {
         wakeBannerForLudo();
-        bannerEl.classList.remove('ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied', 'big-alert-active', 'big-alert-denied', 'big-alert-points');
+        bannerEl.classList.remove('ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied', 'big-alert-active', 'big-alert-denied', 'big-alert-points', 'big-alert-rank');
 
         const displayName = String(evt.user || evt.uniqueId || 'Jugador').trim();
         const bet = Math.max(1, Math.floor(Number(evt.bet || 30)));
+
+        // Aviso EN GRANDE: !top / !puesto (Batalla de Ranking en Vivo)
+        if (evt.type === 'rank_status') {
+          const rRank = Number(evt.rank || 0);
+          await playCapsuleBigAlert({
+            kind: 'rank',
+            icon: String(evt.icon || (rRank === 1 ? '👑' : (rRank > 0 ? '🏆' : '⚡'))),
+            title: displayName,
+            sub: String(evt.sub || evt.message || 'POSICIÓN EN EL TOP DEL LIVE'),
+            pill: String(evt.pill || (rRank > 0 ? `#${rRank}` : 'TOP LIVE')),
+            durationMs: 3800,
+            sfx: rRank === 1 ? 'jackpot' : (rRank > 0 ? 'win' : 'lose')
+          });
+          return;
+        }
 
         // Aviso EN GRANDE: !puntos
         if (evt.type === 'points') {
@@ -4437,7 +4469,7 @@
 
         ludoCloseTimer = setTimeout(() => {
           if (!ludoIsPlaying && ludoEventQueue.length === 0) {
-            bannerEl.classList.remove('ludo-open', 'ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied', 'big-alert-active', 'big-alert-denied', 'big-alert-points');
+            bannerEl.classList.remove('ludo-open', 'ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied', 'big-alert-active', 'big-alert-denied', 'big-alert-points', 'big-alert-rank');
             setTimeout(updateRtlMetrics, 380);
             if (!cycleTimer) startCycleForCurrentAd(false);
           }
@@ -4471,6 +4503,16 @@
             bet,
             reason: 'insufficient_points',
             message: `✕ Puntos insuficientes (12/${bet} pts)`
+          });
+        } else if (mode === 'rank') {
+          enqueueCapsuleLudoEvent({
+            type: 'rank_status',
+            isTest: true,
+            user: 'Jenn García 🐰🔮',
+            rank: 2,
+            icon: '🏆',
+            pill: '#2 · 12,480 ❤️',
+            sub: '¡TE FALTAN 321 LIKES PARA PASAR A DELSHINGS 2.0 (#1)!'
           });
         } else if (mode === 'points') {
           enqueueCapsuleLudoEvent({
