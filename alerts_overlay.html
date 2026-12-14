@@ -1075,6 +1075,30 @@
             }
         };
 
+        const IS_DEBUG_HUD = new URLSearchParams(document.location.search).get("debug") === "1";
+        let _debugHudEl = null;
+        const _debugLines = [];
+        function debugHudLog(msg) {
+            if (!IS_DEBUG_HUD) return;
+            try {
+                if (!_debugHudEl) {
+                    _debugHudEl = document.createElement('div');
+                    _debugHudEl.id = 'zerofm-debug-hud';
+                    _debugHudEl.style.cssText = 'position:fixed;top:6px;left:6px;right:6px;z-index:999999;background:rgba(0,0,0,0.86);color:#4ade80;font:600 12px/1.35 monospace;padding:8px 10px;border:2px solid #22c55e;border-radius:8px;white-space:pre-wrap;pointer-events:none;';
+                    document.body.appendChild(_debugHudEl);
+                }
+                const t = new Date().toLocaleTimeString();
+                _debugLines.push(`[${t}] ${msg}`);
+                if (_debugLines.length > 8) _debugLines.shift();
+                _debugHudEl.textContent = _debugLines.join('\n');
+            } catch (_) {}
+        }
+        if (IS_DEBUG_HUD) {
+            window.addEventListener('error', (ev) => debugHudLog('JS ERR: ' + (ev && ev.message || ev)));
+            window.addEventListener('unhandledrejection', (ev) => debugHudLog('PROMISE ERR: ' + (ev && ev.reason && ev.reason.message || ev && ev.reason || ev)));
+            debugHudLog(`INIT URL=${window.location.href}`);
+        }
+
         // Configuración de Firebase (centralizada en firebase-config.js)
         const localFirebaseConfig = window.ZERO_FM_FIREBASE || {
             apiKey:            "AIzaSyA6c3EaIvuPEfM6sTV0YHqCBHuz35ZmNIU",
@@ -1120,8 +1144,11 @@
                     console.log("[Firebase] Nueva instancia creada ✓");
                 }
                 db = firebase.firestore();
-                try { db.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (_) {}
+                try { db.settings({ experimentalForceLongPolling: true, useFetchStreams: false, merge: true }); } catch (_) {
+                    try { db.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (_) {}
+                }
                 console.log("[Firebase] Alertas conectadas ✓ [Tipo URL: " + urlType + "]");
+                debugHudLog(`FB init OK | project=${localFirebaseConfig.projectId} | type=${urlType} | longPolling=forced`);
 
                 // Desuscribir anteriores si existen
                 if (unsubConfig) unsubConfig();
@@ -1250,6 +1277,7 @@
                                 if (ms > maxInitialDocMs) maxInitialDocMs = ms;
                             });
                             console.log(`[Firebase] Listener activo — esperando nuevas alertas ✓ (${snap.size} previas omitidas)`);
+                            debugHudLog(`Listener CONECTADO ✓ (${snap.size} previas omitidas)`);
                             return;
                         }
 
@@ -1314,6 +1342,7 @@
                             }
 
                             console.log(`🔔 [${data.type}] ${data.user || data.uniqueId || '?'} — mostrando alerta (reproducir sonido/TTS: ${playAudioAndTts})`);
+                            debugHudLog(`ALERTA RECIBIDA: [${data.type}] ${data.user || data.uniqueId || '?'}`);
                             addAlert({
                                 ...data,
                                 id: docId,
@@ -1323,6 +1352,7 @@
                         });
                     }, err => {
                         console.error("[Firebase] Error en listener de notificaciones:", err.code, err.message);
+                        debugHudLog(`FB LISTENER ERR: ${err && err.code} ${err && err.message}`);
                         // No recargamos para evitar loops. El listener se reintentará automáticamente.
                     });
             } else {
@@ -2595,47 +2625,56 @@
                 }
             }
 
+            // Mostrar el overlay con animación ANTES de audio/TTS/partículas para que ningún bloqueo de CEF impida verlo
+            $wrapper.css("display", "flex").addClass("anim-enter");
+            debugHudLog(`MOSTRANDO VISUAL: [${type}] ${name}`);
+
             // Reproducir Audio
             const isQuieremeVideoActive = $(".quiereme-video-container").length > 0;
-            if (playAudio && canPlaySound) {
-                if (isQuieremeVideoActive) {
+            try {
+                if (playAudio && canPlaySound) {
+                    if (isQuieremeVideoActive) {
+                        const videoEl = document.getElementById("quieremeVideo");
+                        if (videoEl) {
+                            videoEl.muted = false; // Des-silenciar el video
+                            videoEl.volume = alertVolume / 100; // Ajustar volumen al de regalo
+                            console.log(`🔊 Audio de video Quiéreme des-silenciado con volumen: ${videoEl.volume}`);
+                        }
+                    } else {
+                        const $audio = $("#alertAudio");
+                        let audioUrl = theme.audio || theme.defaultAudio;
+                        if (type === 'follow' && config.followAudioUrl) audioUrl = config.followAudioUrl;
+                        else if (type === 'like' && config.likeAudioUrl) audioUrl = config.likeAudioUrl;
+                        else if (type === 'gift' && config.giftAudioUrl) audioUrl = config.giftAudioUrl;
+                        else if (type === 'subscribe' && config.subscribeAudioUrl) audioUrl = config.subscribeAudioUrl;
+                        else if (type === 'reward' && config.rewardAudioUrl) audioUrl = config.rewardAudioUrl;
+                        
+                        $audio.attr("src", audioUrl);
+                        const audioEl = $audio[0];
+                        if (audioEl) {
+                            audioEl.volume = Math.max(0, Math.min(1, (Number(alertVolume) || 0) / 100));
+                            // Forzar play con manejo de políticas del navegador
+                            const playPromise = audioEl.play();
+                            if (playPromise && typeof playPromise.catch === 'function') {
+                                playPromise.catch(e => console.warn("[Audio] Interacción bloqueada por el navegador:", e));
+                            }
+                        }
+                    }
+                } else if (isQuieremeVideoActive) {
                     const videoEl = document.getElementById("quieremeVideo");
                     if (videoEl) {
-                        videoEl.muted = false; // Des-silenciar el video
-                        videoEl.volume = alertVolume / 100; // Ajustar volumen al de regalo
-                        console.log(`🔊 Audio de video Quiéreme des-silenciado con volumen: ${videoEl.volume}`);
+                        videoEl.muted = true;
                     }
-                } else {
-                    const $audio = $("#alertAudio");
-                    let audioUrl = theme.audio || theme.defaultAudio;
-                    if (type === 'follow' && config.followAudioUrl) audioUrl = config.followAudioUrl;
-                    else if (type === 'like' && config.likeAudioUrl) audioUrl = config.likeAudioUrl;
-                    else if (type === 'gift' && config.giftAudioUrl) audioUrl = config.giftAudioUrl;
-                    else if (type === 'subscribe' && config.subscribeAudioUrl) audioUrl = config.subscribeAudioUrl;
-                    else if (type === 'reward' && config.rewardAudioUrl) audioUrl = config.rewardAudioUrl;
-                    
-                    $audio.attr("src", audioUrl);
-                    const audioEl = $audio[0];
-                    audioEl.volume = alertVolume / 100;
-                    
-                    // Forzar play con manejo de políticas del navegador
-                    audioEl.play().catch(e => console.warn("[Audio] Interacción bloqueada por el navegador:", e));
                 }
-            } else if (isQuieremeVideoActive) {
-                const videoEl = document.getElementById("quieremeVideo");
-                if (videoEl) {
-                    videoEl.muted = true;
-                }
+            } catch (audioErr) {
+                console.warn("[Audio] Error reproduciendo sonido:", audioErr);
             }
 
             // Disparar explosión de partículas de colores (Confeti)
-            spawnParticles(theme.color, type);
+            try { spawnParticles(theme.color, type); } catch (pErr) { console.warn("[Particles] Error:", pErr); }
 
             // TTS (Text to Speech) - Leer mensaje en voz alta
-            triggerTTS(data, ttsEnabled && canPlaySound);
-
-            // Mostrar el overlay con animación
-            $wrapper.css("display", "flex").addClass("anim-enter");
+            try { triggerTTS(data, ttsEnabled && canPlaySound); } catch (tErr) { console.warn("[TTS] Error:", tErr); }
 
             // Watchdog de seguridad: desbloquea la cola si algo falla inesperadamente
             if (watchdogTimer) clearTimeout(watchdogTimer);
