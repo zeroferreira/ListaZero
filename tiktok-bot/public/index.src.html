@@ -4273,6 +4273,12 @@
                 { icon: '⭐', text: 'SÍGUENOS EN TIKTOK ⭐ ZERO FM • MÚSICA Y PETICIONES EN VIVO TODOS LOS DÍAS', sub: '' }
             ];
 
+            const getAdsProfilePrefix = () => (
+                activeProjectId === 'zer0-gaming' || /(?:game|jueg|gaming)/i.test(String(activeProfile || ''))
+            ) ? 'gamez_' : '';
+            const getAdsStorageKey = () => `${getAdsProfilePrefix()}zero_announcements_widget_config`;
+            const getAdsBcChannelName = () => `${getAdsProfilePrefix()}zero_ads_widget_channel`;
+
             const updateAdsWidgetConfig = (patch) => {
                 const updated = { ...overlays, ...patch };
                 setOverlays(updated);
@@ -4288,9 +4294,9 @@
                     if (k.startsWith('adsWidget')) adsOnly[k] = updated[k];
                 });
                 try {
-                    localStorage.setItem('zero_announcements_widget_config', JSON.stringify(adsOnly));
+                    localStorage.setItem(getAdsStorageKey(), JSON.stringify(adsOnly));
                     if (typeof BroadcastChannel !== 'undefined') {
-                        const bc = new BroadcastChannel('zero_ads_widget_channel');
+                        const bc = new BroadcastChannel(getAdsBcChannelName());
                         bc.postMessage({ action: 'updateLiveConfig', config: adsOnly });
                         bc.close();
                     }
@@ -4609,7 +4615,7 @@
                 });
                 try {
                     if (typeof BroadcastChannel !== 'undefined') {
-                        const bc = new BroadcastChannel('zero_ads_widget_channel');
+                        const bc = new BroadcastChannel(getAdsBcChannelName());
                         bc.postMessage({ action: 'previewTransition' });
                         bc.close();
                     }
@@ -5279,7 +5285,7 @@
                                 </div>
                                 <iframe
                                     id={iframeId}
-                                    src="./announcements_widget.html?preview=1"
+                                    src={`./announcements_widget.html?preview=1&profile=${encodeURIComponent(activeProfile || 'zer0ferreira')}`}
                                     className="preview-iframe"
                                     style={{ height: '185px', width: '100%', border: 'none', display: 'block' }}
                                     onLoad={() => sendConfigToIframe(iframeId, overlays)}
@@ -5566,7 +5572,7 @@
                                                             }
                                                             try {
                                                                 if (typeof BroadcastChannel !== 'undefined') {
-                                                                    const bc = new BroadcastChannel('zero_ads_widget_channel');
+                                                                    const bc = new BroadcastChannel(getAdsBcChannelName());
                                                                     bc.postMessage({ action: 'applyLiveCardState', state: data.state });
                                                                     bc.close();
                                                                 }
@@ -5595,7 +5601,7 @@
                                                         }
                                                         try {
                                                             if (typeof BroadcastChannel !== 'undefined') {
-                                                                const bc = new BroadcastChannel('zero_ads_widget_channel');
+                                                                const bc = new BroadcastChannel(getAdsBcChannelName());
                                                                 bc.postMessage({ action: 'applyLiveCardState', state: { status: 'idle' } });
                                                                 bc.close();
                                                             }
@@ -8057,13 +8063,21 @@
                                                     </div>
                                                 </div>
                                             </details>
-                                            <details style={{ marginTop: '10px' }}>
-                                                <summary style={{ cursor: 'pointer', color: '#93c5fd', fontWeight: '600', fontSize: '0.82rem', userSelect: 'none' }}>
-                                                    🌐 Enlaces HTTPS para TikTok LIVE Studio (bot-overlays.vercel.app · perfil {activeProfile})
+                                            <details style={{ marginTop: '10px' }} open>
+                                                <summary style={{ cursor: 'pointer', color: '#93c5fd', fontWeight: '700', fontSize: '0.84rem', userSelect: 'none' }}>
+                                                    🌐 Enlaces HTTPS para TikTok LIVE Studio — Perfil Activo: {activeProfile} ({activeProjectId || 'Firebase'})
                                                 </summary>
-                                                <div style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.55)', border: '1px solid rgba(96, 165, 250, 0.25)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                                <div style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.55)', border: '1px solid rgba(96, 165, 250, 0.35)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '8px 10px', borderRadius: '8px', background: activeProjectId === 'zer0-gaming' ? 'rgba(168, 85, 247, 0.16)' : 'rgba(6, 182, 212, 0.14)', border: activeProjectId === 'zer0-gaming' ? '1px solid rgba(192, 132, 252, 0.45)' : '1px solid rgba(56, 189, 248, 0.4)' }}>
+                                                        <span style={{ fontSize: '0.78rem', fontWeight: '800', color: '#fff' }}>
+                                                            {activeProjectId === 'zer0-gaming' ? '🎮' : '🎵'} Perfil: <code style={{ color: '#fde047' }}>{activeProfile}</code> · Base de datos: <code style={{ color: '#67e8f9' }}>{activeProjectId || 'detectando...'}</code>
+                                                        </span>
+                                                        <span style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
+                                                            Todos estos enlaces llevan <code>?profile={activeProfile}</code>
+                                                        </span>
+                                                    </div>
                                                     <small style={{ color: 'var(--text-secondary)', lineHeight: '1.4' }}>
-                                                        TikTok LIVE Studio bloquea <code>localhost</code>. Usa estos enlaces HTTPS directos en <strong>Agregar fuente → Enlace</strong> para el perfil <strong>{activeProfile}</strong>:
+                                                        TikTok LIVE Studio bloquea <code>localhost</code>. Pega en <strong>Agregar fuente → Enlace</strong> exactamente los del perfil <strong>{activeProfile}</strong> (cada perfil tiene su propio <code>?profile=</code> y su propia base de datos de overlays):
                                                     </small>
                                                     {(() => {
                                                         const items = [

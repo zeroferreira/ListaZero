@@ -910,6 +910,16 @@ if (typeof module !== 'undefined' && module.exports) {
             const pFb = path.join(pDir, 'firebase-config.js');
             if (!fs.existsSync(pFb)) {
                 fs.writeFileSync(pFb, p.fb);
+            } else {
+                try {
+                    const existingFbText = fs.readFileSync(pFb, 'utf8');
+                    const missingDbUrl = !/databaseURL\s*:/i.test(existingFbText);
+                    const wrongGamingProject = p.isGaming && /zero-strom-web/i.test(existingFbText) && !/zer0-gaming/i.test(existingFbText);
+                    if (wrongGamingProject || missingDbUrl) {
+                        fs.writeFileSync(pFb, p.fb);
+                        console.log(`🔧 [Perfiles] firebase-config.js de [${p.name}] auto-reparado (${p.isGaming ? 'zer0-gaming' : 'zero-strom-web'} + databaseURL).`);
+                    }
+                } catch (_) {}
             }
         }
 

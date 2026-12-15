@@ -42,15 +42,17 @@ if (typeof window !== 'undefined' && window.location && window.location.search) 
     } catch (_) {}
 }
 var __isGamezProfile = (
-    __requestedFbProject === 'zer0-gaming' ||
-    __requestedProfile === 'gamez' ||
-    __requestedProfile === 'juegos' ||
-    __requestedProfile === 'games' ||
-    __requestedProfile === 'videojuegos' ||
-    __requestedProfile === 'gaming' ||
-    __requestedProfile === 'game.zer0' ||
-    __requestedProfile === 'zer0-gaming' ||
-    /(?:game|jueg|gaming)/i.test(__requestedProfile)
+    __requestedFbProject !== 'zero-strom-web' && (
+        __requestedFbProject === 'zer0-gaming' ||
+        __requestedProfile === 'gamez' ||
+        __requestedProfile === 'juegos' ||
+        __requestedProfile === 'games' ||
+        __requestedProfile === 'videojuegos' ||
+        __requestedProfile === 'gaming' ||
+        __requestedProfile === 'game.zer0' ||
+        __requestedProfile === 'zer0-gaming' ||
+        /(?:game|jueg|gaming)/i.test(__requestedProfile)
+    )
 );
 var __selectedProfileConfig = __isGamezProfile
     ? __ZERO_FM_PROFILES.gamez
