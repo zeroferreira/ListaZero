@@ -4770,49 +4770,60 @@ function startBot() {
         }
     });
 
-    // Endpoint para obtener configuración de overlays desde Firestore
+    // Endpoint para obtener configuración de overlays desde Firestore (con fallback automático a RAM/RTDB si Firestore está en 429)
     app.get('/api/overlays/config', async (req, res) => {
         try {
             const docSnap = await getDocFn(docFn(db, 'systemConfig', 'overlayAlertsConfig'));
             if (docSnap.exists()) {
-                res.json(docSnap.data());
+                res.json({ ...overlayAlertsConfig, ...(docSnap.data() || {}) });
             } else {
-                res.json({});
+                res.json({ ...overlayAlertsConfig });
             }
         } catch (e) {
-            console.error("Error obteniendo overlay config:", e);
-            res.status(500).json({ error: e.message });
+            console.warn("⚠️ Error obteniendo overlay config desde Firestore (usando caché en RAM):", e.message);
+            res.json({ ...overlayAlertsConfig });
         }
     });
 
-    // Endpoint para guardar configuración de overlays en Firestore
+    // Endpoint para guardar configuración de overlays (siempre espeja a RTDB al instante para TikTok Studio, aunque Firestore esté en 429)
     app.post('/api/overlays/config', async (req, res) => {
         try {
             const newConfig = req.body || {};
             overlayAlertsConfig = { ...overlayAlertsConfig, ...newConfig };
-            await setDoc(docFn(db, 'systemConfig', 'overlayAlertsConfig'), newConfig, { merge: true });
+            // Espejar de inmediato el snapshot completo a RTDB para que TikTok Live Studio actualice en <100ms
+            mirrorOverlayDocToRtdb('systemConfig/overlayAlertsConfig', overlayAlertsConfig, false);
+
+            let firestoreSaved = true;
+            try {
+                await setDoc(docFn(db, 'systemConfig', 'overlayAlertsConfig'), newConfig, { merge: true });
+            } catch (fsErr) {
+                firestoreSaved = false;
+                console.warn("⚠️ [Overlays] Firestore rechazó escritura (429/red), guardado aplicado en RAM + RTDB:", fsErr.message);
+            }
 
             // Si el toggle de la ruleta cambió, sincronizar también en system/status
             // para que el overlay de la ruleta lo detecte en tiempo real.
             if (typeof newConfig.rouletteOverlayEnabled === 'boolean') {
                 _rouletteActiveCache = { value: newConfig.rouletteOverlayEnabled === true, ts: Date.now() };
                 _rouletteLiveRealtimeActive = newConfig.rouletteOverlayEnabled === true;
-                await setDoc(docFn(db, 'system', 'status'), {
-                    rouletteOverlayEnabled: newConfig.rouletteOverlayEnabled,
-                    lastUpdate: serverTimestamp()
-                }, { merge: true });
+                try {
+                    await setDoc(docFn(db, 'system', 'status'), {
+                        rouletteOverlayEnabled: newConfig.rouletteOverlayEnabled,
+                        lastUpdate: serverTimestamp()
+                    }, { merge: true });
 
-                const overlayToggleToken = `overlay_${newConfig.rouletteOverlayEnabled ? 'on' : 'off'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-                await setDoc(docFn(db, 'sessionData', 'rouletteLive'), {
-                    type: 'overlay_toggle',
-                    overlayEnabled: newConfig.rouletteOverlayEnabled,
-                    overlayToggleToken,
-                    updatedBy: 'dashboard-server',
-                    updatedAt: serverTimestamp()
-                }, { merge: true });
+                    const overlayToggleToken = `overlay_${newConfig.rouletteOverlayEnabled ? 'on' : 'off'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+                    await setDoc(docFn(db, 'sessionData', 'rouletteLive'), {
+                        type: 'overlay_toggle',
+                        overlayEnabled: newConfig.rouletteOverlayEnabled,
+                        overlayToggleToken,
+                        updatedBy: 'dashboard-server',
+                        updatedAt: serverTimestamp()
+                    }, { merge: true });
+                } catch (_) {}
             }
 
-            res.json({ success: true });
+            res.json({ success: true, firestoreSaved, rtdbSynced: Boolean(rtdb) });
         } catch (e) {
             console.error("Error guardando overlay config:", e);
             res.status(500).json({ error: e.message });

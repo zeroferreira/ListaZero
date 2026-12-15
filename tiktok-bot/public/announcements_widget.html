@@ -4139,12 +4139,24 @@
           }
         } catch (_) {}
 
-        // Listener dual RTDB para Adivina la Carta (independiente de Firestore: funciona incluso si Firestore falla o está en 429)
+        // Listener dual RTDB para Adivina la Carta + Configuración en vivo (independiente de Firestore: 0 cuota, funciona en TikTok Studio incluso en 429)
         const cardRtdbBase = (cfg && cfg.databaseURL)
           ? String(cfg.databaseURL).replace(/\/+$/, '')
           : (cfg && cfg.projectId ? `https://${cfg.projectId}-default-rtdb.firebaseio.com` : '');
         let cardWsReceivedAny = false;
         let cardWsLastDeliveryMs = 0;
+        let alertsCfgRtdbAuthoritative = false;
+        let alertsCfgWsLastMs = 0;
+        let alertsCfgLastRtdbUpdatedAt = 0;
+
+        function applyRtdbAlertsConfigSnapshot(cfgData) {
+          if (!cfgData || typeof cfgData !== 'object') return;
+          const upd = Number(cfgData._rtdbUpdatedAt || 0);
+          if (upd > 0 && upd < alertsCfgLastRtdbUpdatedAt) return;
+          if (upd > 0) alertsCfgLastRtdbUpdatedAt = upd;
+          alertsCfgRtdbAuthoritative = true;
+          applyOverlayAlertsConfigData(cfgData);
+        }
 
         try {
           if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
@@ -4158,12 +4170,21 @@
             }, () => {
               mysteryCardRtdbSdkAttached = false;
             });
+
+            // Escuchar también diseño/mensajes en vivo desde RTDB para que TikTok Live Studio refleje cada cambio al instante
+            const cfgRtdbRef = firebase.database().ref('liveOverlays/alertsConfig');
+            cfgRtdbRef.on('value', (snap) => {
+              alertsCfgWsLastMs = Date.now();
+              const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+              if (val && typeof val === 'object') applyRtdbAlertsConfigSnapshot(val);
+            }, () => {});
           }
         } catch (_) {
           mysteryCardRtdbSdkAttached = false;
         }
 
         // Respaldo REST siempre activo con cache-buster ?t= (el navegador embebido de TikTok Live Studio a veces cachea GETs sin query)
+        let lastRestAlertsCfgPollMs = 0;
         async function pollMysteryCardRest() {
           try {
             const now = Date.now();
@@ -4172,6 +4193,14 @@
               if (cardRes.ok) {
                 const cardVal = await cardRes.json();
                 applyMysteryCardState((cardVal && typeof cardVal === 'object') ? cardVal : { status: 'idle' });
+              }
+            }
+            if (cardRtdbBase && (!alertsCfgWsLastMs || (now - alertsCfgWsLastMs) > 8000) && (now - lastRestAlertsCfgPollMs) >= 5000) {
+              lastRestAlertsCfgPollMs = now;
+              const cfgRes = await fetch(`${cardRtdbBase}/liveOverlays/alertsConfig.json?t=${now}`, { cache: 'no-store' });
+              if (cfgRes.ok) {
+                const cfgVal = await cfgRes.json();
+                if (cfgVal && typeof cfgVal === 'object') applyRtdbAlertsConfigSnapshot(cfgVal);
               }
             }
           } catch (_) {}
@@ -4308,6 +4337,9 @@
 
         db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot((doc) => {
           if (!doc.exists) return;
+          // Si RTDB ya entregó una configuración más fresca (p. ej. mientras Firestore estaba en 429), no dejar que caché vieja de Firestore la pise
+          if (alertsCfgRtdbAuthoritative && doc.metadata && doc.metadata.fromCache) return;
+          if (alertsCfgRtdbAuthoritative && alertsCfgLastRtdbUpdatedAt > 0) return;
           applyOverlayAlertsConfigData(doc.data() || {});
         }, () => { startAnnouncementsRtdbFallback(); });
 
