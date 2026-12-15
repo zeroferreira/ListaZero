@@ -1651,18 +1651,34 @@ function buildTikTokConnectionOptions() {
     const sessionId = String(config.sessionId || '').trim();
     const ttTargetIdc = String(config.ttTargetIdc || '').trim();
     const rawEulerKey = String(config.eulerApiKey || '').trim();
-    const usableEulerKey = (!bypassInvalidEulerKey && rawEulerKey && !rawEulerKey.includes('***')) ? rawEulerKey : '';
+    const hasValidEulerFormat = Boolean(rawEulerKey && !rawEulerKey.includes('***') && !/\s/.test(rawEulerKey));
+    const usableEulerKey = (!bypassInvalidEulerKey && hasValidEulerFormat) ? rawEulerKey : '';
 
     try {
         const { SignConfig } = require('tiktok-live-connector');
         if (SignConfig) {
+            // IMPORTANTE: @eulerstream/euler-api-sdk muta SignConfig.baseOptions.headers['X-Api-Key'] in-place
+            // en una copia superficial. Si no clonamos y limpiamos el header aquí, una API Key inválida
+            // queda pegada en memoria incluso al reintentar sin API Key o tras borrarla en Configuración.
+            const cleanHeaders = (SignConfig.baseOptions && SignConfig.baseOptions.headers)
+                ? { ...SignConfig.baseOptions.headers }
+                : {};
+            delete cleanHeaders['X-Api-Key'];
+            delete cleanHeaders['x-api-key'];
+            SignConfig.baseOptions = {
+                ...(SignConfig.baseOptions || {}),
+                headers: cleanHeaders
+            };
+
             if (usableEulerKey) {
                 SignConfig.apiKey = usableEulerKey;
                 console.log(`🔑 Configurada API Key de Euler Stream para firma de conexión.`);
             } else {
-                SignConfig.apiKey = undefined;
+                delete SignConfig.apiKey;
                 if (bypassInvalidEulerKey && rawEulerKey) {
-                    console.warn(`⚠️ Omitiendo Euler API Key inválida configurada; conectando con firma estándar.`);
+                    console.warn(`⚠️ Omitiendo Euler API Key inválida configurada; conectando sin API Key (firma gratuita estándar).`);
+                } else if (rawEulerKey && !hasValidEulerFormat) {
+                    console.warn(`⚠️ La Euler API Key configurada tiene formato inválido (espacios o enmascarada); conectando sin API Key.`);
                 }
             }
         }
@@ -1674,6 +1690,7 @@ function buildTikTokConnectionOptions() {
         processInitialData: false,
         enableExtendedGiftInfo: true,
         enableWebsocketUpgrade: true,
+        disableEulerFallbacks: true,
         requestPollingIntervalMs: 5000,
         signApiKey: usableEulerKey || null,
         clientParams: {
@@ -3737,6 +3754,10 @@ function startBot() {
             const oldEuler = config.eulerApiKey;
             const next = { ...config, ...newConfig };
             if (!next.tiktokUsername) next.tiktokUsername = oldUser;
+            if (next.eulerApiKey !== undefined) {
+                const cleanedEuler = String(next.eulerApiKey || '').trim();
+                next.eulerApiKey = cleanedEuler.includes('***') ? (oldEuler || '') : cleanedEuler;
+            }
             config = next;
 
             fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
@@ -8972,22 +8993,31 @@ async function connectToLive() {
             lastConnectionError = '';
         })
         .catch(err => {
-            const msg = String(err && err.message ? err.message : err);
+            let msg = String(err && err.message ? err.message : (typeof err === 'string' ? err : ''));
+            if ((!msg || msg === 'Error') && err && Array.isArray(err.errors) && err.errors.length > 0) {
+                msg = err.errors.map(e => String((e && e.message) || e || '')).filter(Boolean).join(' | ');
+            }
+            if (!msg && err && err.exception) {
+                msg = String(err.exception.message || err.exception);
+            }
+            if (!msg) msg = String(err || 'Error desconocido');
             const msgLower = msg.toLowerCase();
             isConnecting = false;
 
             const isInvalidApiKey = (
                 msgLower.includes('invalid api') ||
                 msgLower.includes('api invalid') ||
+                msgLower.includes('api key is invalid') ||
                 msgLower.includes('api key') ||
                 msgLower.includes('apikey') ||
                 msgLower.includes('401') ||
                 msgLower.includes('unauthorized')
             );
 
-            if (isInvalidApiKey && String(config.eulerApiKey || '').trim() && !bypassInvalidEulerKey) {
+            const hasConfiguredEulerKey = Boolean(String(config.eulerApiKey || '').trim() || String(process.env.SIGN_API_KEY || '').trim());
+            if (isInvalidApiKey && hasConfiguredEulerKey && !bypassInvalidEulerKey) {
                 bypassInvalidEulerKey = true;
-                const errMsg = '⚠️ Euler Stream rechazó la API Key configurada en este perfil ("API invalid"). Reintentando automáticamente sin Euler API Key...';
+                const errMsg = '⚠️ Euler Stream rechazó la API Key configurada en este perfil ("API Key inválida"). Reintentando automáticamente sin API Key...';
                 lastConnectionError = errMsg;
                 console.warn(errMsg, 'Detalle:', msg);
                 if (!manualDisconnect) {
@@ -9003,11 +9033,15 @@ async function connectToLive() {
                 return;
             }
 
-            if (msg.includes('Unexpected server response: 200') || msg.includes('400')) {
+            if (msgLower.includes('too many connections') || msgLower.includes('rate limit') || msgLower.includes('429')) {
+                const errMsg = '⏳ Límite temporal de conexiones en Euler Stream (429). Reintentando automáticamente... (puedes configurar una API Key gratuita válida de eulerstream.com en Configuración).';
+                lastConnectionError = errMsg;
+                console.warn(errMsg, 'Detalle:', msg);
+            } else if (msg.includes('Unexpected server response: 200') || msg.includes('400')) {
                 const errMsg = '❌ Error 400/200: TikTok rechazó la conexión. Puede que no estés en LIVE o que TikTok detecte actividad inusual. Verifica que tu sesión esté activa.';
                 lastConnectionError = errMsg;
                 console.error(errMsg);
-            } else if (msgLower.includes('live') || msgLower.includes('not found') || msgLower.includes('no live')) {
+            } else if (msgLower.includes('isn\'t online') || msgLower.includes('offline') || msgLower.includes('live') || msgLower.includes('not found') || msgLower.includes('no live')) {
                 const errMsg = `❌ No se encontró live activo para @${TIKTOK_USERNAME}. Asegúrate de estar en live antes de conectar.`;
                 lastConnectionError = errMsg;
                 console.warn(errMsg);
