@@ -4253,12 +4253,21 @@
           }
         }
 
-        // Listener WebSocket directo en RTDB para Adivina la Carta (0 ms de lag, 0 cuota Firestore)
+        // Listener dual RTDB (WebSocket instantáneo + respaldo REST independiente cada 2s si WS no entrega datos)
+        // 0 cuota de Firestore, funciona 100% en OBS CEF y TikTok Live Studio
+        const cardRtdbBase = (firebaseConfig && firebaseConfig.databaseURL)
+          ? String(firebaseConfig.databaseURL).replace(/\/+$/, '')
+          : (firebaseConfig && firebaseConfig.projectId ? `https://${firebaseConfig.projectId}-default-rtdb.firebaseio.com` : '');
+        let cardWsReceivedAny = false;
+        let cardWsLastDeliveryMs = 0;
+
         try {
           if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
             const rtdbRef = firebase.database().ref('liveOverlays/mysteryCard');
-            mysteryCardRtdbSdkAttached = true;
             rtdbRef.on('value', (snap) => {
+              cardWsReceivedAny = true;
+              cardWsLastDeliveryMs = Date.now();
+              mysteryCardRtdbSdkAttached = true;
               const val = snap && typeof snap.val === 'function' ? snap.val() : null;
               applyMysteryCardState(val || { status: 'idle' });
             }, () => {
@@ -4268,6 +4277,24 @@
         } catch (_) {
           mysteryCardRtdbSdkAttached = false;
         }
+
+        // Respaldo REST siempre disponible para liveOverlays/mysteryCard (solo hace fetch si WS no ha entregado nada o si está inactivo)
+        async function pollMysteryCardRest() {
+          try {
+            const now = Date.now();
+            // Si WebSocket entregó datos recientemente (< 8s) y está conectado, no hace falta duplicar tráfico;
+            // pero si WS nunca entregó o lleva > 8s silencioso, consultar REST (~300 bytes, 0 cuota Firestore)
+            if (cardRtdbBase && (!cardWsReceivedAny || (now - cardWsLastDeliveryMs) > 8000)) {
+              const cardRes = await fetch(`${cardRtdbBase}/liveOverlays/mysteryCard.json`, { cache: 'no-store' });
+              if (cardRes.ok) {
+                const cardVal = await cardRes.json();
+                applyMysteryCardState((cardVal && typeof cardVal === 'object') ? cardVal : { status: 'idle' });
+              }
+            }
+          } catch (_) {}
+          setTimeout(pollMysteryCardRest, mysteryCardIsOpen ? 1500 : 2500);
+        }
+        setTimeout(pollMysteryCardRest, 1200);
 
         function startAnnouncementsRtdbFallback() {
           announcementsFsServerOk = false;
@@ -4546,19 +4573,32 @@
           ? Math.max(0, Number(data.remainingCount))
           : Math.max(0, totalNums - triedCount);
 
-        // Si en RTDB quedó una ronda muy vieja (> 4 min expirada), ignorarla
-        if (status === 'active' && data.endsAt && (Date.now() - Number(data.endsAt)) > 15000) {
-          if (mysteryCardIsOpen) clearMysteryCardVisuals();
-          return;
+        // Normalizar reloj local usando remainingMs si el reloj del navegador difiere del bot (> 5s)
+        let effectiveEndsAt = Number(data.endsAt || 0);
+        if (status === 'active') {
+          const nowLocal = Date.now();
+          const updatedAt = Number(data.updatedAt || 0);
+          const clockDiff = updatedAt > 0 ? Math.abs(nowLocal - updatedAt) : 0;
+          if (typeof data.remainingMs === 'number' && data.remainingMs > 0 && (clockDiff > 5000 || !effectiveEndsAt)) {
+            effectiveEndsAt = nowLocal + Math.max(0, Number(data.remainingMs));
+          }
+          // Solo descartar si está claramente expirada (> 25s pasada) cuando el reloj coincide
+          if (clockDiff <= 5000 && effectiveEndsAt > 0 && (nowLocal - effectiveEndsAt) > 25000) {
+            if (mysteryCardIsOpen) clearMysteryCardVisuals();
+            return;
+          }
         }
-        if ((status === 'won' || status === 'expired') && data.updatedAt && (Date.now() - Number(data.updatedAt)) > 25000) {
-          if (mysteryCardIsOpen) clearMysteryCardVisuals();
-          return;
+        if ((status === 'won' || status === 'expired') && data.updatedAt) {
+          const clockDiff = Math.abs(Date.now() - Number(data.updatedAt));
+          if (clockDiff <= 5000 && (Date.now() - Number(data.updatedAt)) > 25000) {
+            if (mysteryCardIsOpen) clearMysteryCardVisuals();
+            return;
+          }
         }
 
         const justOpened = !mysteryCardIsOpen;
         mysteryCardIsOpen = true;
-        mysteryCardCurrent = data;
+        mysteryCardCurrent = { ...data, endsAt: effectiveEndsAt || data.endsAt };
 
         // Pausar visualmente Ludo si estaba abierto (la cola ludoEventQueue se conserva intacta)
         if (ludoIsPlaying) {
@@ -5371,6 +5411,8 @@
           window.triggerCapsuleLudoDemo(event.data.mode || 'win', event.data.bet || 60);
         } else if (event.data.action === 'triggerTestCard') {
           window.triggerCapsuleCardDemo(event.data.mode || 'spawn', event.data.config || {});
+        } else if (event.data.action === 'applyLiveCardState') {
+          applyMysteryCardState(event.data.state || { status: 'idle' });
         } else if ((event.data.action === 'updateConfig' || event.data.action === 'updateLiveConfig') && (event.data.payload || event.data.config)) {
           handleIncomingPayload(event.data.payload || event.data.config, 'message');
         }
@@ -5386,6 +5428,8 @@
             window.triggerCapsuleLudoDemo(ev.data.mode || 'win', ev.data.bet || 60);
           } else if (ev.data.action === 'triggerTestCard') {
             window.triggerCapsuleCardDemo(ev.data.mode || 'spawn', ev.data.config || {});
+          } else if (ev.data.action === 'applyLiveCardState') {
+            applyMysteryCardState(ev.data.state || { status: 'idle' });
           } else if (ev.data.payload || ev.data.config) {
             handleIncomingPayload(ev.data.payload || ev.data.config, 'broadcast');
           }

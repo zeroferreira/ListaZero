@@ -5559,6 +5559,18 @@
                                                         const data = await res.json();
                                                         if (data && data.ok) {
                                                             const secNum = data.state && data.state.secretNumber;
+                                                            // Reflejar inmediatamente en la Vista Previa del Dashboard y en pestañas locales vía BroadcastChannel
+                                                            const ifr = document.getElementById(iframeId);
+                                                            if (ifr && ifr.contentWindow) {
+                                                                ifr.contentWindow.postMessage({ action: 'applyLiveCardState', state: data.state }, '*');
+                                                            }
+                                                            try {
+                                                                if (typeof BroadcastChannel !== 'undefined') {
+                                                                    const bc = new BroadcastChannel('zero_ads_widget_channel');
+                                                                    bc.postMessage({ action: 'applyLiveCardState', state: data.state });
+                                                                    bc.close();
+                                                                }
+                                                            } catch (_) {}
                                                             triggerSaveBadge(`🃏 ¡Carta lanzada en vivo! (Secreto: #${secNum})`);
                                                         } else {
                                                             triggerSaveBadge(`⚠️ ${(data && data.message) || 'No se pudo lanzar'}`);
@@ -5577,6 +5589,17 @@
                                                 onClick={async () => {
                                                     try {
                                                         await fetch('/api/mystery-card/cancel', { method: 'POST' });
+                                                        const ifr = document.getElementById(iframeId);
+                                                        if (ifr && ifr.contentWindow) {
+                                                            ifr.contentWindow.postMessage({ action: 'applyLiveCardState', state: { status: 'idle' } }, '*');
+                                                        }
+                                                        try {
+                                                            if (typeof BroadcastChannel !== 'undefined') {
+                                                                const bc = new BroadcastChannel('zero_ads_widget_channel');
+                                                                bc.postMessage({ action: 'applyLiveCardState', state: { status: 'idle' } });
+                                                                bc.close();
+                                                            }
+                                                        } catch (_) {}
                                                         triggerSaveBadge('⛔ Carta cancelada');
                                                     } catch (_) {}
                                                 }}

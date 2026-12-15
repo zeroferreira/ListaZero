@@ -1624,6 +1624,7 @@ function buildPublicMysteryCardPayload(includeSecretForAdmin = false) {
         currentPot: mysteryCardState.currentPot,
         startedAt: mysteryCardState.startedAt,
         endsAt: mysteryCardState.endsAt,
+        remainingMs: mysteryCardState.status === 'active' ? Math.max(0, mysteryCardState.endsAt - Date.now()) : 0,
         durationSeconds: mysteryCardState.durationSeconds,
         triedNumbers: mysteryCardState.triedNumbers.slice(-60),
         attemptsCount: mysteryCardState.attemptsCount,
