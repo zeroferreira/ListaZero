@@ -388,38 +388,67 @@
       }
 
       async function loadUserList() {
-        if (!db || !usuarioSelect) return;
-        const cacheKey = `zerofm_userlist_cache_v1_${firebaseConfig.projectId || 'default'}`;
+        if (!usuarioSelect) return;
+        const userMap = new Map();
+        const addUserName = (raw) => {
+          const clean = String(raw || '').trim().replace(/^@/, '');
+          if (!clean || clean.length < 2) return;
+          const low = clean.toLowerCase();
+          if (low === 'usuario' || low === 'test' || low === 'prueba' || low === 'undefined' || low === 'null') return;
+          if (!userMap.has(low)) userMap.set(low, clean);
+        };
+
+        // 1. Mostrar inmediatamente usuarios conocidos en localStorage (0 lecturas, sin race condition)
+        try {
+          const localUsers = await collectRegisteredUsers();
+          localUsers.forEach(addUserName);
+          if (userMap.size > 0) {
+            const immediateSorted = Array.from(userMap.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+            populateUserSelectOptions(immediateSorted);
+          }
+        } catch (_) {}
+
+        if (!db) return;
+        const cacheKey = `zerofm_userlist_cache_v2_${firebaseConfig.projectId || 'default'}`;
         const CACHE_TTL_MS = 30 * 60 * 1000;
         try {
           const rawCache = localStorage.getItem(cacheKey);
           if (rawCache) {
             const parsed = JSON.parse(rawCache);
             if (parsed && Array.isArray(parsed.users) && parsed.users.length > 0 && (Date.now() - Number(parsed.ts || 0)) < CACHE_TTL_MS) {
-              populateUserSelectOptions(parsed.users);
+              parsed.users.forEach(addUserName);
+              const cachedSorted = Array.from(userMap.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+              populateUserSelectOptions(cachedSorted);
               return;
             }
           }
         } catch (_) {}
 
         try {
-          const userMap = new Set();
-          
-          // 1. Obtener de userStats
-          const statsSnap = await db.collection('userStats').get();
-          statsSnap.forEach(doc => { if (doc.id) userMap.add(doc.id); });
-          
-          // 2. Obtener de la colección users
-          const usersSnap = await db.collection('users').get();
-          usersSnap.forEach(doc => {
-            const d = doc.data() || {};
-            if (d.name) userMap.add(d.name);
-          });
+          // 2. Leer SOLO 1 documento (globalStats/userTotals) en lugar de escanear toda la colección userStats + users
+          let loadedFromTotals = false;
+          try {
+            const totalsDoc = await db.collection('globalStats').doc('userTotals').get();
+            if (totalsDoc.exists) {
+              const totals = (totalsDoc.data() && totalsDoc.data().totals) || {};
+              Object.keys(totals).forEach(addUserName);
+              loadedFromTotals = Object.keys(totals).length > 0;
+            }
+          } catch (_) {}
 
-          const sortedUsers = Array.from(userMap).sort((a, b) => a.localeCompare(b, undefined, {sensitivity: 'base'}));
+          // Fallback acotado (máx 100 docs por puntos) solo si userTotals aún no existe
+          if (!loadedFromTotals) {
+            const topSnap = await db.collection('userStats').orderBy('totalPoints', 'desc').limit(100).get();
+            topSnap.forEach(doc => {
+              const d = doc.data() || {};
+              addUserName(d.displayName || doc.id);
+            });
+          }
+
+          const sortedUsers = Array.from(userMap.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
           populateUserSelectOptions(sortedUsers);
           try {
-            localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), users: sortedUsers }));
+            localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), users: sortedUsers.slice(0, 500) }));
           } catch (_) {}
         } catch (e) {
           console.error("Error al cargar lista de usuarios:", e);
@@ -567,7 +596,7 @@
           users.map(u => `<option value="${escapeHTML(u)}">@${escapeHTML(u)}</option>`).join('');
       }
 
-      populateRegisteredUsers();
+      // loadUserList() ya sincroniza localStorage + globalStats/userTotals en un solo flujo sin sobrescribir el dropdown.
 
       // Utility: Fetch with Timeout
       async function fetchWithTimeout(resource, options = {}) {
@@ -598,23 +627,55 @@
         }
       }
 
-      // Actualizar indicador de puntos cuando se selecciona usuario
+      // Actualizar indicador de puntos en vivo (caché local inmediato + consulta fresca 1 doc en Firestore con debounce)
+      let _ptsFetchTimer = null;
+      const _cloudPtsCache = new Map();
       function updatePointsIndicator() {
         const usuarioEl = document.getElementById('usuario');
-        const usuarioText = (usuarioEl.value || '').trim().replace(/^@/, '');
+        const usuarioText = (usuarioEl && usuarioEl.value || '').trim().replace(/^@/, '');
         const usuarioSel = (usuarioSelect?.value || '').trim().replace(/^@/, '');
         const usuario = usuarioText || usuarioSel;
-        
+
         const pointsIndicator = document.getElementById('user-points-indicator');
         const pointsValue = document.getElementById('header-points');
-        
-        if (usuario) {
-          const data = getGamificationData(usuario);
-          pointsValue.textContent = data.points;
-          pointsIndicator.style.display = 'flex';
-        } else {
+        if (!pointsIndicator || !pointsValue) return;
+
+        if (!usuario) {
           pointsIndicator.style.display = 'none';
+          return;
         }
+
+        const normKey = usuario.toLowerCase();
+        const cached = _cloudPtsCache.get(normKey);
+        if (cached && (Date.now() - cached.ts) < 30000) {
+          pointsValue.textContent = cached.points.toLocaleString('es-MX');
+          pointsIndicator.style.display = 'flex';
+          return;
+        }
+
+        // Mostrar valor local al instante mientras se consulta el saldo real en Firestore
+        try {
+          const localData = typeof getGamificationData === 'function' ? getGamificationData(usuario) : null;
+          if (localData && typeof localData.points === 'number') {
+            pointsValue.textContent = Math.max(0, Math.floor(localData.points)).toLocaleString('es-MX');
+            pointsIndicator.style.display = 'flex';
+          }
+        } catch (_) {}
+
+        if (!db) return;
+        clearTimeout(_ptsFetchTimer);
+        _ptsFetchTimer = setTimeout(async () => {
+          try {
+            const snap = await db.collection('userStats').doc(normKey).get();
+            const pts = snap.exists ? Math.max(0, Math.floor(Number((snap.data() || {}).totalPoints || 0))) : 0;
+            _cloudPtsCache.set(normKey, { ts: Date.now(), points: pts });
+            const activeUserNow = ((usuarioEl && usuarioEl.value) || (usuarioSelect && usuarioSelect.value) || '').trim().replace(/^@/, '').toLowerCase();
+            if (activeUserNow === normKey) {
+              pointsValue.textContent = pts.toLocaleString('es-MX');
+              pointsIndicator.style.display = 'flex';
+            }
+          } catch (_) {}
+        }, 350);
       }
 
       // Función para limpiar el formulario y los metadatos de forma segura

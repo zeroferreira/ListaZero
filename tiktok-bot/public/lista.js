@@ -2257,10 +2257,20 @@
             : '';
 
           const selectedBadge = typeof window.getSelectedBadgeFor === 'function' ? window.getSelectedBadgeFor(it.usuario) : '';
+          const customBadgeCfg = (selectedBadge === 'custom' && typeof window.getCustomBadgeFor === 'function')
+            ? window.getCustomBadgeFor(it.usuario)
+            : null;
           if (selectedBadge) {
-            li.classList.remove('superfan', 'vip', 'z0-vip', 'donador', 'z0-fan', 'z0-platino', 'donador-oro', 'donador-plata', 'donador-bronce');
-            li.classList.add(selectedBadge);
+            li.classList.remove('superfan', 'vip', 'z0-vip', 'donador', 'z0-fan', 'z0-platino', 'donador-oro', 'donador-plata', 'donador-bronce', 'has-custom-badge');
+            if (selectedBadge === 'custom' && customBadgeCfg) {
+              li.classList.add('has-custom-badge');
+            } else if (selectedBadge !== 'custom') {
+              li.classList.add(selectedBadge);
+            }
           }
+          const customBadgeHtml = customBadgeCfg && typeof window.renderCustomBadgeChipHtml === 'function'
+            ? window.renderCustomBadgeChipHtml(customBadgeCfg)
+            : '';
 
           // Verificar si la canción está marcada como reproducida
           const currentDay = document.getElementById('day-select')?.value || '';
@@ -2291,7 +2301,7 @@
             <span class="col col-time-usuario usuario">
                <div class="time-text">${it.hora || ''}</div>
                <div class="user-text-row">
-                  <span class="uname-text">${cleanUser}</span>
+                  <span class="uname-text">${cleanUser}</span>${customBadgeHtml}
                   ${rewardIconHtml}
                </div>
             </span>
@@ -2307,7 +2317,7 @@
             <span class="col col-cancion-artista">
               <div class="line-with-copy mobile-user-row">
                  <div class="usuario-line usuario">
-                   ${cleanUser}
+                   ${cleanUser}${customBadgeHtml}
                    ${rewardIconHtml}
                  </div>
               </div>
@@ -3883,7 +3893,7 @@
           });
           if (daySelect.value) subscribeSolicitudesForDay(daySelect.value);
           if (typeof window.applySelectedBadgeToAll === 'function') window.applySelectedBadgeToAll();
-          refreshBadgeSelectUI();
+          if (typeof window.refreshBadgeSelectUI === 'function') window.refreshBadgeSelectUI();
           try { renderVipHierarchyIfOpen(); } catch (_) { }
         }, (err) => console.error('❌ Error suscripción Superfan:', err));
       }
@@ -3944,7 +3954,7 @@
 
           if (daySelect.value) subscribeSolicitudesForDay(daySelect.value);
           if (typeof window.applySelectedBadgeToAll === 'function') window.applySelectedBadgeToAll();
-          refreshBadgeSelectUI();
+          if (typeof window.refreshBadgeSelectUI === 'function') window.refreshBadgeSelectUI();
           try { renderVipHierarchyIfOpen(); } catch (_) { }
         }, (err) => {
           console.error('❌ Error suscripción VIP:', err);
@@ -3990,7 +4000,7 @@
 
           if (daySelect.value) subscribeSolicitudesForDay(daySelect.value);
           if (typeof window.applySelectedBadgeToAll === 'function') window.applySelectedBadgeToAll();
-          refreshBadgeSelectUI();
+          if (typeof window.refreshBadgeSelectUI === 'function') window.refreshBadgeSelectUI();
           try { renderVipHierarchyIfOpen(); } catch (_) { }
         }, (err) => {
           console.error('❌ Error suscripción Z0-VIP:', err);
@@ -4049,7 +4059,7 @@
 
           if (daySelect.value) subscribeSolicitudesForDay(daySelect.value);
           if (typeof window.applySelectedBadgeToAll === 'function') window.applySelectedBadgeToAll();
-          refreshBadgeSelectUI();
+          if (typeof window.refreshBadgeSelectUI === 'function') window.refreshBadgeSelectUI();
           try { renderVipHierarchyIfOpen(); } catch (_) { }
         }, (err) => {
           console.error('❌ Error suscripción Donadores:', err);
@@ -4089,7 +4099,7 @@
 
           if (daySelect.value) subscribeSolicitudesForDay(daySelect.value);
           if (typeof window.applySelectedBadgeToAll === 'function') window.applySelectedBadgeToAll();
-          refreshBadgeSelectUI();
+          if (typeof window.refreshBadgeSelectUI === 'function') window.refreshBadgeSelectUI();
           try { renderVipHierarchyIfOpen(); } catch (_) { }
         }, (err) => { console.error('❌ Error suscripción z0-Fan:', err); });
       }
@@ -4127,7 +4137,7 @@
 
           if (daySelect.value) subscribeSolicitudesForDay(daySelect.value);
           if (typeof window.applySelectedBadgeToAll === 'function') window.applySelectedBadgeToAll();
-          refreshBadgeSelectUI();
+          if (typeof window.refreshBadgeSelectUI === 'function') window.refreshBadgeSelectUI();
           try { renderVipHierarchyIfOpen(); } catch (_) { }
         }, (err) => { console.error('❌ Error suscripción z0-Platino:', err); });
       }
@@ -4168,8 +4178,9 @@
 
               window.playedSongsCache[day] = firebaseSongs;
 
-              // Actualizar interfaz visual
+              // Actualizar interfaz visual y la banda de estadísticas
               updatePlayedSongsUI(day, firebaseSongs, firebaseSkipped);
+              try { if (typeof window.refreshStatsTicker === 'function') window.refreshStatsTicker(); } catch (_) { }
 
             } catch (error) {
               console.error('Error procesando actualización de canciones reproducidas:', error);
@@ -4320,49 +4331,12 @@
       }
 
       function updateStatsTickerFromItems(items) {
-        const el = document.querySelector('#stats-ticker .ticker-content');
-        if (!el) return;
-        if (el.getAttribute('data-react-root') === 'true') return;
-        const s = computeDayStatsFromItems(items);
-        function fmt(x) { return x && x.length ? x : 'N/D'; }
-        const top3Txt = Array.isArray(s.topArtists3) && s.topArtists3.length ? s.topArtists3.join(', ') : 'N/D';
-        const usersTop3Txt = Array.isArray(s.topUsers3) && s.topUsers3.length ? s.topUsers3.join(', ') : 'N/D';
-        const latest = getLatestNonTestItem(items);
-        const latestTxt = latest ? (String(latest.cancion || '').trim() + (latest.artista ? ' — ' + String(latest.artista).trim() : '')) : 'N/D';
-        const daySel = String(document.getElementById('day-select')?.value || '').trim();
-        const now = new Date();
-        const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const dayLabel = daySel ? (daySel === todayKey ? 'HOY' : daySel) : 'HOY';
-        const dayText = '📅 <strong>' + dayLabel + '</strong>' +
-          ' • <strong>🎵 Última canción solicitada:</strong> ' + fmt(latestTxt) +
-          ' • <strong>🎵 Canción más pedida:</strong> ' + fmt(s.topSong) + ' (' + (s.topSongCount || 0) + ')' +
-          ' • <strong>🎤 Artista más pedido:</strong> ' + fmt(s.topArtist) + ' (' + (s.topArtistCount || 0) + ')' +
-          ' • <strong>▶️ Reproducidas:</strong> ' + (s.played || 0) +
-          ' • <strong>👥 Top 3 usuarios:</strong> ' + usersTop3Txt +
-          ' • <strong>🎤 Top 3 artistas:</strong> ' + top3Txt +
-          ' • <strong>📝 Solicitudes:</strong> ' + (s.total || 0) +
-          ' • <strong>⭐ VIP:</strong> ' + (s.vip || 0) +
-          ' • <strong>👑 z0Vip:</strong> ' + (s.z0vip || 0);
-        const g = window.__globalStats || { topSong: 'N/D', topSongCount: 0, topArtist: 'N/D', topArtistCount: 0, topArtists3: [], topUsers3: [], topPoints3: [], topGenre: 'N/D', topLiker: 'N/D', topLikerCount: 0, total: 0 };
-        function fmtG(x) { return x && x.length ? x : 'N/D'; }
-        const top3TxtGlobal = Array.isArray(g.topArtists3) && g.topArtists3.length ? g.topArtists3.join(', ') : 'N/D';
-        const usersTop3TxtGlobal = Array.isArray(g.topUsers3) && g.topUsers3.length ? g.topUsers3.join(', ') : 'N/D';
-        let avgTxtGlobal = 'N/D';
-        if (typeof window.__globalTotalSolicitudes === 'number' && typeof window.__globalDistinctUsers === 'number' && window.__globalDistinctUsers > 0) {
-          avgTxtGlobal = (window.__globalTotalSolicitudes / window.__globalDistinctUsers).toFixed(1);
+        if (Array.isArray(items)) {
+          window.__allDayItems = items;
         }
-        const globalText = '<strong>HISTORIA:</strong>' +
-          ' • <strong>🎵 Canción más pedida:</strong> ' + fmtG(g.topSong) + (typeof g.topSongCount === 'number' ? ' (' + g.topSongCount + ')' : '') +
-          ' • <strong>🎤 Artista más pedido:</strong> ' + fmtG(g.topArtist) + (typeof g.topArtistCount === 'number' ? ' (' + g.topArtistCount + ')' : '') +
-          ' • <strong>👥 Top 3 usuarios:</strong> ' + usersTop3TxtGlobal +
-          ' • <strong>🏆 Top Puntos:</strong> ' + (Array.isArray(g.topPoints3) && g.topPoints3.length ? g.topPoints3.join(', ') : 'N/D') +
-          ' • <strong>🎤 Top 3 artistas:</strong> ' + top3TxtGlobal +
-          ' • <strong>🎹 Género Top:</strong> ' + fmtG(g.topGenre || 'N/D') +
-          ' • <strong>❤️ Top Liker:</strong> ' + fmtG(g.topLiker) + (g.topLikerCount ? ' (' + g.topLikerCount + ')' : '') +
-          ' • <strong>📊 Total solicitudes:</strong> ' + (g.total || 0) +
-          ' • <strong>📈 Promedio por usuario:</strong> ' + avgTxtGlobal;
-        const sep = '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;';
-        el.innerHTML = dayText + sep + globalText;
+        if (typeof updateStatsTicker === 'function') {
+          updateStatsTicker();
+        }
       }
 
       function updateModernWidgetPure() {
@@ -5325,32 +5299,32 @@ function shouldShowStatsTicker() {
     }
 
     function computeDayStatsForTicker(items) {
-      const songCount = {}; const artistCount = {}; const userCount = {}; const genreCount = {}; const artistOriginal = {}; const userOriginal = {};
+      const songCount = {}; const artistCount = {}; const userCount = {}; const genreCount = {};
+      const songOriginal = {}; const artistOriginal = {}; const userOriginal = {}; const genreOriginal = {};
       let totalCount = 0;
 
       // 1. Contar TODOS los elementos del día (items ya incluye pendientes y reproducidas)
       for (let i = 0; i < (items || []).length; i++) {
         const it = items[i] || {};
         if (isTestRequestForTicker(it)) continue;
-        processItemForStats(it, songCount, artistCount, userCount, genreCount, artistOriginal, userOriginal);
+        processItemForStats(it);
         totalCount++;
       }
 
-      // 2. Contar elementos ya reproducidos del día actual (playedSongs) solo para la métrica "Reproducidas"
       const day = String(document.getElementById('day-select')?.value || '').trim();
-      const playedMap = getLocalPlayedMapForTicker();
-      const playedTodayIds = Array.isArray(playedMap[day]) ? playedMap[day] : [];
 
-      function processItemForStats(it, songCount, artistCount, userCount, genreCount, artistOriginal, userOriginal) {
+      function processItemForStats(it) {
         const uNorm = normalizeUserForTicker(it.usuario);
         const song = normalizeKeyTextForTicker(it.cancion);
         const artist = normalizeKeyTextForTicker(it.artista);
         const user = uNorm;
-        // Compatibilidad: 'genre' (nuevo) o 'genero' (posible antiguo)
-        const genre = normalizeKeyTextForTicker(it.genre || it.genero);
+        const genreRaw = String(it.genre || it.genero || '').trim();
+        const genre = normalizeKeyTextForTicker(genreRaw);
 
-        // Filtros de calidad estrictos
-        if (song && song.length > 1 && song !== 'undefined' && song !== 'null') songCount[song] = (songCount[song] || 0) + 1;
+        if (song && song.length > 1 && song !== 'undefined' && song !== 'null') {
+          songCount[song] = (songCount[song] || 0) + 1;
+          if (!songOriginal[song]) songOriginal[song] = String(it.cancion || '').trim();
+        }
 
         if (artist && artist.length > 1 && artist !== 'undefined' && artist !== 'null') {
           artistCount[artist] = (artistCount[artist] || 0) + 1;
@@ -5362,21 +5336,22 @@ function shouldShowStatsTicker() {
           if (!userOriginal[user]) userOriginal[user] = String(it.usuario || '').trim();
         }
 
-        if (genre) genreCount[genre] = (genreCount[genre] || 0) + 1;
+        if (genre && genre !== 'n/d' && genre !== 'undefined' && genre !== 'null') {
+          genreCount[genre] = (genreCount[genre] || 0) + 1;
+          if (!genreOriginal[genre]) genreOriginal[genre] = genreRaw;
+        }
       }
 
       function top(map) { let k = ''; let v = 0; for (const key in map) { const val = map[key]; if (val > v) { v = val; k = key; } else if (val === v && (!k || key.localeCompare(k) < 0)) { k = key; } } return k; }
 
-      const played = getLocalPlayedMapForTicker();
-      const skipped = getLocalSkippedMapForTicker();
-      const playedArr = Array.isArray(played[day]) ? played[day] : [];
-      const skippedArr = Array.isArray(skipped[day]) ? skipped[day] : [];
+      const playedLocal = getLocalPlayedMapForTicker();
+      const skippedLocal = getLocalSkippedMapForTicker();
+      const playedArr = (window.playedSongsCache && Array.isArray(window.playedSongsCache[day]))
+        ? window.playedSongsCache[day]
+        : (Array.isArray(playedLocal[day]) ? playedLocal[day] : []);
+      const skippedArr = Array.isArray(skippedLocal[day]) ? skippedLocal[day] : [];
       const skippedSet = new Set(skippedArr.map(x => String(x || '')));
       const playedCount = playedArr.filter(x => !skippedSet.has(String(x || ''))).length;
-
-      // Ajustar total para incluir reproducidas si no estaban
-      // (Aproximación simple: items.length + playedCount)
-      // O mejor, confiar en los contadores agregados
 
       let vipRequests = 0; let z0VipRequests = 0;
       for (let i = 0; i < (items || []).length; i++) {
@@ -5404,14 +5379,14 @@ function shouldShowStatsTicker() {
         .map(it => `${it.o} (${it.c})`);
 
       return {
-        topSong: ts,
+        topSong: ts ? (songOriginal[ts] || ts) : '',
         topSongCount: ts ? (songCount[ts] || 0) : 0,
-        topArtist: ta,
+        topArtist: ta ? (artistOriginal[ta] || ta) : '',
         topArtistCount: ta ? (artistCount[ta] || 0) : 0,
         topArtists3: artistTop3,
         topUsers3: usersTop3,
-        topGenre: tg,
-        total: totalCount, // FIX: items ya incluye todas las solicitudes del día
+        topGenre: tg ? (genreOriginal[tg] || tg.replace(/\b\w/g, l => l.toUpperCase())) : '',
+        total: totalCount,
         played: playedCount,
         vip: vipRequests,
         z0vip: z0VipRequests
@@ -5522,33 +5497,45 @@ function shouldShowStatsTicker() {
       const el = document.querySelector('#stats-ticker .ticker-content');
       if (!el) return;
       if (el.getAttribute('data-react-root') === 'true') return;
-      function fmt(x) { return x && x.length ? x : 'N/D'; }
-      const items = window.__allDayItems || window.__dayItems || []; // NUEVO: Usar items sin filtrar
-      const g = window.__globalStats || { topSong: 'N/D', topSongCount: 0, topArtist: 'N/D', topArtistCount: 0, topArtists3: [], topUsers3: [], topPoints3: [], topGenre: 'N/D', topLiker: 'N/D', topLikerCount: 0, total: 0 };
-      const top3Txt = Array.isArray(g.topArtists3) && g.topArtists3.length ? g.topArtists3.join(', ') : 'N/D';
-      const usersTop3Txt = Array.isArray(g.topUsers3) && g.topUsers3.length ? g.topUsers3.join(', ') : 'N/D';
+      const escT = (s) => String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+      const fmt = (x) => (x && String(x).trim().length) ? escT(String(x).trim()) : 'N/D';
+      const fmtNum = (n) => Number(n || 0).toLocaleString('es-MX');
+
+      const items = window.__allDayItems || window.__dayItems || [];
+      const g = window.__globalStats || { topSong: 'N/D', topSongCount: 0, topArtist: 'N/D', topArtistCount: 0, topArtists3: [], topUsers3: [], topPoints3: [], topGenre: 'N/D', topLiker: 'N/D', topLikerCount: 0, sessionTopLiker: 'N/D', sessionTopLikerCount: 0, total: 0 };
+      const top3Txt = Array.isArray(g.topArtists3) && g.topArtists3.length ? g.topArtists3.slice(0, 3).map(escT).join(', ') : 'N/D';
+      const usersTop3Txt = Array.isArray(g.topUsers3) && g.topUsers3.length ? g.topUsers3.slice(0, 3).map(escT).join(', ') : 'N/D';
+      const pointsTop3Txt = Array.isArray(g.topPoints3) && g.topPoints3.length ? g.topPoints3.slice(0, 3).map(escT).join(', ') : 'N/D';
 
       let dayText = '';
       try {
         const daySel = String(document.getElementById('day-select')?.value || '').trim();
         const now = new Date();
         const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const dayLabel = daySel ? (daySel === todayKey ? 'HOY' : daySel) : 'HOY';
+        const isTodayView = !daySel || daySel === todayKey;
+        const dayLabel = isTodayView ? 'HOY' : escT(daySel);
         const ds = computeDayStatsForTicker(items);
-        const top3TxtDay = Array.isArray(ds.topArtists3) && ds.topArtists3.length ? ds.topArtists3.join(', ') : 'N/D';
-        const usersTop3TxtDay = Array.isArray(ds.topUsers3) && ds.topUsers3.length ? ds.topUsers3.join(', ') : 'N/D';
+        const top3TxtDay = Array.isArray(ds.topArtists3) && ds.topArtists3.length ? ds.topArtists3.slice(0, 3).map(escT).join(', ') : 'N/D';
+        const usersTop3TxtDay = Array.isArray(ds.topUsers3) && ds.topUsers3.length ? ds.topUsers3.slice(0, 3).map(escT).join(', ') : 'N/D';
         const latest = (typeof window.getLatestNonTestItem === 'function') ? window.getLatestNonTestItem(items) : getLatestNonTestItemForTicker(items);
         const latestTxt = latest ? (String(latest.cancion || '').trim() + (latest.artista ? ' — ' + String(latest.artista).trim() : '')) : 'N/D';
+        const sessionLikerChunk = isTodayView && g.sessionTopLiker && g.sessionTopLiker !== 'N/D'
+          ? (' • <strong>❤️ Top Liker (Live):</strong> ' + fmt(g.sessionTopLiker) + (g.sessionTopLikerCount ? ' (' + fmtNum(g.sessionTopLikerCount) + ')' : ''))
+          : '';
         dayText = '📅 <strong>' + dayLabel + '</strong>' +
-          ' • <strong>🎵 Última canción solicitada:</strong> ' + fmt(latestTxt) +
-          ' • <strong>🎵 Canción más pedida:</strong> ' + fmt(ds.topSong) + ' (' + (ds.topSongCount || 0) + ')' +
-          ' • <strong>🎤 Artista más pedido:</strong> ' + fmt(ds.topArtist) + ' (' + (ds.topArtistCount || 0) + ')' +
-          ' • <strong>🎹 Género Top:</strong> ' + fmt(ds.topGenre || 'N/D') + // Nuevo
-          ' • <strong>▶️ Reproducidas:</strong> ' + (ds.played || 0) +
+          ' • <strong>🎵 Última canción:</strong> ' + fmt(latestTxt) +
+          ' • <strong>🎵 Más pedida:</strong> ' + fmt(ds.topSong) + (ds.topSongCount ? ' (' + fmtNum(ds.topSongCount) + ')' : '') +
+          ' • <strong>🎤 Artista Top:</strong> ' + fmt(ds.topArtist) + (ds.topArtistCount ? ' (' + fmtNum(ds.topArtistCount) + ')' : '') +
+          (ds.topGenre ? (' • <strong>🎹 Género Top:</strong> ' + fmt(ds.topGenre)) : '') +
+          ' • <strong>▶️ Reproducidas:</strong> ' + fmtNum(ds.played || 0) +
           ' • <strong>👥 Top 3 usuarios:</strong> ' + usersTop3TxtDay +
           ' • <strong>🎤 Top 3 artistas:</strong> ' + top3TxtDay +
-          ' • <strong>❤️ Top Liker:</strong> ' + fmt(g.sessionTopLiker) + (g.sessionTopLikerCount ? ' (' + g.sessionTopLikerCount + ')' : '') +
-          ' • <strong>📝 Solicitudes:</strong> ' + (ds.total || 0);
+          sessionLikerChunk +
+          ' • <strong>📝 Solicitudes:</strong> ' + fmtNum(ds.total || 0);
       } catch (_) { }
 
       let avgTxt = 'N/D';
@@ -5556,14 +5543,14 @@ function shouldShowStatsTicker() {
         avgTxt = (window.__globalTotalSolicitudes / window.__globalDistinctUsers).toFixed(1);
       }
       const globalText = '<strong>HISTORIA:</strong>' +
-        ' • <strong>🎵 Canción más pedida:</strong> ' + fmt(g.topSong) + (typeof g.topSongCount === 'number' ? ' (' + g.topSongCount + ')' : '') +
-        ' • <strong>🎤 Artista más pedido:</strong> ' + fmt(g.topArtist) + (typeof g.topArtistCount === 'number' ? ' (' + g.topArtistCount + ')' : '') +
+        ' • <strong>🎵 Canción más pedida:</strong> ' + fmt(g.topSong) + (g.topSongCount ? ' (' + fmtNum(g.topSongCount) + ')' : '') +
+        ' • <strong>🎤 Artista más pedido:</strong> ' + fmt(g.topArtist) + (g.topArtistCount ? ' (' + fmtNum(g.topArtistCount) + ')' : '') +
         ' • <strong>👥 Top 3 usuarios:</strong> ' + usersTop3Txt +
-        ' • <strong>🏆 Top Puntos:</strong> ' + (Array.isArray(g.topPoints3) && g.topPoints3.length ? g.topPoints3.join(', ') : 'N/D') +
+        ' • <strong>🏆 Top 3 Puntos:</strong> ' + pointsTop3Txt +
         ' • <strong>🎤 Top 3 artistas:</strong> ' + top3Txt +
         ' • <strong>🎹 Género Top:</strong> ' + fmt(g.topGenre || 'N/D') +
-        ' • <strong>❤️ Top Liker:</strong> ' + fmt(g.topLiker) + (g.topLikerCount ? ' (' + g.topLikerCount + ')' : '') +
-        ' • <strong>📊 Total solicitudes:</strong> ' + (g.total || 0) +
+        ' • <strong>❤️ Top Liker:</strong> ' + fmt(g.topLiker) + (g.topLikerCount ? ' (' + fmtNum(g.topLikerCount) + ')' : '') +
+        ' • <strong>📊 Total solicitudes:</strong> ' + fmtNum(g.total || 0) +
         ' • <strong>📈 Promedio por usuario:</strong> ' + avgTxt;
       const sep2 = '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;';
       el.innerHTML = (dayText ? (dayText + sep2) : '') + globalText;
@@ -5580,33 +5567,65 @@ function shouldShowStatsTicker() {
       if (window.__statsTickerUnsub) { try { window.__statsTickerUnsub(); } catch (_) { } }
       const dbRef = window.db;
 
-      // FIX: Leer de 'globalStats/general' para consistencia entre usuarios
+      const parseTopEntry = (entry) => {
+        const s = String(entry || '').trim();
+        if (!s) return { name: 'N/D', count: 0 };
+        const m = s.match(/^(.*)\((\d+)\)\s*$/);
+        if (m) return { name: m[1].trim() || 'N/D', count: Number(m[2] || 0) };
+        return { name: s, count: 0 };
+      };
+
+      // Leer de 'globalStats/general' para consistencia entre usuarios
       const docRef = dbRef.collection('globalStats').doc('general');
       const setFromData = (data) => {
+        const artistsFull = Array.isArray(data.topArtistsFull) ? data.topArtistsFull : [];
+        const artistsRaw = Array.isArray(data.topArtists) ? data.topArtists : [];
+        const usersFull = Array.isArray(data.topUsersFull) ? data.topUsersFull : [];
+        const usersRaw = Array.isArray(data.topUsers) ? data.topUsers : [];
+        const pointsRaw = Array.isArray(data.topPoints3) && data.topPoints3.length
+          ? data.topPoints3
+          : (Array.isArray(data.topPoints10) ? data.topPoints10 : []);
+
+        const topArtistObj = artistsFull[0]
+          ? { name: String(artistsFull[0].name || 'N/D').trim(), count: Number(artistsFull[0].count || 0) }
+          : parseTopEntry(artistsRaw[0]);
+        const topUserObj = usersFull[0]
+          ? { name: String(usersFull[0].name || 'N/D').trim(), count: Number(usersFull[0].count || 0) }
+          : parseTopEntry(usersRaw[0]);
+
+        const topArtists3 = artistsFull.length
+          ? artistsFull.slice(0, 3).map(it => `${it.name} (${it.count})`)
+          : artistsRaw.slice(0, 3);
+        const topUsers3 = usersFull.length
+          ? usersFull.slice(0, 3).map(it => `${it.name} (${it.count})`)
+          : usersRaw.slice(0, 3);
+        const topPoints3 = pointsRaw.slice(0, 3);
+
         window.__globalStats = {
           topSong: data.topSong || 'N/D',
-          topSongCount: data.topSongCount || 0,
-          topArtist: (data.topArtists && data.topArtists[0]) ? data.topArtists[0].split('(')[0].trim() : 'N/D',
-          topArtistCount: (data.topArtists && data.topArtists[0]) ? parseInt(data.topArtists[0].match(/\((\d+)\)/)?.[1] || 0) : 0,
-          topArtists3: data.topArtists || [],
-          topUser: (data.topUsers && data.topUsers[0]) ? data.topUsers[0].split('(')[0].trim() : 'N/D',
-          topUsers3: data.topUsers || [],
-          topPoints3: data.topPoints3 || [],
-          total: data.totalRequests || 0,
+          topSongCount: Number(data.topSongCount || 0),
+          topArtist: topArtistObj.name || 'N/D',
+          topArtistCount: topArtistObj.count || 0,
+          topArtists3,
+          topUser: topUserObj.name || 'N/D',
+          topUsers3,
+          topPoints3,
+          total: Number(data.totalRequests || 0),
           topLiker: (data.topLiker || 'N/D'),
-          topLikerCount: (data.topLikerCount || 0),
+          topLikerCount: Number(data.topLikerCount || 0),
           sessionTopLiker: (data.sessionTopLiker || 'N/D'),
-          sessionTopLikerCount: (data.sessionTopLikerCount || 0),
+          sessionTopLikerCount: Number(data.sessionTopLikerCount || 0),
           topGenre: (data.topGenre || 'N/D'),
-          topGenreCount: (data.topGenreCount || 0)
+          topGenreCount: Number(data.topGenreCount || 0)
         };
         window.__globalGenreTop = data.topGenre || 'N/D';
-        window.__globalTopPointsUsers = Array.isArray(data.topPoints3) ? data.topPoints3 : [];
-        window.__globalDistinctUsers = Number(data.distinctUsers || 0) || (data.topUsers ? data.topUsers.length : 0);
-        window.__globalTotalSolicitudes = data.totalRequests || 0;
+        window.__globalTopPointsUsers = topPoints3;
+        window.__globalDistinctUsers = Number(data.distinctUsers || 0) || usersRaw.length;
+        window.__globalTotalSolicitudes = Number(data.totalRequests || 0);
       };
-      const setUnavailable = () => {
-        window.__globalStats = { topSong: 'N/D', topSongCount: 0, topArtist: 'N/D', topArtistCount: 0, topArtists3: [], topUsers3: [], topPoints3: [], topLiker: 'N/D', topLikerCount: 0, sessionTopLiker: 'N/D', sessionTopLikerCount: 0, total: 0 };
+      const setUnavailableIfEmpty = () => {
+        if (window.__globalStats && Number(window.__globalStats.total || 0) > 0) return;
+        window.__globalStats = { topSong: 'N/D', topSongCount: 0, topArtist: 'N/D', topArtistCount: 0, topArtists3: [], topUsers3: [], topPoints3: [], topGenre: 'N/D', topLiker: 'N/D', topLikerCount: 0, sessionTopLiker: 'N/D', sessionTopLikerCount: 0, total: 0 };
         window.__globalGenreTop = 'N/D';
         window.__globalTopPointsUsers = [];
         window.__globalDistinctUsers = 0;
@@ -5614,26 +5633,25 @@ function shouldShowStatsTicker() {
       };
 
       try {
-        docRef.get({ source: 'server' }).then((doc) => {
+        docRef.get().then((doc) => {
           if (doc && doc.exists) setFromData(doc.data() || {});
-          else setUnavailable();
+          else setUnavailableIfEmpty();
           refreshStatsTicker();
         }).catch(() => {
-          setUnavailable();
+          setUnavailableIfEmpty();
           refreshStatsTicker();
         });
       } catch (_) {
-        setUnavailable();
+        setUnavailableIfEmpty();
         refreshStatsTicker();
       }
 
-      window.__statsTickerUnsub = docRef.onSnapshot({ includeMetadataChanges: true }, (doc) => {
+      window.__statsTickerUnsub = docRef.onSnapshot((doc) => {
         if (!doc || !doc.exists) return;
-        if (doc.metadata && doc.metadata.fromCache) return;
         setFromData(doc.data() || {});
         refreshStatsTicker();
       }, () => {
-        setUnavailable();
+        setUnavailableIfEmpty();
         refreshStatsTicker();
       });
     }
@@ -6557,33 +6575,58 @@ function shouldShowStatsTicker() {
           document.getElementById('today-songs').textContent = '...';
           document.getElementById('top-genre-name').textContent = '...';
 
-          // NUEVO: En lugar de recalcular 3,000 registros, leemos la fuente de verdad ya limpia
+          // Fecha local YYYY-MM-DD (evita desfase UTC después de las 6pm hora México)
+          const nowLocal = new Date();
+          const localToday = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+
+          // Leemos la fuente de verdad consolidada (1 lectura)
           const statsDoc = await db.collection('globalStats').doc('general').get();
           if (!statsDoc.exists) {
-            // Si no existe, forzar un recálculo (solo la primera vez)
             if (typeof calculateAndSaveGlobalStats === 'function') {
               await calculateAndSaveGlobalStats();
-              return calculateStats(); // Reintentar lectura
+              return calculateStats();
             }
             throw new Error("No hay estadísticas globales disponibles.");
           }
 
           const data = statsDoc.data() || {};
-          
-          // Si faltan los nuevos campos (migración), forzamos un recálculo rápido
+
+          // Si faltan campos clave (migración), intentar recálculo solo si es Admin
           if (data.distinctArtists === undefined || data.totalTodayRequests === undefined) {
             if (typeof calculateAndSaveGlobalStats === 'function') {
-              console.log("⚠️ Faltan campos de estadísticas (migración), recalculando...");
-              await calculateAndSaveGlobalStats();
-              return calculateStats(); 
+              const isAdm = localStorage.getItem('isAdminAuthenticated') === 'true' || localStorage.getItem('isAdminMode') === 'true';
+              if (isAdm) {
+                console.log("⚠️ Faltan campos de estadísticas (migración), recalculando...");
+                await calculateAndSaveGlobalStats();
+                return calculateStats();
+              }
             }
           }
 
+          // Calcular "Canciones hoy" en tiempo real sin depender de que un Admin haya presionado "Recalcular" hoy
+          let liveTodayCount = null;
+          try {
+            const selectedDay = String(document.getElementById('day-select')?.value || '').trim();
+            if (selectedDay === localToday && Array.isArray(window.__allDayItems)) {
+              liveTodayCount = window.__allDayItems.filter(it => !isTestRequestForStats(it)).length;
+            } else {
+              const todaySnap = await db.collection('solicitudes').where('day', '==', localToday).get();
+              let cnt = 0;
+              todaySnap.forEach(d => {
+                const it = d.data() || {};
+                if (!isTestRequestForStats(it)) cnt++;
+              });
+              liveTodayCount = cnt;
+            }
+          } catch (_) {
+            liveTodayCount = (data.todayDate === localToday) ? Number(data.totalTodayRequests || 0) : 0;
+          }
+
           // Actualizar UI con la fuente de verdad consolidada
-          document.getElementById('total-songs').textContent = data.totalRequests || 0;
-          document.getElementById('total-users').textContent = data.distinctUsers || 0;
-          document.getElementById('total-artists').textContent = data.distinctArtists || 0;
-          document.getElementById('today-songs').textContent = data.totalTodayRequests || 0;
+          document.getElementById('total-songs').textContent = Number(data.totalRequests || 0).toLocaleString('es-MX');
+          document.getElementById('total-users').textContent = Number(data.distinctUsers || 0).toLocaleString('es-MX');
+          document.getElementById('total-artists').textContent = Number(data.distinctArtists || 0).toLocaleString('es-MX');
+          document.getElementById('today-songs').textContent = Number(liveTodayCount !== null ? liveTodayCount : (data.totalTodayRequests || 0)).toLocaleString('es-MX');
           document.getElementById('top-genre-name').textContent = data.topGenre || 'N/D';
 
           // Renderizar listas desde los campos 'Full'
@@ -6594,7 +6637,6 @@ function shouldShowStatsTicker() {
 
         } catch (error) {
           console.error('Error cargando estadísticas desde globalStats:', error);
-          // Fallback a indicador de error
           ['top-songs-list', 'top-artists-list', 'top-users-list', 'top-genres-list'].forEach(id => {
             const container = document.getElementById(id);
             if (container) container.innerHTML = '<div class="stats-item">Datos no sincronizados. Ejecuta "Recalcular" en el panel Admin.</div>';
@@ -6611,14 +6653,20 @@ function shouldShowStatsTicker() {
           return;
         }
 
+        const escHtml = (s) => String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
         // Soporte para formato objeto {name, count} o array [name, count]
         container.innerHTML = items.map((item, index) => {
-          const name = item.name || item[0] || 'N/D';
-          const count = item.count !== undefined ? item.count : (item[1] || 0);
+          const name = escHtml(item.name || item[0] || 'N/D');
+          const count = Number(item.count !== undefined ? item.count : (item[1] || 0));
           return `
             <div class="stats-item">
               <span class="stats-item-name">${index + 1}. ${name}</span>
-              <span class="stats-item-count">${count}</span>
+              <span class="stats-item-count">${count.toLocaleString('es-MX')}</span>
             </div>
           `;
         }).join('');
@@ -6963,12 +7011,20 @@ function shouldShowStatsTicker() {
       // Cerrar modales con Escape o click fuera
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-          if (!statsModal.hidden) statsModal.hidden = true;
-          if (!themeModal.hidden) themeModal.hidden = true;
+          if (statsModal && !statsModal.hidden) statsModal.hidden = true;
+          if (themeModal && !themeModal.hidden) themeModal.hidden = true;
           const vipHierarchyModal = document.getElementById('vip-hierarchy-modal');
           if (vipHierarchyModal && !vipHierarchyModal.hidden) vipHierarchyModal.hidden = true;
           const listTickerCfg = document.getElementById('stats-ticker-config-modal');
           if (listTickerCfg && !listTickerCfg.hidden) listTickerCfg.hidden = true;
+          const rewModal = document.getElementById('rewards-modal');
+          if (rewModal && !rewModal.hidden) rewModal.hidden = true;
+          const gamModal = document.getElementById('gamification-modal');
+          if (gamModal && !gamModal.hidden) gamModal.hidden = true;
+          const chgModal = document.getElementById('changelog-modal');
+          if (chgModal && !chgModal.hidden) chgModal.hidden = true;
+          const cbModal = document.getElementById('custom-badge-modal');
+          if (cbModal && !cbModal.hidden) cbModal.hidden = true;
         }
       });
 
@@ -6982,9 +7038,15 @@ function shouldShowStatsTicker() {
         const content = document.getElementById('vip-hierarchy-content');
         if (!content) return;
 
+        const escVip = (s) => String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
         const lists = window.__badgeUserLists || {};
         const getList = (k) => Array.isArray(lists[k]) ? lists[k].slice() : [];
-        const sortNames = (arr) => arr.map(x => String(x || '').trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
+        const sortNames = (arr) => arr.map(x => String(x || '').trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es')).map(escVip);
 
         const superfan = sortNames(getList('superfan'));
         const z0Platino = sortNames(getList('z0-platino'));
@@ -7022,6 +7084,9 @@ function shouldShowStatsTicker() {
       });
       vipHierarchyClose?.addEventListener('click', () => {
         if (vipHierarchyModal) vipHierarchyModal.hidden = true;
+      });
+      vipHierarchyModal?.addEventListener('click', (e) => {
+        if (e.target === vipHierarchyModal) vipHierarchyModal.hidden = true;
       });
 
 
@@ -7113,7 +7178,7 @@ function shouldShowStatsTicker() {
           '</div>',
           '<div class="points-card">',
           '<div class="points-title">🏅 Logros</div>',
-          '<div class="points-desc">Al desbloquear insignias sumas sus puntos. Ejemplo: Insignia "Maestro" +400.</div>',
+          '<div class="points-desc">Al desbloquear logros sumas sus puntos automáticamente (ej. "Maestro Musical" +200, "Leyenda Musical" +2,000).</div>',
           '</div>',
           '<div class="points-card">',
           '<div class="points-title">🔥 Rachas</div>',
@@ -7121,11 +7186,11 @@ function shouldShowStatsTicker() {
           '</div>',
           '<div class="points-card">',
           '<div class="points-title">🎰 Tragamonedas (!zr ludo)</div>',
-          '<div class="points-desc">Apuesta puntos en el chat con !zr ludo o !zr ludo [cantidad]. Tus ganancias y apuestas quedan registradas en tu ticket.</div>',
+          '<div class="points-desc">Apuesta puntos en el chat con !zr ludo (30 pts) o !zr ludo [10-500]. Multiplicadores hasta x25 (ZERO FM). <a href="comandos.html" style="color:#fde047; font-weight:700;">Ver tabla de premios →</a></div>',
           '</div>',
           '<div class="points-card">',
           '<div class="points-title">🎡 Ruleta (!zr ticket)</div>',
-          '<div class="points-desc">Compra espacios para la ruleta del live desde la web o con !zr ticket en el chat. Se desglosan aparte en tu historial.</div>',
+          '<div class="points-desc">Compra hasta 10 espacios por ruleta (+6% por espacio adicional, válido solo para 1 ruleta). <a href="comandos.html" style="color:#c4b5fd; font-weight:700;">Ver guía de comandos →</a></div>',
           '</div>',
           '</div>',
           `<p class="points-formula">Tu total = (Canciones × ${songPoints}) + (VIP × ${vipPoints}) + Likes + Regalos + Check-in + (Días × ${dailyPoints}) + Logros + Rachas ± Tragamonedas − Ruleta − Canjes.</p>`
@@ -8832,118 +8897,97 @@ function shouldShowStatsTicker() {
           const container = document.getElementById('favorite-genres-list');
           if (!container) return;
           const targetUser = typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : getCurrentUser();
-          async function normalizeExternalGenre(name, artist) {
-            const g = String(name || '').toLowerCase();
-            const a = String(artist || '').toLowerCase();
-            if (!g) return null;
-            if (g.includes('hip-hop') || g.includes('rap')) return 'Hip Hop';
-            if (g.includes('r&b') || g.includes('soul')) return 'R&B';
-            if (g.includes('electronic') || g.includes('dance')) return 'Electrónica';
-            if (g.includes('rock')) return 'Rock';
-            if (g.includes('indie')) return 'Indie';
-            if (g.includes('reggae')) return 'Reggae';
-            if (g.includes('latin')) {
-              const latinReggaeton = ['bad bunny', 'j balvin', 'daddy yankee', 'ozuna', 'anuel', 'karol g', 'maluma', 'nicky jam', 'sech', 'farruko', 'arcangel'];
-              const latinSalsa = ['marc anthony', 'la india', 'victor manuelle'];
-              const latinBachata = ['romeo santos', 'aventura', 'prince royce'];
-              const latinCumbia = ['los ángeles azules', 'angeles azules', 'grupo 5'];
-              const latinRegional = ['grupo firme', 'peso pluma', 'fuerza regida', 'carin león', 'natanael cano', 'marca mp', 'christian nodal'];
-              if (latinReggaeton.some(n => a.includes(n))) return 'Reggaeton';
-              if (latinSalsa.some(n => a.includes(n))) return 'Salsa';
-              if (latinBachata.some(n => a.includes(n))) return 'Bachata';
-              if (latinCumbia.some(n => a.includes(n))) return 'Cumbia';
-              if (latinRegional.some(n => a.includes(n))) return 'Regional';
-              return 'Latino';
-            }
-            if (g.includes('pop')) return 'Pop';
-            return null;
+          const norm = (x) => String(x || '').trim().replace(/^@/, '').toLowerCase();
+          const cacheKey = norm(targetUser);
+          if (!cacheKey) {
+            container.innerHTML = '<span class="genre-tag">Sin datos</span>';
+            return;
           }
-          async function fetchItunesGenre(artist, song) {
-            try {
-              const term = encodeURIComponent(`${artist} ${song}`);
-              const url = `https://itunes.apple.com/search?term=${term}&entity=song&limit=3`;
-              const res = await fetch(url);
-              if (!res.ok) return [];
-              const data = await res.json();
-              const out = [];
-              for (const r of (data.results || [])) {
-                const matchArtist = String(r.artistName || '').toLowerCase();
-                const target = String(artist || '').toLowerCase();
-                if (matchArtist && target && !matchArtist.includes(target)) continue;
-                const norm = await normalizeExternalGenre(r.primaryGenreName, artist);
-                if (norm) out.push(norm);
-              }
-              return Array.from(new Set(out)).slice(0, 2);
-            } catch (_) {
-              return [];
-            }
+
+          window.__userGenresCache = window.__userGenresCache || {};
+          const cachedEntry = window.__userGenresCache[cacheKey];
+          if (cachedEntry && (Date.now() - cachedEntry.ts) < 300000) {
+            container.innerHTML = cachedEntry.html;
+            return;
           }
-          async function inferGenres(artist, song) {
-            const key = `${String(artist || '').toLowerCase()}|${String(song || '').toLowerCase()}`;
-            const cacheStr = localStorage.getItem('genreCache') || '{}';
-            const cache = JSON.parse(cacheStr);
-            if (cache[key]) return cache[key];
-            const web = await fetchItunesGenre(artist, song);
-            if (web && web.length) {
-              cache[key] = web;
-              localStorage.setItem('genreCache', JSON.stringify(cache));
-              return web;
+
+          function inferGenresFast(artist, song, savedGenre) {
+            const explicit = String(savedGenre || '').trim();
+            if (explicit && explicit.toLowerCase() !== 'n/d' && explicit.toLowerCase() !== 'unknown' && explicit.toLowerCase() !== 'desconocido') {
+              return [explicit.replace(/\b\w/g, l => l.toUpperCase())];
             }
             const a = String(artist || '').toLowerCase();
             const t = String(song || '').toLowerCase();
             const contains = (k) => a.includes(k) || t.includes(k);
             const hits = [];
             if (contains('bachata') || ['romeo santos', 'aventura', 'prince royce'].some(n => a.includes(n))) hits.push('Bachata');
-            if (contains('salsa') || ['marc anthony', 'la india', 'victor manuelle'].some(n => a.includes(n))) hits.push('Salsa');
-            if (contains('cumbia') || ['los ángeles azules', 'angeles azules', 'grupo 5'].some(n => a.includes(n))) hits.push('Cumbia');
-            if (contains('corridos') || contains('regional') || ['grupo firme', 'peso pluma', 'fuerza regida', 'carin león', 'natanael cano', 'marca mp', 'christian nodal'].some(n => a.includes(n))) hits.push('Regional');
-            if (contains('reggaeton') || ['bad bunny', 'j balvin', 'daddy yankee', 'ozuna', 'anuel', 'karol g', 'maluma', 'nicky jam', 'sech', 'farruko', 'arcangel'].some(n => a.includes(n))) hits.push('Reggaeton');
-            if (contains('trap') || ['myke towers', 'eladio carrion'].some(n => a.includes(n))) hits.push('Trap');
-            if (contains('hip hop') || ['drake', 'kendrick lamar', 'travis scott', 'eminem', 'nicki minaj'].some(n => a.includes(n)) || a.startsWith('lil ')) hits.push('Hip Hop');
-            if (contains('r&b') || ['the weeknd', 'bruno mars', 'sza', 'usher', 'chris brown'].some(n => a.includes(n))) hits.push('R&B');
-            if (contains('electrónica') || contains('electro') || contains('edm') || ['calvin harris', 'avicii', 'tiesto', 'martin garrix', 'david guetta', 'daft punk', 'alesso', 'zedd', 'armin van buuren', 'afrojack'].some(n => a.includes(n))) hits.push('Electrónica');
-            if (contains('house') || ['fred again', 'swedish house mafia'].some(n => a.includes(n))) hits.push('House');
-            if (contains('rock') || ['metallica', 'ac/dc', 'linkin park', 'foo fighters', 'guns n', 'queen', 'nirvana', 'red hot chili peppers'].some(n => a.includes(n))) hits.push('Rock');
-            if (contains('indie') || ['arctic monkeys', 'the killers', 'tame impala', 'lana del rey', 'mgmt'].some(n => a.includes(n))) hits.push('Indie');
-            if (contains('jazz')) hits.push('Jazz');
+            if (contains('salsa') || ['marc anthony', 'la india', 'victor manuelle', 'hector lavoe', 'willie colon', 'ruben blades'].some(n => a.includes(n))) hits.push('Salsa');
+            if (contains('cumbia') || ['los ángeles azules', 'angeles azules', 'grupo 5', 'selena', 'sonora dinamita'].some(n => a.includes(n))) hits.push('Cumbia');
+            if (contains('corridos') || contains('regional') || contains('banda') || contains('norteño') || ['grupo firme', 'peso pluma', 'fuerza regida', 'carin león', 'carin leon', 'natanael cano', 'marca mp', 'christian nodal', 'junior h', 'julion alvarez', 'banda ms', 'intocable', 'tigres del norte', 'edén muñoz', 'eden munoz'].some(n => a.includes(n))) hits.push('Regional');
+            if (contains('reggaeton') || contains('perreo') || ['bad bunny', 'j balvin', 'daddy yankee', 'ozuna', 'anuel', 'karol g', 'maluma', 'nicky jam', 'sech', 'farruko', 'arcangel', 'feid', 'rauw alejandro', 'wisin', 'yandel', 'don omar', 'mora'].some(n => a.includes(n))) hits.push('Reggaeton');
+            if (contains('trap') || ['myke towers', 'eladio carrion', 'duki', 'bizarrap', 'nicki nicole', 'young miko'].some(n => a.includes(n))) hits.push('Trap');
+            if (contains('hip hop') || contains('rap') || ['drake', 'kendrick lamar', 'travis scott', 'eminem', 'nicki minaj', 'kanye west', 'snoop dogg', '2pac', '50 cent', 'santa fe klan', 'cartel de santa', 'residente', 'canserbero'].some(n => a.includes(n)) || a.startsWith('lil ')) hits.push('Hip Hop');
+            if (contains('r&b') || ['the weeknd', 'bruno mars', 'sza', 'usher', 'chris brown', 'frank ocean', 'alicia keys'].some(n => a.includes(n))) hits.push('R&B');
+            if (contains('electrónica') || contains('electronica') || contains('electro') || contains('edm') || ['calvin harris', 'avicii', 'tiesto', 'martin garrix', 'david guetta', 'daft punk', 'alesso', 'zedd', 'armin van buuren', 'afrojack', 'skrillex', 'marshmello', 'alan walker', 'kygo'].some(n => a.includes(n))) hits.push('Electrónica');
+            if (contains('house') || ['fred again', 'swedish house mafia', 'disclosure', 'fisher'].some(n => a.includes(n))) hits.push('House');
+            if (contains('rock') || contains('metal') || contains('punk') || ['metallica', 'ac/dc', 'linkin park', 'foo fighters', 'guns n', 'queen', 'nirvana', 'red hot chili peppers', 'muse', 'radiohead', 'system of a down', 'green day', 'blink-182', 'soda stereo', 'caifanes', 'zoé', 'zoe', 'maná', 'mana', 'enjambre', 'molotov', 'café tacvba', 'cafe tacvba', 'mago de oz', 'héroes del silencio', 'heroes del silencio', 'rammstein', 'slipknot', 'iron maiden', 'pink floyd', 'led zeppelin', 'rolling stones', 'beatles', 'paramore', 'evanescence', 'my chemical romance', 'fall out boy', 'twenty one pilots', 'imagine dragons'].some(n => a.includes(n))) hits.push('Rock');
+            if (contains('indie') || ['arctic monkeys', 'the killers', 'tame impala', 'lana del rey', 'mgmt', 'the strokes', 'vampire weekend', 'mac demarco', 'the neighbourhood', 'cigarettes after sex', 'siddhartha', 'león larregui', 'leon larregui', 'porter', 'kevin kaarl', 'ed maverick', 'humbe', 'danny ocean'].some(n => a.includes(n))) hits.push('Indie');
+            if (contains('jazz') || ['frank sinatra', 'nina simone', 'miles davis'].some(n => a.includes(n))) hits.push('Jazz');
             if (contains('folk')) hits.push('Folk');
-            if (contains('funk')) hits.push('Funk');
-            if (contains('soul') || ['adele', 'sam smith', 'al green'].some(n => a.includes(n))) hits.push('Soul');
-            if (contains('vallenato') || ['silvestre dangond', 'diomedes diaz'].some(n => a.includes(n))) hits.push('Vallenato');
-            if (contains('merengue') || ['juan luis guerra'].some(n => a.includes(n))) hits.push('Merengue');
-            if (contains('reggae') || ['bob marley'].some(n => a.includes(n))) hits.push('Reggae');
-            if (contains('k-pop') || ['bts', 'blackpink', 'stray kids', 'newjeans'].some(n => a.includes(n))) hits.push('K-Pop');
+            if (contains('funk') || ['jamiroquai', 'earth, wind'].some(n => a.includes(n))) hits.push('Funk');
+            if (contains('soul') || ['adele', 'sam smith', 'al green', 'amy winehouse'].some(n => a.includes(n))) hits.push('Soul');
+            if (contains('vallenato') || ['silvestre dangond', 'diomedes diaz', 'carlos vives'].some(n => a.includes(n))) hits.push('Vallenato');
+            if (contains('merengue') || ['juan luis guerra', 'elvis crespo'].some(n => a.includes(n))) hits.push('Merengue');
+            if (contains('reggae') || ['bob marley', 'los cafres', 'cultura profética', 'cultura profetica', 'gondwana'].some(n => a.includes(n))) hits.push('Reggae');
+            if (contains('k-pop') || contains('kpop') || ['bts', 'blackpink', 'stray kids', 'newjeans', 'twice', 'exo', 'seventeen'].some(n => a.includes(n))) hits.push('K-Pop');
             if (contains('afrobeats') || ['burna boy', 'wizkid', 'tems', 'rema'].some(n => a.includes(n))) hits.push('Afrobeats');
-            if (contains('pop') || ['taylor swift', 'ed sheeran', 'dua lipa', 'shakira', 'billie eilish', 'coldplay', 'harry styles', 'selena gomez', 'olivia rodrigo'].some(n => a.includes(n))) hits.push('Pop');
-            const local = Array.from(new Set(hits)).slice(0, 2);
-            cache[key] = local;
-            localStorage.setItem('genreCache', JSON.stringify(cache));
-            return local;
+            if (contains('pop') || contains('balada') || ['taylor swift', 'ed sheeran', 'dua lipa', 'shakira', 'billie eilish', 'coldplay', 'harry styles', 'selena gomez', 'olivia rodrigo', 'ariana grande', 'lady gaga', 'katy perry', 'rihanna', 'beyonce', 'beyoncé', 'michael jackson', 'madonna', 'luis miguel', 'josé josé', 'jose jose', 'juan gabriel', 'morat', 'reik', 'sin bandera', 'camila', 'jesse & joy', 'natalia lafourcade', 'mon laferte', 'julieta venegas', 'danna paola', 'kenia os', 'aitana', 'sabrina carpenter', 'bruno mars', 'maroon 5', 'one direction', 'justin bieber', 'shawn mendes', 'post malone'].some(n => a.includes(n))) hits.push('Pop');
+            return Array.from(new Set(hits)).slice(0, 2);
           }
-          const all = await getAllCombinedSolicitudes();
-          const norm = (x) => String(x || '').trim().replace(/^@/, '').toLowerCase();
-          const userSongs = all.filter(s => norm(s.usuario) === norm(targetUser));
+
+          const fused = typeof getFusedIds === 'function' ? getFusedIds(targetUser) : [targetUser];
+          const fusedSet = new Set(fused.map(norm).filter(Boolean));
+          fusedSet.add(cacheKey);
+
+          let userSongs = [];
+          try {
+            const dbRef = window.db || db;
+            const cands = Array.from(new Set([targetUser, ...fused].map(x => String(x || '').trim()).filter(Boolean))).slice(0, 10);
+            if (dbRef && cands.length > 0) {
+              const snap = await dbRef.collection('solicitudes').where('usuario', 'in', cands).limit(120).get();
+              snap.forEach(doc => {
+                const d = doc.data() || {};
+                if (!isTestRequestForStats(d)) userSongs.push(d);
+              });
+            }
+          } catch (_) { }
+
+          if (userSongs.length === 0) {
+            const all = await getAllCombinedSolicitudes();
+            userSongs = all.filter(s => fusedSet.has(norm(s.usuario)) && !isTestRequestForStats(s));
+          }
+
           const counts = {};
           for (const s of userSongs) {
-            const gs = await inferGenres(s.artista, s.cancion);
+            const gs = inferGenresFast(s.artista, s.cancion, s.genre || s.genero);
             for (const g of gs) counts[g] = (counts[g] || 0) + 1;
           }
-          let top = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([g]) => g);
-          if (top.length < 3 && userSongs.length >= 6) {
-            const seen = new Set(top);
-            const candidates = ['Pop', 'Electrónica', 'Indie', 'Rock', 'Reggaeton'];
-            for (const c of candidates) {
-              if (!seen.has(c)) top.push(c);
-              if (top.length >= 3) break;
-            }
-          }
-          top = top.slice(0, 5);
-          container.innerHTML = top.length
-            ? top.map(genre => `<span class="genre-tag">${genre}</span>`).join('')
-            : '<span class="genre-tag">Sin datos</span>';
+
+          const escGenre = (g) => String(g || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const top = Object.entries(counts)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([g]) => g);
+
+          const html = top.length
+            ? top.map(genre => `<span class="genre-tag">${escGenre(genre)}</span>`).join('')
+            : '<span class="genre-tag">Sin géneros registrados</span>';
+
+          window.__userGenresCache[cacheKey] = { ts: Date.now(), html };
+          container.innerHTML = html;
         } catch (error) {
           const container = document.getElementById('favorite-genres-list');
-          if (container) container.innerHTML = '<span class="genre-tag">Error cargando géneros</span>';
+          if (container) container.innerHTML = '<span class="genre-tag">Sin datos</span>';
         }
       }
 
@@ -10729,6 +10773,20 @@ function shouldShowStatsTicker() {
             .filter(r => isCountedStatus(r.status))
             .reduce((sum, r) => sum + Math.max(0, Number(r.cost || 0)), 0);
           redemptionsSpent = rouletteSpent + otherRedemptionsSpent;
+
+          // Detectar si el usuario ya tiene un canje aprobado/completado de Insignia Personalizada (0 lecturas extra)
+          const hasApprovedCustomBadge = redemptions.some(r => {
+            if (!r) return false;
+            const st = String(r.status || '').toLowerCase();
+            if (st !== 'approved' && st !== 'completed' && st !== 'delivered') return false;
+            return r.rewardId === 'custom_badge' || String(r.rewardName || '').toLowerCase().includes('insignia personalizada');
+          });
+          if (hasApprovedCustomBadge) {
+            window.customBadgeUnlockedSet = window.customBadgeUnlockedSet || new Set();
+            userKeys.forEach(k => { if (k) window.customBadgeUnlockedSet.add(k); });
+            window.customBadgeUnlockedSet.add(norm(usuario));
+            try { if (typeof refreshBadgeSelectUI === 'function') refreshBadgeSelectUI(); } catch (_) { }
+          }
         } catch (_) { }
 
         const earnedTotal = (playedCount * 25) + (isVip ? (playedCount * 40) : 0) + (activeDaysValid * 5) + achievements + streakBonus + top1Bonus + manualBonus + checkInPoints + likesPoints + giftPoints;
@@ -11901,7 +11959,7 @@ function shouldShowStatsTicker() {
           // ACTUALIZACIÓN DE BANDA: Forzar recálculo global al terminar para que el Ticker se actualice
           if (typeof calculateAndSaveGlobalStats === 'function') {
             console.log('🔄 Sincronizando Estadísticas Globales (Banda)...');
-            calculateAndSaveGlobalStats().catch(e => console.warn('Error actualizando ticker:', e));
+            calculateAndSaveGlobalStats(true).catch(e => console.warn('Error actualizando ticker:', e));
           }
 
           try {
@@ -11933,96 +11991,113 @@ function shouldShowStatsTicker() {
 
       let currentSelectedUser = ''; // Se inicializará correctamente en getCurrentSelectedUser()
 
+      // Directorio ligero de usuarios (1 lectura a globalStats/userTotals + caché 10m RAM / 30m localStorage; cero full-scans de userStats/users)
+      async function getCachedDirectoryUsers(extraUsers = []) {
+        const now = Date.now();
+        const RAM_TTL = 10 * 60 * 1000;
+        const LS_TTL = 30 * 60 * 1000;
+        const LS_KEY = 'zerofm_directory_users_v2';
+        const isInvalidName = (u) => {
+          const s = String(u || '').trim();
+          if (!s || s.length < 2) return true;
+          const low = s.toLowerCase().replace(/^@/, '');
+          if (low === 'usuario' || low === 'test' || low === 'prueba' || low === 'undefined' || low === 'null') return true;
+          return (typeof window.isInvalid === 'function') ? window.isInvalid(s) : false;
+        };
+
+        const activeMap = new Map();
+        const addName = (raw) => {
+          const clean = String(raw || '').trim().replace(/^@/, '');
+          if (!clean || isInvalidName(clean)) return;
+          const k = clean.toLowerCase();
+          if (!activeMap.has(k)) activeMap.set(k, clean);
+        };
+
+        // 1. Fuentes locales / en memoria inmediatas (0 lecturas)
+        addName(typeof getCurrentUser === 'function' ? getCurrentUser() : '');
+        (Array.isArray(extraUsers) ? extraUsers : []).forEach(addName);
+        try {
+          (Array.isArray(window.__allDayItems) ? window.__allDayItems : (Array.isArray(window.__dayItems) ? window.__dayItems : []))
+            .forEach(it => { if (it && it.usuario) addName(it.usuario); });
+        } catch (_) { }
+        try {
+          const badgesObj = window.__badgeUserLists || {};
+          Object.values(badgesObj).forEach(arr => {
+            if (Array.isArray(arr)) arr.forEach(addName);
+          });
+        } catch (_) { }
+        try {
+          const aliasesMap = typeof getUserAliasesCombinedMap === 'function' ? getUserAliasesCombinedMap() : (window.userAliasesMap || {});
+          Object.values(aliasesMap || {}).forEach(addName);
+        } catch (_) { }
+
+        // 2. Caché RAM compartida
+        if (window.__directoryUsersCache && (now - window.__directoryUsersCache.ts) < RAM_TTL && Array.isArray(window.__directoryUsersCache.users)) {
+          window.__directoryUsersCache.users.forEach(addName);
+          return Array.from(activeMap.values()).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+        }
+
+        // 3. Caché localStorage (30 min)
+        let loadedFromStorage = false;
+        try {
+          const rawLs = localStorage.getItem(LS_KEY);
+          if (rawLs) {
+            const parsed = JSON.parse(rawLs);
+            if (parsed && Array.isArray(parsed.users) && parsed.users.length > 0 && (now - Number(parsed.ts || 0)) < LS_TTL) {
+              parsed.users.forEach(addName);
+              loadedFromStorage = true;
+            }
+          }
+        } catch (_) { }
+
+        // 4. Si no estaba en caché, leer SOLO 1 documento: globalStats/userTotals
+        if (!loadedFromStorage) {
+          const dbRef = window.db || db;
+          let gotFromTotals = false;
+          try {
+            if (window.__userTotalsCache && (now - window.__userTotalsCache.ts) < 60000 && window.__userTotalsCache.totals) {
+              Object.keys(window.__userTotalsCache.totals).forEach(addName);
+              gotFromTotals = Object.keys(window.__userTotalsCache.totals).length > 0;
+            } else if (dbRef) {
+              const totalsDoc = await dbRef.collection('globalStats').doc('userTotals').get();
+              if (totalsDoc.exists) {
+                const totals = (totalsDoc.data() && totalsDoc.data().totals) || {};
+                window.__userTotalsCache = { ts: now, totals };
+                Object.keys(totals).forEach(addName);
+                gotFromTotals = Object.keys(totals).length > 0;
+              }
+            }
+          } catch (_) { }
+
+          // Fallback acotado (máx 120 docs ordenados por puntos) solo si userTotals no existe
+          if (!gotFromTotals && dbRef) {
+            try {
+              const topSnap = await dbRef.collection('userStats').orderBy('totalPoints', 'desc').limit(120).get();
+              topSnap.forEach(doc => {
+                const d = doc.data() || {};
+                addName(d.displayName || doc.id);
+              });
+            } catch (_) { }
+          }
+        }
+
+        const sorted = Array.from(activeMap.values()).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+        window.__directoryUsersCache = { ts: now, users: sorted };
+        try {
+          if (sorted.length > 0) {
+            localStorage.setItem(LS_KEY, JSON.stringify({ ts: now, users: sorted.slice(0, 500) }));
+          }
+        } catch (_) { }
+        return sorted;
+      }
+
       async function populateUserSelector() {
         const userSelect = document.getElementById('gamification-user-select');
         if (!userSelect) return;
 
         try {
-          const activeUsers = new Map(); // key -> OriginalName
-          const now = Date.now();
-          const threshold = 45 * 24 * 60 * 60 * 1000; // 45 días
-          const normCurrent = String(getCurrentUser() || '').trim().toLowerCase().replace(/^@/, '');
-          
-          // 1. CREAR EL WHITELIST ESTRICTO DESDE USERSTATS
-          const activeWhitelist = new Set();
-          activeWhitelist.add(normCurrent);
-
-          const dbRef = window.db || db;
-          if (dbRef) {
-            try {
-              const statsSnap = await dbRef.collection('userStats').get();
-              statsSnap.forEach(doc => {
-                if (!doc.id) return;
-                const d = doc.data() || {};
-                const points = Number(d.totalPoints || 0);
-                const updated = d.updatedAt ? (typeof d.updatedAt.toDate === 'function' ? d.updatedAt.toDate() : new Date(d.updatedAt)) : null;
-                const isRecent = updated && (now - updated.getTime() < threshold);
-                const uNorm = doc.id.toLowerCase().replace(/^@/, '');
-                const isVip = typeof window.isUserVipGlobal === 'function' ? window.isUserVipGlobal(uNorm) :
-                              ((window.vipSet && window.vipSet.has(uNorm)) || (window.z0VipSet && window.z0VipSet.has(uNorm)));
-
-                // FILTRO DE ACTIVIDAD ESTRICTO:
-                // 1. No debe ser un nombre inválido (bots, chino, spam)
-                // 2. Debe tener puntos > 0 O ser VIP O ser reciente O ser el usuario actual
-                const isInvalid = typeof window.isInvalid === 'function' ? window.isInvalid(doc.id) : false;
-                
-                if (!isInvalid && (points > 0 || isVip || uNorm === normCurrent)) {
-                  // Si no tiene puntos y no es VIP ni el actual, solo mostrar si es MUY reciente (<30 días)
-                  if (points === 0 && !isVip && uNorm !== normCurrent && !isRecent) {
-                    return; 
-                  }
-                  activeWhitelist.add(uNorm);
-                  activeUsers.set(uNorm, doc.id);
-                }
-              });
-            } catch (e) { console.warn('Error whitelist:', e); }
-          }
-
-          // 2. EL PORTERO: Solo permite usuarios en el whitelist
-          const addUserFiltered = (name) => {
-            const u = String(name || '').trim();
-            if (!u) return;
-            const key = u.toLowerCase().replace(/^@/, '');
-            if (activeWhitelist.has(key)) {
-              if (!activeUsers.has(key)) activeUsers.set(key, u);
-            }
-          };
-
-          // 3. PASAR TODAS LAS FUENTES POR EL PORTERO
-          try {
-            const items = Array.isArray(window.__dayItems) ? window.__dayItems : [];
-            items.forEach(it => { if (it?.usuario) addUserFiltered(it.usuario); });
-          } catch (_) { }
-
-          try {
-            const all = await getAllCombinedSolicitudes();
-            (all || []).forEach(s => { if (s?.usuario) addUserFiltered(s.usuario); });
-          } catch (_) { }
-
-          try {
-            const cached = JSON.parse(localStorage.getItem('knownUsers') || '[]') || [];
-            cached.forEach(n => addUserFiltered(n));
-          } catch (_) { }
-
-          try {
-            const solicitudes = JSON.parse(localStorage.getItem('solicitudes') || '[]');
-            solicitudes.forEach(s => addUserFiltered(s.usuario));
-            
-            let cached = JSON.parse(localStorage.getItem('knownUsers') || '[]') || [];
-            // PURGA DE EMERGENCIA: Si la lista local es enorme (>150), limpiarla para forzar sync fresco
-            if (cached.length > 150) {
-              localStorage.removeItem('knownUsers');
-              cached = [];
-            }
-            cached.forEach(n => addUserFiltered(n));
-            
-            const byDay = JSON.parse(localStorage.getItem('solicitudes_by_day') || '{}');
-            Object.values(byDay).flat().forEach(s => addUserFiltered(s.usuario));
-          } catch (_) { }
-
-          // 4. GENERAR EL SELECTOR LIMPIO
-          const usersList = Array.from(activeUsers.values()).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-          
+          const current = getCurrentSelectedUser();
+          const usersList = await getCachedDirectoryUsers([current]);
           window.__activeUsersList = usersList; // Guardar en cache global para filtrado
 
           userSelect.innerHTML = '<option value="">Selecciona un usuario</option>';
@@ -12037,10 +12112,11 @@ function shouldShowStatsTicker() {
             userSelect.innerHTML = '<option value="">No hay usuarios activos</option>';
           }
 
-          // Seleccionar actual
-          const current = getCurrentSelectedUser();
-          if (current && activeWhitelist.has(current.toLowerCase().replace(/^@/, ''))) {
-            userSelect.value = current;
+          // Seleccionar actual (case-insensitive)
+          if (current) {
+            const curLow = String(current).trim().replace(/^@/, '').toLowerCase();
+            const matchOpt = Array.from(userSelect.options).find(o => o.value.toLowerCase() === curLow);
+            if (matchOpt) userSelect.value = matchOpt.value;
           }
           
           // Sincronizar campo de texto visible
@@ -12992,10 +13068,25 @@ function shouldShowStatsTicker() {
 
           if (!data.achievements) data.achievements = [];
 
-          // Verificar insignias del usuario desde la gestión de insignias (Firebase)
-          const isVipFromSet = vipSet.has(username);
-          const isZ0VipFromSet = z0VipSet.has(username);
-          const isDonadorFromSet = donadorSet.has(username);
+          // Verificar insignias del usuario desde la gestión de insignias (case-insensitive + cuentas vinculadas)
+          const fusedForBadges = typeof getFusedIds === 'function' ? getFusedIds(username) : [username];
+          const badgeTargetKeys = new Set(
+            [username, ...fusedForBadges].map(x => String(x || '').trim().replace(/^@/, '').toLowerCase()).filter(Boolean)
+          );
+          const hasInBadgeSet = (setObj) => {
+            if (!setObj || typeof setObj.forEach !== 'function') return false;
+            if (setObj.has(username)) return true;
+            let matched = false;
+            setObj.forEach((v) => {
+              if (matched) return;
+              const nv = String(v || '').trim().replace(/^@/, '').toLowerCase();
+              if (nv && badgeTargetKeys.has(nv)) matched = true;
+            });
+            return matched;
+          };
+          const isVipFromSet = hasInBadgeSet(vipSet);
+          const isZ0VipFromSet = hasInBadgeSet(z0VipSet);
+          const isDonadorFromSet = hasInBadgeSet(donadorSet);
 
           console.log(`🔍 Verificando insignias desde gestión para ${username}:`);
           console.log(`   - VIP (vipSet de Firebase): ${isVipFromSet}`);
@@ -13632,7 +13723,13 @@ function shouldShowStatsTicker() {
           const filterInput = document.getElementById('user-search-filter');
           if (filterInput) filterInput.value = ''; // Limpiar buscador al abrir modal
 
-          const idsToClear = ['user-points', 'personal-total-songs', 'personal-total-played', 'personal-unique-artists', 'personal-active-days', 'personal-rank', 'breakdown-played-base', 'breakdown-vip-bonus', 'breakdown-daily-bonus', 'breakdown-achievements', 'breakdown-streak-residual', 'breakdown-total', 'current-xp', 'next-level-xp'];
+          const idsToClear = [
+            'user-points', 'personal-total-songs', 'personal-total-played', 'personal-unique-artists',
+            'personal-active-days', 'personal-rank', 'personal-accepted-redemptions', 'personal-total-likes',
+            'personal-session-likes', 'personal-ludo-stats', 'personal-coins-donated', 'personal-roulette-spaces',
+            'breakdown-played-base', 'breakdown-vip-bonus', 'breakdown-daily-bonus', 'breakdown-achievements',
+            'breakdown-streak-residual', 'breakdown-total', 'current-xp', 'next-level-xp'
+          ];
           idsToClear.forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '...'; });
           const pf = document.getElementById('progress-fill'); if (pf) pf.style.width = '0%';
         } catch (_) { }
@@ -13684,10 +13781,12 @@ function shouldShowStatsTicker() {
             data.stats.topArtistCount = freshStats.topArtistCount;
             data.stats.topArtistCountPlayed = freshStats.topArtistCountPlayed;
 
-            // Actualizar también puntos si la diferencia es a favor de la reconstrucción
-            if (freshStats.total > data.points) {
-              data.points = freshStats.total;
-              data.xp = freshStats.total;
+            // Sincronizar puntos reales (aunque hayan bajado por gastos en Ludo/Ruleta)
+            // y mantener XP/Nivel basado en el total histórico ganado para no degradar de nivel al canjear.
+            if (typeof freshStats.total === 'number') {
+              data.points = Math.max(0, Number(freshStats.total || 0));
+              const historicalXp = Math.max(Number(freshStats.earnedTotal || 0), Number(freshStats.total || 0));
+              data.xp = Math.max(Number(data.xp || 0), historicalXp);
               data.level = calculateLevel(data.xp);
             }
           }
@@ -13695,18 +13794,17 @@ function shouldShowStatsTicker() {
           console.error('Error recalcuando rachas en el modal:', e);
         }
 
-        // Procesar logros para el usuario si es necesario
-        console.log(`📊 Verificando logros para ${targetUser}...`);
+        // Evaluar logros una sola vez con stats ya consolidados (evita doble ejecución)
         try {
           data = await processAchievementsForUser(targetUser, data);
-          // Si hubo cambios al procesar logros (ej: desbloqueo nuevo), guardar de nuevo
-          saveGamificationDataForUser(data, targetUser);
+          if (data && data.lastUnlockedAchievementAt && (Date.now() - data.lastUnlockedAchievementAt < 5000)) {
+            saveGamificationDataForUser(data, targetUser);
+          }
         } catch (error) {
           console.warn(`⚠️ Error procesando logros para ${targetUser}:`, error);
         }
 
         // Verificar y otorgar logros de insignias
-        console.log(`🏆 Verificando logros de insignias para ${targetUser}...`);
         window.grantBadgeAchievement(targetUser);
         const currentLevel = getLevelInfo(data.level);
         const nextLevel = getNextLevelInfo(data.level);
@@ -13719,7 +13817,6 @@ function shouldShowStatsTicker() {
         console.log(`✅ Información actualizada: ${targetUser}, Nivel ${data.level}, ${data.points} puntos`);
 
         // Refrescar paneles con el usuario seleccionado
-        // IMPORTANTE: Renderizar transparencia aunque no esté en esa pestaña para actualizar los valores
         try {
           await renderPointsBreakdownForUser(targetUser, true);
         } catch (_) { }
@@ -13733,7 +13830,7 @@ function shouldShowStatsTicker() {
         const progressTextEl = document.querySelector('.level-progress .progress-text');
 
         if (progressFillEl) {
-          progressFillEl.style.width = data.level >= 7 ? '100%' : `${Math.min(progressPercent, 100)}%`;
+          progressFillEl.style.width = data.level >= 7 ? '100%' : `${Math.max(0, Math.min(progressPercent, 100))}%`;
         }
 
         if (progressTextEl) {
@@ -13742,36 +13839,15 @@ function shouldShowStatsTicker() {
           } else {
             const currentLevelXp = currentLevel.xpRequired;
             const nextLevelXp = nextLevel.xpRequired;
-            progressTextEl.innerHTML = `<span id="current-xp">${data.xp - currentLevelXp}</span> / <span id="next-level-xp">${nextLevelXp - currentLevelXp}</span> XP para el siguiente nivel`;
+            progressTextEl.innerHTML = `<span id="current-xp">${Math.max(0, data.xp - currentLevelXp)}</span> / <span id="next-level-xp">${nextLevelXp - currentLevelXp}</span> XP para el siguiente nivel`;
           }
         }
 
-        // RE-EVALUAR LOGROS CON DATOS FRESCOS ANTES DE RENDERIZAR
+        // Renderizar logros con datos ya procesados
         try {
-          if (typeof freshStats !== 'undefined' && freshStats) {
-            data.stats = data.stats || {};
-            data.stats.totalPlayedSongs = freshStats.playedCount;
-            data.stats.songCount = freshStats.playedCount;
-            data.stats.requestedCount = freshStats.requestedCount;
-            data.stats.totalSongs = Math.max(freshStats.requestedCount || 0, freshStats.playedCount || 0);
-            data.stats.uniqueArtists = freshStats.uniqueArtists;
-            data.stats.activeDays = freshStats.activeDaysValid;
-            data.stats.firstRequests = freshStats.firstRequests;
-            data.stats.zeroFMSongs = freshStats.zeroFMSongs;
-            data.stats.zeroFMSongsPlayed = freshStats.zeroFMSongsPlayed;
-            data.stats.topArtistCount = freshStats.topArtistCount;
-            data.stats.topArtistCountPlayed = freshStats.topArtistCountPlayed;
-          }
-          data = await processAchievementsForUser(targetUser, data);
-          
-          // Si hubo desbloqueos nuevos (marcado por lastUnlockedAchievementAt), guardar en nube
-          if (data && data.lastUnlockedAchievementAt && (Date.now() - data.lastUnlockedAchievementAt < 5000)) {
-            saveGamificationDataForUser(data, targetUser);
-          }
-
           renderAchievementsForUser(data);
         } catch (error) {
-          console.error('Error procesando/renderizando logros:', error);
+          console.error('Error renderizando logros:', error);
         }
 
         // Renderizar rachas
@@ -13919,108 +13995,61 @@ function shouldShowStatsTicker() {
 
       async function renderStreakCalendarForUser(calendar) {
         try {
-          console.log('🗓️ Renderizando calendario de rachas con datos combinados...');
-
           const container = document.getElementById('streak-calendar-grid');
           if (!container) {
             console.warn('❌ Contenedor del calendario de rachas no encontrado');
             return;
           }
 
-          // Verificar si ya existe un calendario oficial
-          const isOfficial = container.getAttribute('data-calendar-source') === 'official';
-          const hasContent = container.innerHTML.trim().length > 500 && container.innerHTML.includes('calendar-day');
+          const targetUser = (typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : getCurrentUser()) || '';
+          const targetKey = String(targetUser).trim().replace(/^@/, '').toLowerCase();
 
-          if (isOfficial && hasContent) {
-            console.log('✅ Calendario oficial ya existe y está completo, no sobrescribir');
+          // Siempre usar la vista mensual oficial sincronizada al usuario actual (arregla bug de calendario "pegado" al cambiar de usuario)
+          if (typeof renderMonthGrid === 'function' && typeof calendarState === 'object') {
+            const monthActivity = {};
+            const sourceMap = (calendar && typeof calendar === 'object') ? calendar : {};
+            Object.entries(sourceMap).forEach(([dayStr, cnt]) => {
+              const parts = String(dayStr || '').split('-');
+              if (parts.length === 3) {
+                const y = parseInt(parts[0], 10);
+                const m = parseInt(parts[1], 10) - 1;
+                if (y === calendarState.year && m === calendarState.month && Number(cnt) > 0) {
+                  monthActivity[dayStr] = Number(cnt);
+                }
+              }
+            });
+            renderMonthGrid(monthActivity, calendarState.month, calendarState.year);
+            setCalendarTitle(calendarState.month, calendarState.year);
+            container.setAttribute('data-calendar-source', 'official');
+            container.setAttribute('data-calendar-user', targetKey);
             return;
           }
 
-          // Prioridad 1: Usar datos pasados explícitamente (del perfil de usuario)
-          let allActivity = {};
-
-          if (calendar && Object.keys(calendar).length > 0) {
-            console.log('✅ Usando datos de calendario del perfil:', Object.keys(calendar).length, 'días');
-            allActivity = calendar;
-          } else {
-            // Prioridad 2: Fallback a createSimpleCalendar si es el usuario actual
-            // (Esto asegura consistencia si estamos viendo nuestra propia info)
-            const currentUser = getCurrentUser();
-            const selectedUser = typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : currentUser;
-
-            if (normalizeUserKey(currentUser) === normalizeUserKey(selectedUser) && typeof createSimpleCalendar === 'function') {
-              console.log('✅ Usando createSimpleCalendar para usuario actual');
-              await createSimpleCalendar();
-              return;
-            }
-
-            // Prioridad 3: Fallback manual con datos locales
-            console.log('📦 Fallback: combinando datos manualmente...');
-
-            // Obtener TODOS los datos
-            const playedSongs = JSON.parse(localStorage.getItem('playedSongs') || '{}');
-            const solicitudesByDay = JSON.parse(localStorage.getItem('solicitudes_by_day') || '{}');
-            const solicitudes = JSON.parse(localStorage.getItem('solicitudes') || '[]');
-
-            // 1. Agregar playedSongs
-            Object.keys(playedSongs).forEach(function (date) {
-              allActivity[date] = (allActivity[date] || 0) + playedSongs[date].length;
-            });
-
-            // 2. Agregar solicitudes_by_day
-            Object.keys(solicitudesByDay).forEach(function (date) {
-              const dayData = solicitudesByDay[date] || [];
-              allActivity[date] = (allActivity[date] || 0) + dayData.length;
-            });
-
-            // 3. Agregar solicitudes legacy
-            solicitudes.forEach(function (song) {
-              if (song.time) {
-                const date = new Date(song.time).toISOString().split('T')[0];
-                allActivity[date] = (allActivity[date] || 0) + 1;
-              }
-            });
-          }
-
+          // Fallback de 28 días solo si renderMonthGrid no estuviera disponible
+          const allActivity = (calendar && typeof calendar === 'object') ? calendar : {};
           const today = new Date();
           const days = [];
-
-          // Generar últimos 28 días
           for (let i = 27; i >= 0; i--) {
             const date = new Date(today.getTime() - (i * 86400000));
-            const dateStr = date.toISOString().split('T')[0];
+            const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
             const isToday = i === 0;
-            const activityCount = allActivity[dateStr] || 0;
-
-            // Determinar nivel de actividad
+            const activityCount = Number(allActivity[dateStr] || 0);
             let activityClass = '';
             let activityTitle = dateStr;
-
             if (activityCount > 0) {
-              if (activityCount >= 10) {
-                activityClass = 'activity-very-high';
-                activityTitle += ' - ' + activityCount + ' canciones (Muy activo)';
-              } else if (activityCount >= 5) {
-                activityClass = 'activity-high';
-                activityTitle += ' - ' + activityCount + ' canciones (Activo)';
-              } else if (activityCount >= 3) {
-                activityClass = 'activity-medium';
-                activityTitle += ' - ' + activityCount + ' canciones (Activo)';
-              } else {
-                activityClass = 'activity-low';
-                activityTitle += ' - ' + activityCount + ' canción' + (activityCount > 1 ? 'es' : '') + ' (Poco activo)';
-              }
+              if (activityCount >= 5) activityClass = 'activity-very-high';
+              else if (activityCount >= 3) activityClass = 'activity-high';
+              else if (activityCount >= 2) activityClass = 'activity-medium';
+              else activityClass = 'activity-low';
+              activityTitle += ` - ${activityCount} canción${activityCount > 1 ? 'es' : ''}`;
             } else {
               activityTitle += ' - Sin actividad';
             }
-
             days.push('<div class="calendar-day ' + activityClass + (isToday ? ' today' : '') + '" title="' + activityTitle + '">' + date.getDate() + '</div>');
           }
-
           container.innerHTML = days.join('');
           container.setAttribute('data-calendar-source', 'fallback-v2');
-          console.log('✅ Calendario renderizado con datos (fallback-v2)');
-
+          container.setAttribute('data-calendar-user', targetKey);
         } catch (error) {
           console.error('Error renderizando calendario de rachas:', error);
           const container = document.getElementById('streak-calendar-grid');
@@ -14103,11 +14132,13 @@ function shouldShowStatsTicker() {
             await renderSelectedMonth();
           });
           monthSelect.addEventListener('change', async () => {
-            calendarState.month = parseInt(monthSelect.value, 10) || calendarState.month;
+            const parsedM = parseInt(monthSelect.value, 10);
+            if (!Number.isNaN(parsedM)) calendarState.month = parsedM;
             await renderSelectedMonth();
           });
           yearSelect.addEventListener('change', async () => {
-            calendarState.year = parseInt(yearSelect.value, 10) || calendarState.year;
+            const parsedY = parseInt(yearSelect.value, 10);
+            if (!Number.isNaN(parsedY)) calendarState.year = parsedY;
             await renderSelectedMonth();
           });
           calendarState.initialized = true;
@@ -14133,9 +14164,10 @@ function shouldShowStatsTicker() {
       async function computeActivityForMonth(username, month, year) {
         const activity = {};
         try {
-          // El calendario ahora se alinea perfectamente con los "Días Activos" y las Rachas.
-          // Usamos el desglose oficial del usuario que ya filtra skips y cruza fusiones de cuenta.
-          const breakdown = await computeUserBreakdown(username);
+          // Usar caché de sesión de computeUserBreakdown para 0 lecturas extra al navegar entre meses
+          const sessKey = String(username || '').trim().replace(/^@/, '').toLowerCase();
+          const breakdown = (window.__sessionBreakdownCache && window.__sessionBreakdownCache[sessKey])
+            || await computeUserBreakdown(username);
           if (breakdown && breakdown.detail) {
             breakdown.detail.forEach(d => {
               const parts = String(d.day).split('-');
@@ -14143,7 +14175,7 @@ function shouldShowStatsTicker() {
                 const y = parseInt(parts[0], 10);
                 const m = parseInt(parts[1], 10) - 1;
                 if (y === year && m === month) {
-                  activity[d.day] = d.played;
+                  activity[d.day] = (activity[d.day] || 0) + Number(d.played || 0);
                 }
               }
             });
@@ -14295,6 +14327,10 @@ function shouldShowStatsTicker() {
         const totalPlayedEl = document.getElementById('personal-total-played');
         const uniqueArtistsEl = document.getElementById('personal-unique-artists');
         const activeDaysEl = document.getElementById('personal-active-days');
+        const ludoStatsEl = document.getElementById('personal-ludo-stats');
+        const coinsDonatedEl = document.getElementById('personal-coins-donated');
+        const rouletteSpacesEl = document.getElementById('personal-roulette-spaces');
+        const freshBreakdown = (window.__sessionBreakdownCache && window.__sessionBreakdownCache[normKey]) || null;
 
         // USAR VALORES PRE-CALCULADOS (Sin parpadeos ni ceros)
         if (totalSongsEl) totalSongsEl.textContent = String(stats.requestedCount || stats.totalSongs || 0);
@@ -14302,77 +14338,155 @@ function shouldShowStatsTicker() {
         if (uniqueArtistsEl) uniqueArtistsEl.textContent = String(stats.uniqueArtists || 0);
         if (activeDaysEl) activeDaysEl.textContent = String(stats.activeDays || 0);
 
+        // Nuevas métricas consolidadas (0 lecturas extra: provienen de computeUserBreakdown)
+        if (ludoStatsEl) {
+          const spins = Number((freshBreakdown && freshBreakdown.ludoSpins) || 0);
+          const net = Number((freshBreakdown && freshBreakdown.ludoNet) || 0);
+          const sign = net > 0 ? '+' : '';
+          ludoStatsEl.textContent = spins > 0 ? `${spins} (${sign}${net.toLocaleString('es-MX')})` : '0';
+        }
+        if (coinsDonatedEl) {
+          const coins = Number((freshBreakdown && freshBreakdown.totalCoinsDonated) || 0);
+          coinsDonatedEl.textContent = coins.toLocaleString('es-MX');
+        }
+        if (rouletteSpacesEl) {
+          const spaces = Number((freshBreakdown && freshBreakdown.rouletteSpacesCount) || 0);
+          rouletteSpacesEl.textContent = spaces.toLocaleString('es-MX');
+        }
+
         // --- ACTUALIZACIÓN DE SEGURIDAD (Background) ---
+        const fused = typeof getFusedIds === 'function' ? getFusedIds(targetUser) : [targetUser];
         try {
-          const fused = typeof getFusedIds === 'function' ? getFusedIds(targetUser) : [targetUser];
-          
-          // Verificar si el conteo de pedidas es coherente
           if (totalSongsEl && (!stats.requestedCount || Number(totalSongsEl.textContent) === 0)) {
             const totalRequested = await countTotalRequestedSongsForUser(targetUser, fused);
             totalSongsEl.textContent = String(Math.max(totalRequested, Number(totalPlayedEl.textContent || 0)));
           }
         } catch (e) { }
 
+        // --- POSICIÓN GLOBAL HISTÓRICA REAL (usa globalStats/userTotals cacheado 60s + cuentas vinculadas) ---
         try {
-          const allSolicitudes = await getAllCombinedSolicitudes({ allTime: false });
-          const userCounts = {};
-          allSolicitudes.forEach(s => {
-            const day = String(s.day || (s.fecha || '').split('T')[0] || '').trim();
-            if (day && window.isOnOrAfterStart && !window.isOnOrAfterStart(day)) return; // Restaurado filtro de fecha
-            const key = String(s.usuario || '').trim().replace(/^@/, '').toLowerCase();
-            userCounts[key] = (userCounts[key] || 0) + 1;
-          });
-          const sortedUsers = Object.entries(userCounts).sort((a, b) => b[1] - a[1]);
-          const normTargetUser = String(targetUser || '').trim().replace(/^@/, '').toLowerCase();
-          const userRank = sortedUsers.findIndex(([user]) => user === normTargetUser) + 1;
+          const dbRef = window.db || db;
+          const nowMs = Date.now();
+          let totalsMap = null;
+          if (window.__userTotalsCache && (nowMs - window.__userTotalsCache.ts) < 60000) {
+            totalsMap = window.__userTotalsCache.totals;
+          } else if (dbRef) {
+            const totalsDoc = await dbRef.collection('globalStats').doc('userTotals').get();
+            if (totalsDoc.exists) {
+              totalsMap = (totalsDoc.data() && totalsDoc.data().totals) || {};
+              window.__userTotalsCache = { ts: nowMs, totals: totalsMap };
+            }
+          }
+
+          let userRank = 0;
+          if (totalsMap && Object.keys(totalsMap).length > 0) {
+            const fusedNormSet = new Set(fused.map(id => normalizeUserKey(id)).filter(Boolean));
+            fusedNormSet.add(normalizeUserKey(targetUser));
+
+            // Sumar cuentas vinculadas del usuario objetivo en una sola entrada para ranking justo
+            let myScore = 0;
+            const otherScores = [];
+            Object.entries(totalsMap).forEach(([uKey, rawCnt]) => {
+              const cnt = Number(rawCnt || 0);
+              if (!uKey || cnt <= 0 || uKey === 'prueba') return;
+              const nKey = normalizeUserKey(uKey);
+              if (fusedNormSet.has(nKey)) {
+                myScore += cnt;
+              } else {
+                otherScores.push(cnt);
+              }
+            });
+            const localBestScore = Math.max(Number(stats.requestedCount || stats.totalSongs || 0), Number(stats.totalPlayedSongs || 0));
+            myScore = Math.max(myScore, localBestScore);
+            if (myScore > 0) {
+              const higherCount = otherScores.filter(c => c > myScore).length;
+              userRank = higherCount + 1;
+            }
+          } else {
+            // Fallback a solicitudes del día si aún no existe globalStats/userTotals
+            const allSolicitudes = await getAllCombinedSolicitudes({ allTime: false });
+            const userCounts = {};
+            allSolicitudes.forEach(s => {
+              if (isTestRequestForStats(s)) return;
+              const key = normalizeUserKey(s.usuario);
+              if (key) userCounts[key] = (userCounts[key] || 0) + 1;
+            });
+            const sortedUsers = Object.entries(userCounts).sort((a, b) => b[1] - a[1]);
+            const normTargetUser = normalizeUserKey(targetUser);
+            userRank = sortedUsers.findIndex(([user]) => user === normTargetUser) + 1;
+          }
           const personalRankEl = document.getElementById('personal-rank');
           if (personalRankEl) personalRankEl.textContent = userRank > 0 ? `#${userRank}` : '-';
         } catch (error) {
           console.error("❌ Error calculating user stats rank:", error);
         }
 
-        // --- NUEVA LÓGICA: Contar canjes aceptados ---
+        // --- CANJES ACEPTADOS (unificado con breakdown + cuentas vinculadas + chat/web) ---
         try {
-          const dbRef = window.db || db;
-          const tUser = String(targetUser || '').trim();
-          if (tUser) {
-            const snap = await dbRef.collection('rewardRequests')
-              .where('userId', '==', tUser)
-              .where('status', '==', 'approved')
-              .get();
-            const acceptedEl = document.getElementById('personal-accepted-redemptions');
-            if (acceptedEl) acceptedEl.textContent = String(snap.size);
+          const acceptedEl = document.getElementById('personal-accepted-redemptions');
+          const isAcceptedStatus = (st) => st === 'approved' || st === 'completed' || st === 'delivered';
+          if (freshBreakdown && Array.isArray(freshBreakdown.redemptions)) {
+            const acceptedCount = freshBreakdown.redemptions.filter(r => isAcceptedStatus(String(r.status || '').toLowerCase())).length;
+            if (acceptedEl) acceptedEl.textContent = String(acceptedCount);
+          } else {
+            const dbRef = window.db || db;
+            const tUser = String(targetUser || '').trim();
+            if (tUser && dbRef) {
+              const seenIds = new Set();
+              const keys = Array.from(new Set(fused.map(f => normalizeUserKey(f)).filter(Boolean))).slice(0, 10);
+              if (keys.length > 0) {
+                const snapKey = await dbRef.collection('rewardRequests').where('userKey', 'in', keys).get();
+                snapKey.forEach(doc => {
+                  const st = String((doc.data() || {}).status || '').toLowerCase();
+                  if (isAcceptedStatus(st)) seenIds.add(doc.id);
+                });
+              }
+              const snapDirect = await dbRef.collection('rewardRequests').where('userId', '==', tUser).get();
+              snapDirect.forEach(doc => {
+                const st = String((doc.data() || {}).status || '').toLowerCase();
+                if (isAcceptedStatus(st)) seenIds.add(doc.id);
+              });
+              if (acceptedEl) acceptedEl.textContent = String(seenIds.size);
+            }
           }
         } catch (e) { console.error('Error counting redemptions:', e); }
 
-        // --- NUEVA LÓGICA: Contar likes y barra de progreso ---
+        // --- LIKES TOTALES, DE SESIÓN Y BARRA DE PROGRESO (deduplicado por docKey real) ---
         try {
           const dbRef = window.db || db;
           const tUser = String(targetUser || '').trim();
-          console.log(`❤️ [Debug Likes] Iniciando para usuario: "${tUser}"`);
           if (tUser) {
             let likesCount = 0;
             let sessionLikesCount = 0;
             let likesPerPoint = 300;
-            const currentRoomId = (lastLivePayload && lastLivePayload.roomId) || 'no_active_room';
-            const fused = typeof getFusedIds === 'function' ? getFusedIds(tUser) : [tUser];
-            console.log(`❤️ [Debug Likes] Cuentas vinculadas (fused):`, fused);
-            
+            const currentRoomId = (lastLivePayload && lastLivePayload.roomId) ? String(lastLivePayload.roomId) : '';
+            const seenLikeDocKeys = new Set();
+
             for (const fid of fused) {
-              const docPath = String(fid).toLowerCase();
-              const doc = await dbRef.collection('userStats').doc(docPath).get();
-              console.log(`❤️ [Debug Likes] Consultando doc: "userStats/${docPath}". Existe: ${doc.exists}`);
-              if (doc.exists) {
-                const d = doc.data() || {};
-                console.log(`   -> totalLikes: ${d.totalLikes}, sessionLikes: ${d.sessionLikes}`);
-                likesCount += Number(d.totalLikes || 0);
-                if (d.likesPerPoint) likesPerPoint = Number(d.likesPerPoint);
-                
-                // Sumar likes de sesión si corresponden al directo activo actual
-                if (d.sessionId === currentRoomId && d.sessionLikes) {
-                  sessionLikesCount += Number(d.sessionLikes || 0);
-                }
+              let bestDoc = null;
+              if (typeof fetchIndividualUserStatsDoc === 'function') {
+                bestDoc = await fetchIndividualUserStatsDoc(fid);
+              } else if (dbRef) {
+                const docPath = String(fid).toLowerCase();
+                const snap = await dbRef.collection('userStats').doc(docPath).get();
+                if (snap.exists) bestDoc = { key: docPath, data: snap.data() || {} };
               }
+              if (!bestDoc || !bestDoc.data) continue;
+              const dKey = String(bestDoc.key || fid).toLowerCase();
+              if (seenLikeDocKeys.has(dKey)) continue;
+              seenLikeDocKeys.add(dKey);
+
+              const d = bestDoc.data;
+              likesCount += Number(d.totalLikes || 0);
+              if (Number(d.likesPerPoint) > 0) likesPerPoint = Number(d.likesPerPoint);
+              if (currentRoomId && String(d.sessionId || '') === currentRoomId && Number(d.sessionLikes || 0) > 0) {
+                sessionLikesCount += Number(d.sessionLikes || 0);
+              }
+            }
+
+            if (freshBreakdown && Number(freshBreakdown.likesCount || 0) > likesCount) {
+              likesCount = Number(freshBreakdown.likesCount || 0);
+              if (Number(freshBreakdown.likesPerPoint) > 0) likesPerPoint = Number(freshBreakdown.likesPerPoint);
             }
 
             const personalLikesEl = document.getElementById('personal-total-likes');
@@ -14380,26 +14494,24 @@ function shouldShowStatsTicker() {
             const likesProgressFill = document.getElementById('likes-progress-fill');
             const likesProgressText = document.getElementById('likes-progress-text');
 
-            console.log(`❤️ [Debug Likes] Total final calculado: ${likesCount}, Sesión: ${sessionLikesCount}`);
-
             if (personalLikesEl) {
-              personalLikesEl.textContent = likesCount.toLocaleString();
+              personalLikesEl.textContent = likesCount.toLocaleString('es-MX');
             }
             if (personalSessionLikesEl) {
-              personalSessionLikesEl.textContent = sessionLikesCount.toLocaleString();
+              personalSessionLikesEl.textContent = sessionLikesCount.toLocaleString('es-MX');
             }
             if (likesProgressFill && likesProgressText) {
-              const currentProgress = likesCount % likesPerPoint;
-              const percent = (currentProgress / likesPerPoint) * 100;
-              likesProgressFill.style.width = `${percent}%`;
-              likesProgressText.textContent = `${currentProgress.toLocaleString()} / ${likesPerPoint} likes`;
+              const currentProgress = likesPerPoint > 0 ? (likesCount % likesPerPoint) : 0;
+              const percent = likesPerPoint > 0 ? (currentProgress / likesPerPoint) * 100 : 0;
+              likesProgressFill.style.width = `${Math.min(100, percent)}%`;
+              likesProgressText.textContent = `${currentProgress.toLocaleString('es-MX')} / ${likesPerPoint.toLocaleString('es-MX')} likes`;
             }
           }
         } catch (e) {
           console.error('❤️ [Debug Likes] Error en renderizado de likes:', e);
         }
 
-        // Renderizar géneros favoritos (simulado)
+        // Renderizar géneros favoritos reales
         renderFavoriteGenresForUser();
       }
 
@@ -14557,10 +14669,127 @@ function shouldShowStatsTicker() {
       // Inicializar al cargar la página
       initGamification().catch(console.error);
 
+      // ===== ESTUDIO DE INSIGNIA PERSONALIZADA =====
+      window.customBadgeMap = window.customBadgeMap || {};
+      window.customBadgeUnlockedSet = window.customBadgeUnlockedSet || new Set();
+      try {
+        const cachedCb = JSON.parse(localStorage.getItem('customBadgesMap') || '{}');
+        if (cachedCb && typeof cachedCb === 'object') window.customBadgeMap = Object.assign(window.customBadgeMap, cachedCb);
+      } catch (_) { }
+
+      function splitGraphemes(str) {
+        const s = String(str || '');
+        if (!s) return [];
+        try {
+          if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+            const seg = new Intl.Segmenter('es', { granularity: 'grapheme' });
+            return Array.from(seg.segment(s), x => x.segment);
+          }
+        } catch (_) { }
+        return Array.from(s);
+      }
+
+      window.sanitizeCustomBadgeConfig = function (raw) {
+        const src = (raw && typeof raw === 'object') ? raw : {};
+        const hexOk = (v, fb) => /^#[0-9a-fA-F]{6}$/.test(String(v || '').trim()) ? String(v).trim().toLowerCase() : fb;
+        const emojiGr = splitGraphemes(String(src.emoji || '').trim());
+        const emoji = emojiGr.slice(0, 1).join('');
+        const textGr = splitGraphemes(String(src.text || '').trim().replace(/\s+/g, ' '));
+        let text = textGr.slice(0, 8).join('').trim();
+        let finalEmoji = emoji;
+        if (!finalEmoji && !text) {
+          finalEmoji = '✨';
+          text = 'VIP';
+        }
+        const fillType = src.fillType === 'solid' ? 'solid' : 'gradient';
+        const angleNum = parseInt(src.angle, 10);
+        const angle = Number.isFinite(angleNum) ? Math.max(0, Math.min(360, angleNum)) : 135;
+        const shape = ['pill', 'rounded', 'tech'].includes(src.shape) ? src.shape : 'pill';
+        const anim = ['none', 'shimmer', 'pulse', 'rainbow'].includes(src.anim) ? src.anim : 'shimmer';
+        const glowNum = parseInt(src.glow, 10);
+        const glow = Number.isFinite(glowNum) ? Math.max(0, Math.min(2, glowNum)) : 1;
+        return {
+          emoji: finalEmoji,
+          text,
+          fillType,
+          color1: hexOk(src.color1, '#ff007f'),
+          color2: hexOk(src.color2, '#7c3aed'),
+          angle,
+          textColor: hexOk(src.textColor, '#ffffff'),
+          borderColor: hexOk(src.borderColor, '#fde047'),
+          shape,
+          anim,
+          glow
+        };
+      };
+
+      window.renderCustomBadgeChipHtml = function (rawCfg) {
+        if (!rawCfg || typeof rawCfg !== 'object') return '';
+        const c = window.sanitizeCustomBadgeConfig(rawCfg);
+        const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const bg = c.fillType === 'solid'
+          ? c.color1
+          : `linear-gradient(${c.angle}deg, ${c.color1}, ${c.color2})`;
+        const shadow = c.glow === 2
+          ? `0 0 12px ${c.color1}bb, 0 0 22px ${c.color2}88`
+          : (c.glow === 1 ? `0 0 8px ${c.color1}88` : 'none');
+        const animCls = c.anim !== 'none' ? ` anim-${c.anim}` : '';
+        const styleAttr = `background:${bg};color:${c.textColor};border-color:${c.borderColor};box-shadow:${shadow};`;
+        const emojiPart = c.emoji ? `<span class="cb-emoji">${esc(c.emoji)}</span>` : '';
+        const textPart = c.text ? `<span class="cb-text">${esc(c.text)}</span>` : '';
+        return `<span class="custom-user-badge shape-${c.shape}${animCls}" style="${styleAttr}">${emojiPart}${textPart}</span>`;
+      };
+
+      function getCustomBadgeLookupKeys(username) {
+        const key = String(username || '').trim().replace(/^@/, '').toLowerCase();
+        const set = new Set();
+        if (key) set.add(key);
+        try {
+          if (typeof getFusedIds === 'function') {
+            getFusedIds(username).forEach(f => {
+              const k = String(f || '').trim().replace(/^@/, '').toLowerCase();
+              if (k) set.add(k);
+            });
+          }
+        } catch (_) { }
+        try {
+          const aliases = typeof getUserAliasesCombinedMap === 'function' ? getUserAliasesCombinedMap() : (window.userAliasesMap || {});
+          if (aliases[key]) set.add(String(aliases[key]).trim().replace(/^@/, '').toLowerCase());
+          Object.entries(aliases).forEach(([tk, wb]) => {
+            const nt = String(tk || '').trim().replace(/^@/, '').toLowerCase();
+            const nw = String(wb || '').trim().replace(/^@/, '').toLowerCase();
+            if (nw === key && nt) set.add(nt);
+            if (nt === key && nw) set.add(nw);
+          });
+        } catch (_) { }
+        return Array.from(set);
+      }
+
+      window.getCustomBadgeFor = function (username) {
+        const map = window.customBadgeMap || {};
+        const keys = getCustomBadgeLookupKeys(username);
+        for (const k of keys) {
+          if (map[k] && typeof map[k] === 'object') return map[k];
+        }
+        return null;
+      };
+
+      window.hasCustomBadgeUnlockedFor = function (username) {
+        if (!username || String(username).trim().toLowerCase() === 'usuario') return false;
+        const keys = getCustomBadgeLookupKeys(username);
+        const set = window.customBadgeUnlockedSet || new Set();
+        const map = window.customBadgeMap || {};
+        for (const k of keys) {
+          if (set.has(k) || (map[k] && typeof map[k] === 'object')) return true;
+        }
+        return false;
+      };
+
       function getEarnedBadgesForUser(username) {
         const key = String(username || '').trim().replace(/^@/, '').toLowerCase();
         const res = [];
         const hasMember = typeof window.hasMembership === 'function' ? window.hasMembership : (s, u) => s && s.has(u);
+        if (window.hasCustomBadgeUnlockedFor(username)) res.push('custom');
         if (hasMember(window.superfanSet, key)) res.push('superfan');
         if (hasMember(window.z0PlatinumSet, key)) res.push('z0-platino');
         if (hasMember(window.z0VipSet, key)) res.push('z0-vip');
@@ -14575,17 +14804,30 @@ function shouldShowStatsTicker() {
         if (!select) return;
         const earned = getEarnedBadgesForUser(username);
         select.innerHTML = '';
-        const titles = { '': 'Ninguna', 'superfan': 'Superfan', 'z0-platino': 'z0‑Platino', 'z0-vip': 'z0‑VIP', 'vip': 'VIP', 'donador': 'Donador', 'z0-fan': 'z0‑Fan' };
+        const titles = { '': 'Ninguna', 'custom': '✨ Mi Insignia Personalizada', 'superfan': 'Superfan', 'z0-platino': 'z0‑Platino', 'z0-vip': 'z0‑VIP', 'vip': 'VIP', 'donador': 'Donador', 'z0-fan': 'z0‑Fan' };
         const noneOpt = document.createElement('option');
         noneOpt.value = '';
         noneOpt.textContent = titles[''];
         select.appendChild(noneOpt);
         earned.forEach(b => { const opt = document.createElement('option'); opt.value = b; opt.textContent = titles[b] || b; select.appendChild(opt); });
-        const key = String(username || '').trim().toLowerCase();
-        const currentSelected = (window.selectedBadgeMap && window.selectedBadgeMap[key]) || '';
+        const currentSelected = typeof window.getSelectedBadgeFor === 'function' ? window.getSelectedBadgeFor(username) : ((window.selectedBadgeMap && window.selectedBadgeMap[String(username || '').trim().toLowerCase()]) || '');
         const fallback = getCurrentMembership(username);
         select.value = earned.includes(currentSelected) ? currentSelected : (earned.includes(fallback) ? fallback : '');
         select.disabled = false;
+
+        // Mostrar botón de Estudio de Insignia Personalizada si el usuario ya canjeó custom_badge (o es Admin)
+        const studioBtn = document.getElementById('open-custom-badge-studio-btn');
+        if (studioBtn) {
+          const isAdminMode = localStorage.getItem('isAdminMode') === 'true' || localStorage.getItem('isAdminAuthenticated') === 'true';
+          const unlocked = window.hasCustomBadgeUnlockedFor(username);
+          const validUser = Boolean(username && String(username).trim() && String(username).trim().toLowerCase() !== 'usuario');
+          studioBtn.hidden = !(validUser && (unlocked || isAdminMode));
+          if (unlocked) {
+            studioBtn.textContent = window.getCustomBadgeFor(username) ? '✨ Editar mi Insignia Personalizada' : '✨ Diseñar mi Insignia Personalizada';
+          } else if (isAdminMode) {
+            studioBtn.textContent = '✨ Diseñar Insignia (Admin)';
+          }
+        }
       }
 
       function getCurrentMembership(username) {
@@ -14658,13 +14900,28 @@ function shouldShowStatsTicker() {
 
       window.applySelectedBadgeToItems = function (username) {
         const badge = getSelectedBadgeFor(username);
+        const customCfg = badge === 'custom' ? window.getCustomBadgeFor(username) : null;
+        const customHtml = customCfg ? window.renderCustomBadgeChipHtml(customCfg) : '';
+        const targetKeys = new Set(getCustomBadgeLookupKeys(username));
         document.querySelectorAll('.items .item').forEach(li => {
-          const liUserRaw = (li.dataset && li.dataset.username) ? li.dataset.username : (li.querySelector('.usuario')?.textContent || '').trim();
-          const liUser = String(liUserRaw || '').trim().toLowerCase();
-          const key = String(username || '').trim().toLowerCase();
-          if (liUser === key) {
-            li.classList.remove('superfan', 'vip', 'z0-vip', 'donador', 'z0-fan', 'z0-platino');
-            if (badge) li.classList.add(badge);
+          const liUserRaw = (li.dataset && li.dataset.username) ? li.dataset.username : (li.querySelector('.uname-text')?.textContent || li.querySelector('.usuario')?.textContent || '').trim();
+          const liUser = String(liUserRaw || '').trim().replace(/^@/, '').toLowerCase();
+          if (targetKeys.has(liUser)) {
+            li.classList.remove('superfan', 'vip', 'z0-vip', 'donador', 'z0-fan', 'z0-platino', 'has-custom-badge');
+            li.querySelectorAll('.custom-user-badge').forEach(el => el.remove());
+            if (badge === 'custom' && customHtml) {
+              li.classList.add('has-custom-badge');
+              const unameEl = li.querySelector('.user-text-row .uname-text');
+              if (unameEl) unameEl.insertAdjacentHTML('afterend', customHtml);
+              const mobUserEl = li.querySelector('.mobile-user-row .usuario-line');
+              if (mobUserEl) {
+                const rewIcon = mobUserEl.querySelector('.reward-pending-icon');
+                if (rewIcon) rewIcon.insertAdjacentHTML('beforebegin', customHtml);
+                else mobUserEl.insertAdjacentHTML('beforeend', customHtml);
+              }
+            } else if (badge && badge !== 'custom') {
+              li.classList.add(badge);
+            }
           }
         });
       }
@@ -14680,15 +14937,28 @@ function shouldShowStatsTicker() {
       function subscribeSelectedBadges() {
         db.collection('selectedBadges').onSnapshot((snap) => {
           const m = {};
+          const cbMap = {};
           snap.forEach(doc => {
             const d = doc.data();
-            if (d && d.name) {
-              const key = String(d.name || '').trim().toLowerCase();
-              m[key] = (d.badge || '').trim();
+            const key = String((d && d.name) || doc.id || '').trim().replace(/^@/, '').toLowerCase();
+            if (!key) return;
+            if (d && typeof d.badge === 'string') {
+              m[key] = d.badge.trim();
+            }
+            if (d && d.customBadge && typeof d.customBadge === 'object') {
+              cbMap[key] = window.sanitizeCustomBadgeConfig(d.customBadge);
+              window.customBadgeUnlockedSet.add(key);
+            }
+            if (d && d.hasCustomBadgeUnlocked === true) {
+              window.customBadgeUnlockedSet.add(key);
             }
           });
           window.selectedBadgeMap = m;
-          try { localStorage.setItem('selectedBadges', JSON.stringify(m)); } catch (_) { }
+          window.customBadgeMap = cbMap;
+          try {
+            localStorage.setItem('selectedBadges', JSON.stringify(m));
+            localStorage.setItem('customBadgesMap', JSON.stringify(cbMap));
+          } catch (_) { }
           if (typeof window.applySelectedBadgeToAll === 'function') window.applySelectedBadgeToAll();
           refreshBadgeSelectUI();
         }, (err) => { console.error('Error suscripción selectedBadges:', err); });
@@ -14710,6 +14980,7 @@ function shouldShowStatsTicker() {
         }
         try { renderEarnedBadgesForUser(username); } catch (_) { }
       }
+      window.refreshBadgeSelectUI = refreshBadgeSelectUI;
 
       function renderEarnedBadgesForUser(username) {
         const el = document.getElementById('earned-badges');
@@ -14720,14 +14991,296 @@ function shouldShowStatsTicker() {
           return;
         }
         const label = {
+          'custom': '✨ Personalizada',
+          'superfan': '⭐ Superfan',
           'z0-fan': 'z0',
           'z0-vip': 'z0Vip',
           'z0-platino': 'VIP Platino',
           'vip': 'VIP',
           'donador': 'Donador'
         };
-        el.innerHTML = earned.map(b => `<span class="earned-badge-chip ${b}">${label[b] || b}</span>`).join('');
+        el.innerHTML = earned.map(b => {
+          if (b === 'custom') {
+            const cfg = window.getCustomBadgeFor(username);
+            if (cfg) return window.renderCustomBadgeChipHtml(cfg);
+          }
+          return `<span class="earned-badge-chip ${b}">${label[b] || b}</span>`;
+        }).join('');
       }
+
+      // ===== CONTROLADOR DEL MODAL ESTUDIO DE INSIGNIA PERSONALIZADA =====
+      (function initCustomBadgeStudio() {
+        const modal = document.getElementById('custom-badge-modal');
+        if (!modal) return;
+        // Mover el modal al root (document.body) para escapar el stacking context de .container
+        // y garantizar que siempre quede por encima del botón flotante de bono diario y la barra superior.
+        try {
+          if (modal.parentElement && modal.parentElement !== document.body) {
+            document.body.appendChild(modal);
+          }
+        } catch (_) {}
+        // Fallback universal de acordeón exclusivo para WebViews / Safari antiguos que no soporten details[name]
+        try {
+          const accordions = Array.from(modal.querySelectorAll('details.cb-accordion'));
+          accordions.forEach((acc) => {
+            acc.addEventListener('toggle', () => {
+              if (!acc.open) return;
+              accordions.forEach((other) => {
+                if (other !== acc && other.open) other.open = false;
+              });
+            });
+          });
+        } catch (_) {}
+        const closeX = document.getElementById('custom-badge-close-x');
+        const cancelBtn = document.getElementById('custom-badge-cancel');
+        const saveBtn = document.getElementById('custom-badge-save');
+        const openBtn = document.getElementById('open-custom-badge-studio-btn');
+        const emojiInput = document.getElementById('cb-emoji-input');
+        const textInput = document.getElementById('cb-text-input');
+        const charCounter = document.getElementById('cb-char-counter');
+        const fillTypeSel = document.getElementById('cb-fill-type');
+        const angleInput = document.getElementById('cb-angle');
+        const angleVal = document.getElementById('cb-angle-val');
+        const angleWrap = document.getElementById('cb-angle-wrap');
+        const color1Input = document.getElementById('cb-color1');
+        const color2Input = document.getElementById('cb-color2');
+        const color2Wrap = document.getElementById('cb-color2-wrap');
+        const textColorInput = document.getElementById('cb-text-color');
+        const borderColorInput = document.getElementById('cb-border-color');
+        const shapeSel = document.getElementById('cb-shape');
+        const animSel = document.getElementById('cb-anim');
+        const glowInput = document.getElementById('cb-glow');
+        const glowVal = document.getElementById('cb-glow-val');
+        const prevUserList = document.getElementById('cb-preview-user-list');
+        const prevUserOverlay = document.getElementById('cb-preview-user-overlay');
+        const prevChipList = document.getElementById('cb-preview-chip-list');
+        const prevChipOverlay = document.getElementById('cb-preview-chip-overlay');
+        const ownerSub = document.getElementById('cb-owner-subtitle');
+
+        let studioTargetUser = '';
+        let studioDemoMode = false;
+
+        const PRESETS = {
+          cyber:    { fillType: 'gradient', color1: '#ff007f', color2: '#00e5ff', angle: 135, textColor: '#ffffff', borderColor: '#7dd3fc', glow: 2 },
+          gold:     { fillType: 'gradient', color1: '#facc15', color2: '#b45309', angle: 135, textColor: '#090d16', borderColor: '#fef08a', glow: 1 },
+          fire:     { fillType: 'gradient', color1: '#ef4444', color2: '#f97316', angle: 120, textColor: '#ffffff', borderColor: '#fde047', glow: 2 },
+          galaxy:   { fillType: 'gradient', color1: '#7c3aed', color2: '#ec4899', angle: 135, textColor: '#ffffff', borderColor: '#e879f9', glow: 1 },
+          emerald:  { fillType: 'gradient', color1: '#10b981', color2: '#06b6d4', angle: 135, textColor: '#090d16', borderColor: '#a7f3d0', glow: 1 },
+          obsidian: { fillType: 'gradient', color1: '#1f2937', color2: '#090d16', angle: 145, textColor: '#fde047', borderColor: '#fde047', glow: 1 }
+        };
+
+        function readFormCfg() {
+          const rawEmoji = emojiInput ? emojiInput.value : '';
+          const rawText = textInput ? textInput.value : '';
+          // Recortar visualmente si excede los límites de grafemas
+          const emojiGr = splitGraphemes(rawEmoji.trim());
+          if (emojiInput && emojiGr.length > 1) emojiInput.value = emojiGr.slice(0, 1).join('');
+          const textGr = splitGraphemes(rawText);
+          if (textInput && textGr.length > 8) textInput.value = textGr.slice(0, 8).join('');
+          if (charCounter) charCounter.textContent = `${Math.min(8, textGr.length)} / 8`;
+
+          const fillType = fillTypeSel ? fillTypeSel.value : 'gradient';
+          if (color2Wrap) color2Wrap.style.display = fillType === 'solid' ? 'none' : '';
+          if (angleWrap) angleWrap.style.display = fillType === 'solid' ? 'none' : '';
+          if (angleVal && angleInput) angleVal.textContent = angleInput.value;
+          if (glowVal && glowInput) {
+            const gLabels = ['Sin brillo', 'Suave', 'Intenso'];
+            glowVal.textContent = gLabels[parseInt(glowInput.value, 10)] || 'Suave';
+          }
+
+          return window.sanitizeCustomBadgeConfig({
+            emoji: emojiInput ? emojiInput.value : '',
+            text: textInput ? textInput.value : '',
+            fillType,
+            angle: angleInput ? angleInput.value : 135,
+            color1: color1Input ? color1Input.value : '#ff007f',
+            color2: color2Input ? color2Input.value : '#7c3aed',
+            textColor: textColorInput ? textColorInput.value : '#ffffff',
+            borderColor: borderColorInput ? borderColorInput.value : '#fde047',
+            shape: shapeSel ? shapeSel.value : 'pill',
+            anim: animSel ? animSel.value : 'shimmer',
+            glow: glowInput ? glowInput.value : 1
+          });
+        }
+
+        function updatePreview() {
+          const cfg = readFormCfg();
+          const html = window.renderCustomBadgeChipHtml(cfg);
+          if (prevChipList) prevChipList.innerHTML = html;
+          if (prevChipOverlay) prevChipOverlay.innerHTML = html;
+          const activeEmoji = cfg.emoji || '';
+          modal.querySelectorAll('.cb-emoji-btn').forEach(b => {
+            b.classList.toggle('active', (b.getAttribute('data-emoji') || '') === activeEmoji);
+          });
+        }
+
+        function applyCfgToForm(cfg) {
+          const c = window.sanitizeCustomBadgeConfig(cfg);
+          if (emojiInput) emojiInput.value = c.emoji;
+          if (textInput) textInput.value = c.text;
+          if (fillTypeSel) fillTypeSel.value = c.fillType;
+          if (angleInput) angleInput.value = String(c.angle);
+          if (color1Input) color1Input.value = c.color1;
+          if (color2Input) color2Input.value = c.color2;
+          if (textColorInput) textColorInput.value = c.textColor;
+          if (borderColorInput) borderColorInput.value = c.borderColor;
+          if (shapeSel) shapeSel.value = c.shape;
+          if (animSel) animSel.value = c.anim;
+          if (glowInput) glowInput.value = String(c.glow);
+          updatePreview();
+        }
+
+        window.openCustomBadgeStudio = function (username) {
+          const target = String(username || getCurrentSelectedUser() || getCurrentUser() || '').trim();
+          if (!target || target.toLowerCase() === 'usuario') {
+            showErrorNotification('Selecciona un usuario válido primero.');
+            return;
+          }
+          const isAdminMode = localStorage.getItem('isAdminMode') === 'true' || localStorage.getItem('isAdminAuthenticated') === 'true';
+          if (!window.hasCustomBadgeUnlockedFor(target) && !isAdminMode) {
+            showErrorNotification('Primero canjea "Insignia Personalizada" en Puntos para desbloquear el estudio.');
+            return;
+          }
+          studioDemoMode = false;
+          studioTargetUser = target;
+          const cleanDisplay = '@' + target.replace(/^@/, '');
+          if (prevUserList) prevUserList.textContent = cleanDisplay;
+          if (prevUserOverlay) prevUserOverlay.textContent = cleanDisplay;
+          if (ownerSub) ownerSub.textContent = `Diseñando insignia exclusiva para ${cleanDisplay} (máx. 1 emoji + 8 caracteres).`;
+          const existing = window.getCustomBadgeFor(target);
+          applyCfgToForm(existing || {
+            emoji: '🔥',
+            text: target.replace(/^@/, '').slice(0, 6).toUpperCase(),
+            fillType: 'gradient',
+            color1: '#ff007f',
+            color2: '#7c3aed',
+            angle: 135,
+            textColor: '#ffffff',
+            borderColor: '#fde047',
+            shape: 'pill',
+            anim: 'shimmer',
+            glow: 1
+          });
+          modal.hidden = false;
+        };
+
+        openBtn?.addEventListener('click', () => window.openCustomBadgeStudio(getCurrentSelectedUser()));
+        const closeModal = () => { modal.hidden = true; };
+        closeX?.addEventListener('click', closeModal);
+        cancelBtn?.addEventListener('click', closeModal);
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+        [emojiInput, textInput, fillTypeSel, angleInput, color1Input, color2Input, textColorInput, borderColorInput, shapeSel, animSel, glowInput].forEach(el => {
+          el?.addEventListener('input', updatePreview);
+          el?.addEventListener('change', updatePreview);
+        });
+
+        modal.querySelectorAll('.cb-emoji-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (emojiInput) emojiInput.value = btn.getAttribute('data-emoji') || '';
+            updatePreview();
+          });
+        });
+
+        modal.querySelectorAll('[data-text-color]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (textColorInput) textColorInput.value = btn.getAttribute('data-text-color') || '#ffffff';
+            updatePreview();
+          });
+        });
+
+        modal.querySelectorAll('.cb-preset-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = PRESETS[btn.getAttribute('data-preset')];
+            if (!p) return;
+            if (fillTypeSel) fillTypeSel.value = p.fillType;
+            if (color1Input) color1Input.value = p.color1;
+            if (color2Input) color2Input.value = p.color2;
+            if (angleInput) angleInput.value = String(p.angle);
+            if (textColorInput) textColorInput.value = p.textColor;
+            if (borderColorInput) borderColorInput.value = p.borderColor;
+            if (glowInput) glowInput.value = String(p.glow);
+            updatePreview();
+          });
+        });
+
+        saveBtn?.addEventListener('click', async () => {
+          if (!studioTargetUser) return;
+          if (studioDemoMode) {
+            showSuccessNotification('✨ Vista previa local (solo demostración).');
+            return;
+          }
+          const cfg = readFormCfg();
+          cfg.updatedAt = Date.now();
+          const origText = saveBtn.textContent;
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Guardando...';
+          try {
+            const keys = getCustomBadgeLookupKeys(studioTargetUser);
+            const batch = db.batch();
+            keys.forEach(k => {
+              if (!k) return;
+              batch.set(db.collection('selectedBadges').doc(k), {
+                name: k,
+                badge: 'custom',
+                hasCustomBadgeUnlocked: true,
+                customBadge: cfg
+              }, { merge: true });
+            });
+            await batch.commit();
+
+            window.selectedBadgeMap = window.selectedBadgeMap || {};
+            window.customBadgeMap = window.customBadgeMap || {};
+            keys.forEach(k => {
+              window.selectedBadgeMap[k] = 'custom';
+              window.customBadgeMap[k] = cfg;
+              window.customBadgeUnlockedSet.add(k);
+            });
+            try {
+              localStorage.setItem('selectedBadges', JSON.stringify(window.selectedBadgeMap));
+              localStorage.setItem('customBadgesMap', JSON.stringify(window.customBadgeMap));
+            } catch (_) { }
+
+            applySelectedBadgeToItems(studioTargetUser);
+            refreshBadgeSelectUI();
+            closeModal();
+            showSuccessNotification('✨ ¡Tu insignia personalizada se guardó y equipó!');
+          } catch (err) {
+            console.error('Error guardando insignia personalizada:', err);
+            showErrorNotification('No se pudo guardar tu insignia. Intenta de nuevo.');
+          } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = origText;
+          }
+        });
+
+        // Vista previa de demostración solo en localhost (?preview_badge=1)
+        try {
+          const h = String(window.location.hostname || '').toLowerCase();
+          const qs = new URLSearchParams(window.location.search);
+          if ((h === 'localhost' || h === '127.0.0.1') && qs.get('preview_badge') === '1') {
+            studioDemoMode = true;
+            studioTargetUser = 'ZeroFM';
+            if (prevUserList) prevUserList.textContent = '@ZeroFM';
+            if (prevUserOverlay) prevUserOverlay.textContent = '@ZeroFM';
+            if (ownerSub) ownerSub.textContent = 'Vista previa del Estudio de Insignia Personalizada (máx. 1 emoji + 8 caracteres).';
+            applyCfgToForm({
+              emoji: '🔥',
+              text: 'ZERO',
+              fillType: 'gradient',
+              color1: '#ff007f',
+              color2: '#7c3aed',
+              angle: 135,
+              textColor: '#ffffff',
+              borderColor: '#fde047',
+              shape: 'pill',
+              anim: 'shimmer',
+              glow: 2
+            });
+            modal.hidden = false;
+          }
+        } catch (_) { }
+      })();
 
       document.getElementById('badge-select')?.addEventListener('change', async (e) => {
         const target = getCurrentSelectedUser();
@@ -14739,6 +15292,10 @@ function shouldShowStatsTicker() {
             const key = String(target || '').trim().toLowerCase();
             e.target.value = (window.selectedBadgeMap && window.selectedBadgeMap[key]) || '';
           }
+          return;
+        }
+        if (badge === 'custom' && !window.getCustomBadgeFor(target)) {
+          window.openCustomBadgeStudio(target);
           return;
         }
         window.selectedBadgeMap = window.selectedBadgeMap || {};
@@ -15152,6 +15709,25 @@ function shouldShowStatsTicker() {
             } catch (error) {
               console.error('Error al agregar usuario a VIP por día:', error);
             }
+          } else if (request.rewardId === 'custom_badge') {
+            // Desbloquear automáticamente el Estudio de Insignia Personalizada en selectedBadges
+            try {
+              const normUser = String(request.userId || '').trim().replace(/^@/, '').toLowerCase();
+              const keysToUnlock = typeof getCustomBadgeLookupKeys === 'function' ? getCustomBadgeLookupKeys(normUser) : [normUser];
+              const unlockBatch = db.batch();
+              keysToUnlock.forEach(k => {
+                if (!k) return;
+                unlockBatch.set(db.collection('selectedBadges').doc(k), {
+                  name: k,
+                  hasCustomBadgeUnlocked: true
+                }, { merge: true });
+              });
+              await unlockBatch.commit();
+              keysToUnlock.forEach(k => { if (k) window.customBadgeUnlockedSet?.add(k); });
+              console.log('✨ Insignia personalizada desbloqueada para:', request.userId);
+            } catch (error) {
+              console.error('Error desbloqueando insignia personalizada:', error);
+            }
           }
 
           // Actualizar estado de la solicitud en Firestore
@@ -15170,7 +15746,9 @@ function shouldShowStatsTicker() {
             ? 'Solicitud aprobada exitosamente. ¡El usuario ahora es VIP permanente!'
             : request.rewardId === 'vip_day'
               ? 'Solicitud aprobada exitosamente. ¡El usuario es VIP por 24 horas!'
-              : 'Solicitud aprobada exitosamente. Los puntos ya fueron descontados.';
+              : request.rewardId === 'custom_badge'
+                ? '✨ ¡Insignia personalizada desbloqueada! El usuario ya puede diseñarla desde Mi Perfil o Puntos.'
+                : 'Solicitud aprobada exitosamente. Los puntos ya fueron descontados.';
           showSuccessNotification(successMessage);
 
           // Recargar lista
@@ -15662,11 +16240,13 @@ function shouldShowStatsTicker() {
         // 1. Calcular puntos con computeUserBreakdown (autoritativo, descuenta redemptionsSpent)
         let breakdownPoints = 0;
         let breakdownSucceeded = false;
+        let breakdownRedemptions = null;
         try {
           const bd = await computeUserBreakdown(targetUser, { force: true });
           if (bd && typeof bd.total === 'number' && Number.isFinite(bd.total)) {
             breakdownPoints = Math.max(0, Math.floor(bd.total));
             breakdownSucceeded = true;
+            if (Array.isArray(bd.redemptions)) breakdownRedemptions = bd.redemptions;
           }
         } catch (e) {
           console.warn('Error calculando breakdown en rewards:', e);
@@ -15818,6 +16398,15 @@ function shouldShowStatsTicker() {
           }
 
           const safeTarget = targetUser.replace(/'/g, "\\'");
+          const isCustomBadgeCard = reward.id === 'custom_badge';
+          const hasUnlockedCustom = isCustomBadgeCard && typeof window.hasCustomBadgeUnlockedFor === 'function' && window.hasCustomBadgeUnlockedFor(targetUser);
+          if (hasUnlockedCustom) {
+            btnText = '✅ Desbloqueada';
+            btnDisabled = true;
+          }
+          const customStudioActionHtml = hasUnlockedCustom
+            ? `<button type="button" class="custom-badge-open-btn" style="margin-top:6px; width:100%;" onclick="openCustomBadgeStudio('${safeTarget}')">✨ ${window.getCustomBadgeFor(targetUser) ? 'Editar mi Insignia' : 'Diseñar mi Insignia'}</button>`
+            : '';
           rewardCard.innerHTML = `
             <div class="reward-icon">${reward.icon}</div>
             <div class="reward-info">
@@ -15825,6 +16414,7 @@ function shouldShowStatsTicker() {
               <p class="reward-description">${reward.description}</p>
               <div class="reward-cost">${effectiveCost} puntos${isRouletteItem && stepPctInt > 0 ? ` <small style="opacity:0.75;">(+${stepPctInt}%)</small>` : ''}</div>
               ${extraInfo}
+              ${customStudioActionHtml}
             </div>
             <button class="reward-btn" ${btnDisabled ? 'disabled' : ''} 
                     onclick="requestReward('${reward.id}', '${safeTarget}', ${effectiveCost})">
@@ -15835,8 +16425,8 @@ function shouldShowStatsTicker() {
           rewardsContainer.appendChild(rewardCard);
         });
 
-        // Renderizar solicitudes pendientes
-        await renderPendingRequests(targetUser);
+        // Renderizar solicitudes pendientes (reutilizando redemptions del breakdown: 0 lecturas extra + cuentas vinculadas)
+        await renderPendingRequests(targetUser, breakdownRedemptions);
       }
 
       // Helper: obtener estado live completo de la ruleta (activa, roundId, girando) — fail-closed
@@ -16349,23 +16939,34 @@ function shouldShowStatsTicker() {
         }
       };
 
-      // Función para renderizar solicitudes pendientes
-      async function renderPendingRequests(username) {
+      // Función para renderizar solicitudes pendientes (0 lecturas extra si viene de breakdown + incluye cuentas vinculadas)
+      async function renderPendingRequests(username, preloadedRedemptions = null) {
         const pendingContainer = document.getElementById('pending-requests');
         if (!pendingContainer) return;
 
-        try {
-          const userKey = normalizeUserKey(username);
-          const snapshot = await db.collection('rewardRequests')
-            .where('status', '==', 'pending')
-            .get();
+        const escHtml = (s) => String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
 
-          const pendingRequests = [];
-          snapshot.forEach(doc => {
-            const d = doc.data() || {};
-            const k = d.userKey ? normalizeUserKey(d.userKey) : normalizeUserKey(d.userId);
-            if (k === userKey) pendingRequests.push(d);
-          });
+        try {
+          let pendingRequests = [];
+          if (Array.isArray(preloadedRedemptions)) {
+            pendingRequests = preloadedRedemptions.filter(r => String(r.status || '').toLowerCase() === 'pending');
+          } else {
+            const fused = typeof getFusedIds === 'function' ? getFusedIds(username) : [username];
+            const fusedKeys = Array.from(new Set(fused.map(f => normalizeUserKey(f)).filter(Boolean))).slice(0, 10);
+            if (fusedKeys.length > 0) {
+              const snapshot = await db.collection('rewardRequests')
+                .where('userKey', 'in', fusedKeys)
+                .get();
+              snapshot.forEach(doc => {
+                const d = doc.data() || {};
+                if (String(d.status || '').toLowerCase() === 'pending') pendingRequests.push(d);
+              });
+            }
+          }
 
           if (pendingRequests.length === 0) {
             pendingContainer.innerHTML = '<p class="no-pending">No tienes solicitudes pendientes.</p>';
@@ -16375,8 +16976,8 @@ function shouldShowStatsTicker() {
           pendingContainer.innerHTML = pendingRequests.map(req => `
              <div class="pending-request">
                <div class="pending-info">
-                 <strong>${req.rewardName}</strong>
-                 <span class="pending-cost">${req.cost} puntos</span>
+                 <strong>${escHtml(req.rewardName || 'Recompensa')}</strong>
+                 <span class="pending-cost">${Number(req.cost || 0)} puntos</span>
                </div>
                <div class="pending-status">Pendiente de aprobación</div>
              </div>
@@ -16445,7 +17046,7 @@ function shouldShowStatsTicker() {
         await loadRewardRequests();
       });
 
-      // Función para poblar el selector de usuarios del modal de recompensas
+      // Función para poblar el selector de usuarios del modal de recompensas (sin full-scans de userStats/users)
       async function populateRewardsUserSelector(selectedUser = '') {
         if (!rewardsUserSelect) {
           console.log('❌ No se encontró el selector de usuarios de recompensas');
@@ -16453,62 +17054,21 @@ function shouldShowStatsTicker() {
         }
 
         try {
-          const set = new Set();
-
-          try {
-            const allSolicitudes = await getAllCombinedSolicitudes({ allTime: (typeof allTime !== 'undefined' ? allTime : false) });
-            (allSolicitudes || []).forEach(s => {
-              const u = String(s?.usuario || '').trim();
-              if (u && u.toLowerCase() !== 'usuario' && u.toLowerCase() !== 'test') set.add(u);
-            });
-          } catch (_) { }
-
-          try {
-            const cached = JSON.parse(localStorage.getItem('knownUsers') || '[]') || [];
-            cached.forEach(name => {
-              const u = String(name || '').trim();
-              if (u && u.toLowerCase() !== 'usuario' && u.toLowerCase() !== 'test') set.add(u);
-            });
-          } catch (_) { }
-
-          try {
-            const dbRef = window.db || db;
-            if (dbRef) {
-              const statsSnap = await dbRef.collection('userStats').get();
-              statsSnap.forEach(doc => {
-                const id = String(doc.id || '').trim();
-                if (id && id.toLowerCase() !== 'usuario' && id.toLowerCase() !== 'test') set.add(id);
-              });
-            }
-          } catch (_) { }
-
-          try {
-            const dbRef = window.db || db;
-            if (dbRef) {
-              const usersSnap = await dbRef.collection('users').get();
-              usersSnap.forEach(doc => {
-                const d = doc.data() || {};
-                const name = String(d.name || '').trim();
-                if (name && name.toLowerCase() !== 'usuario' && name.toLowerCase() !== 'test') set.add(name);
-              });
-            }
-          } catch (_) { }
-
           const target = selectedUser || currentSelectedUser || '';
-          if (target && target.toLowerCase() !== 'usuario') {
-            set.add(target);
-          }
+          const users = await getCachedDirectoryUsers([target]);
 
-          const users = Array.from(set).filter(Boolean);
-          users.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+          rewardsUserSelect.innerHTML = '';
+          const defaultOpt = document.createElement('option');
+          defaultOpt.value = '';
+          defaultOpt.textContent = '-- Selecciona tu usuario --';
+          rewardsUserSelect.appendChild(defaultOpt);
 
-          // Construir opciones del selector
-          let optionsHtml = '<option value="">-- Selecciona tu usuario --</option>';
           users.forEach(u => {
-            optionsHtml += `<option value="${u}">${u}</option>`;
+            const opt = document.createElement('option');
+            opt.value = u;
+            opt.textContent = u;
+            rewardsUserSelect.appendChild(opt);
           });
-
-          rewardsUserSelect.innerHTML = optionsHtml;
 
           // Seleccionar el usuario objetivo si coincide
           if (target && target.toLowerCase() !== 'usuario') {
@@ -16586,20 +17146,41 @@ function shouldShowStatsTicker() {
         }
       }
 
-      // Función para calcular y guardar estadísticas globales
-      async function calculateAndSaveGlobalStats() {
-        if (!window.db) return;
+      // Función para calcular y guardar estadísticas globales (automática y protegida contra fugas de cuota)
+      let _globalStatsCalcInFlight = false;
+      async function calculateAndSaveGlobalStats(force = false) {
+        if (!window.db || _globalStatsCalcInFlight) return;
         
-        // FIX: Proteger para que solo el Admin calcule las estadísticas masivas.
-        // Si miles de usuarios regulares calcularan esto, Firebase agotaría sus lecturas gratuitas en minutos.
+        // Proteger para que solo el Admin calcule las estadísticas masivas.
         const isAdminAuthenticated = localStorage.getItem('isAdminAuthenticated') === 'true';
         const isAdminMode = localStorage.getItem('isAdminMode') === 'true';
         if (!isAdminAuthenticated && !isAdminMode) {
-            console.log("🔒 Omitiendo recálculo masivo global (No es Admin)");
             return;
         }
 
+        const GLOBAL_STATS_VERSION = 2;
+        const GLOBAL_STATS_MIN_INTERVAL_MS = 30 * 60 * 1000; // 30 minutos entre escaneos automáticos
+
+        _globalStatsCalcInFlight = true;
         try {
+          const nowCheck = new Date();
+          const localTodayCheck = `${nowCheck.getFullYear()}-${String(nowCheck.getMonth() + 1).padStart(2, '0')}-${String(nowCheck.getDate()).padStart(2, '0')}`;
+
+          if (!force) {
+            try {
+              const curDoc = await window.db.collection('globalStats').doc('general').get();
+              if (curDoc.exists) {
+                const cur = curDoc.data() || {};
+                const ver = Number(cur.statsVersion || 0);
+                const lastMs = Number(cur.statsUpdatedAtMs || 0);
+                const sameDay = String(cur.todayDate || '') === localTodayCheck;
+                if (ver >= GLOBAL_STATS_VERSION && sameDay && lastMs > 0 && (Date.now() - lastMs) < GLOBAL_STATS_MIN_INTERVAL_MS) {
+                  return;
+                }
+              }
+            } catch (_) { }
+          }
+
           console.log("📊 [Optimized Client] Calculando estadísticas globales maestras...");
 
           // Modificado: Traer solo el Top 10 ordenado directamente de Firebase (ahorro masivo de lecturas)
@@ -16681,28 +17262,38 @@ function shouldShowStatsTicker() {
           systemEventsSnapshot.forEach(doc => fillMaps(doc.data() || {}, String(doc.data()?.songId || doc.id || '').replace(/[^a-zA-Z0-9-]/g, '').toLowerCase()));
 
           let totalRequests = 0;
-          let totalTodayRequests = 0;
-          const today = new Date().toISOString().split('T')[0];
+          const nowLocalForGlobal = new Date();
+          const today = `${nowLocalForGlobal.getFullYear()}-${String(nowLocalForGlobal.getMonth() + 1).padStart(2, '0')}-${String(nowLocalForGlobal.getDate()).padStart(2, '0')}`;
+          const todayIds = new Set();
 
           const artistCount = {};
           const userCount = {};
           const songCount = {};
           const genreCount = {};
           const artistOriginal = {};
+          const songOriginal = {};
           const userOriginal = {};
-          const processedIds = new Set(); // Para evitar doble conteo
+          const processedIds = new Set(); // Para evitar doble conteo entre playedSongs y solicitudes
 
-          const processItem = (sId, meta, fullId = '') => {
+          const buildNormalizedSongIdFromDoc = (d, docId) => {
+            try {
+              const hr = d.hora || (typeof window.toHourKey === 'function' ? window.toHourKey(d.ts || d.timestamp || d.time) : (typeof toHour === 'function' ? toHour(d.ts || d.timestamp || d.time) : ''));
+              if (d.usuario && d.cancion && d.artista && hr) {
+                return `${d.usuario}-${d.cancion}-${d.artista}-${hr}`.replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
+              }
+            } catch (_) {}
+            return String(docId || '').replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
+          };
+
+          const processItem = (sId, meta, fullId = '', isTodayItem = false) => {
             if (!sId || processedIds.has(sId)) return;
-            processedIds.add(sId);
-            totalRequests++;
 
             let aRaw = meta.artista || '';
             let sRaw = meta.cancion || '';
             let uRaw = meta.usuario || '';
             let gRaw = meta.genre || '';
 
-            // NUEVO: Intentar extraer metadatos de IDs legado (usuario-cancion-artista-hora)
+            // Intentar extraer metadatos de IDs legado (usuario-cancion-artista-hora)
             if ((!aRaw || !sRaw || !uRaw) && fullId && fullId.includes('-')) {
               const parts = fullId.split('-');
               if (parts.length === 4) {
@@ -16717,10 +17308,15 @@ function shouldShowStatsTicker() {
               uRaw = findUserForId(sId) || '';
             }
 
-            // FILTRO ADICIONAL: Omitir si el usuario reconstruido es inválido
+            // FILTRO DE CALIDAD: validar ANTES de incrementar totalRequests y excluir registros de prueba
+            if (isTestRequestForStats({ usuario: uRaw, cancion: sRaw, artista: aRaw, isTest: meta.isTest, isSimulation: meta.isSimulation, source: meta.source })) return;
             if (window.isInvalid(uRaw)) return;
             if (aRaw && window.isInvalid(aRaw)) return;
             if (sRaw && window.isInvalid(sRaw)) return;
+
+            processedIds.add(sId);
+            totalRequests++;
+            if (isTodayItem) todayIds.add(sId);
 
             const a = normalizeKeyTextForTicker(aRaw);
             const s = normalizeKeyTextForTicker(sRaw);
@@ -16740,6 +17336,7 @@ function shouldShowStatsTicker() {
             }
             if (!window.isInvalid(s)) {
               songCount[s] = (songCount[s] || 0) + 1;
+              if (!songOriginal[s]) songOriginal[s] = sRaw.trim();
             }
             if (u && !window.isInvalid(u)) {
               userCount[u] = (userCount[u] || 0) + 1;
@@ -16757,24 +17354,38 @@ function shouldShowStatsTicker() {
               const d = doc.data() || {};
               const songArr = Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : []);
               const skippedArr = Array.isArray(d.skipped) ? d.skipped : [];
-              
               const isToday = doc.id === today;
 
               songArr.forEach(fullId => {
                 if (skippedArr.includes(fullId)) return;
                 const sId = String(fullId || '').replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
                 const meta = masterMetaMap[sId] || {};
-                processItem(sId, meta, fullId);
-                if (isToday) totalTodayRequests++;
+                processItem(sId, meta, fullId, isToday);
               });
             });
           }
 
-          // 3. Contar solicitudes actuales (Cola)
+          // 3. Contar solicitudes actuales (Cola / historial en solicitudes) sin duplicar lo ya contado en playedSongs
           solicitudesSnapshot.forEach(doc => {
             const d = doc.data() || {};
-            if (d.day === today) totalTodayRequests++;
+            if (isTestRequestForStats(d)) return;
+            const sId = buildNormalizedSongIdFromDoc(d, doc.id);
+            const isToday = d.day === today;
+            if (isToday && sId) todayIds.add(sId);
+            if (!processedIds.has(sId)) {
+              processItem(sId, {
+                artista: String(d.artista || '').trim(),
+                cancion: String(d.cancion || '').trim(),
+                usuario: String(d.usuario || d.displayName || '').trim(),
+                genre: String(d.genre || d.genero || '').trim(),
+                isTest: d.isTest,
+                isSimulation: d.isSimulation,
+                source: d.source
+              }, doc.id, isToday);
+            }
           });
+
+          const totalTodayRequests = todayIds.size;
 
           // Calcular Tops
           const topArtists = Object.keys(artistCount)
@@ -16830,14 +17441,14 @@ function shouldShowStatsTicker() {
             }
           }
           if (maxSk) {
-            topSongName = maxSk.replace(/\b\w/g, l => l.toUpperCase());
+            topSongName = songOriginal[maxSk] || maxSk.replace(/\b\w/g, l => l.toUpperCase());
             topSongCountVal = maxS;
           }
 
           const topSongsFull = Object.entries(songCount)
             .sort(([, a], [, b]) => b - a)
             .slice(0, 10)
-            .map(([name, count]) => [name.replace(/\b\w/g, l => l.toUpperCase()), count]);
+            .map(([name, count]) => [songOriginal[name] || name.replace(/\b\w/g, l => l.toUpperCase()), count]);
 
           let topGenreName = 'N/D';
           let topGenreCountVal = 0;
@@ -16862,10 +17473,12 @@ function shouldShowStatsTicker() {
           const globalStatsData = {
             totalRequests,
             totalTodayRequests,
+            todayDate: today,
             topArtists: topArtists.map(it => `${it.o} (${it.c})`),
             topArtistsFull: topArtists.map(it => ({ name: it.o, count: it.c })),
             topUsers: topUsers.map(it => `${it.o} (${it.c})`),
             topUsersFull: topUsers.map(it => ({ name: it.o, count: it.c })),
+            topPoints3: topPoints10.slice(0, 3),
             topPoints10,
             topSong: topSongName,
             topSongCount: topSongCountVal,
@@ -16875,9 +17488,11 @@ function shouldShowStatsTicker() {
             topGenresFull: topGenresFull.map(([n, c]) => ({ name: n, count: c })),
             topLiker: topLikerName,
             topLikerCount: topLikerCountVal,
-            totalLikes: globalTotalLikes,
+            topLikes10Sum: globalTotalLikes,
             distinctUsers: Object.keys(userCount).filter(k => k && k.length > 1 && k !== 'undefined' && k !== 'null').length,
             distinctArtists: Object.keys(artistCount).filter(k => k && k.length > 1 && k !== 'undefined' && k !== 'null').length,
+            statsVersion: GLOBAL_STATS_VERSION,
+            statsUpdatedAtMs: Date.now(),
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
           };
 
@@ -16896,6 +17511,8 @@ function shouldShowStatsTicker() {
 
         } catch (e) {
           console.error("Error calculando estadísticas globales:", e);
+        } finally {
+          _globalStatsCalcInFlight = false;
         }
       }
 

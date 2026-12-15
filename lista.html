@@ -131,7 +131,7 @@
               <li><a href="comandos.html" class="menu-item" role="menuitem">🎮 Comandos</a></li>
               <li><button type="button" id="menu-rewards-open" class="menu-item" role="menuitem">🎁 Puntos</button></li>
               <li><button type="button" id="menu-changelog-open" class="menu-item" role="menuitem">🚀 Mejoras
-                  (v2.2)</button></li>
+                  (v2.3)</button></li>
               <li><button type="button" id="menu-admin-open" class="menu-item" role="menuitem">
                   ⚙️ Modo Admin <span id="admin-badge" class="notification-badge" hidden>0</span>
                 </button></li>
@@ -801,7 +801,15 @@
           <h2 id="changelog-modal-title">Mejoras por versión</h2>
 
           <div class="changelog-content">
-            <h3>v2.2 (ACTUAL) 🚀</h3>
+            <h3>v2.3 (ACTUAL) 🚀</h3>
+            <ul>
+              <li>🎰 <strong>Tragamonedas en Vivo (<code>!zr ludo</code>):</strong> apuesta tus puntos desde el chat (10 a 500 pts) con premios hasta <strong>x25 (ZERO FM)</strong>, cola automática y registro completo en <em>Mi Perfil → Transparencia</em>.</li>
+              <li>🎮 <strong>Nueva sección Comandos:</strong> guía oficial con tabla de premios interactiva, reglas de la Ruleta (10 tickets por ruleta, +6%) y copia en un toque.</li>
+              <li>🏆 <strong>Batalla de Ranking (<code>!top</code> / <code>!puesto</code>):</strong> consulta en pantalla tu puesto actual en el live y cuánto te falta para rebasar al rival de arriba.</li>
+              <li>📊 <strong>Mi Perfil y Estadísticas v2.3:</strong> posición global histórica real, tarjetas de Tragamonedas/Monedas/Ruleta, calendario de rachas corregido, géneros reales y carga ultrarrápida.</li>
+            </ul>
+
+            <h3>v2.2</h3>
             <ul>
               <li>🎡 <strong>Ruleta v2.2:</strong> nueva interfaz por pestañas, alta manual, botón de giro integrado,
                 mejor responsive y soporte para mover/redimensionar.</li>
@@ -834,7 +842,7 @@
                 activos recibirán una bonificación automática por las molestias.</li>
             </ul>
 
-            <h3>v1.9 (actual)</h3>
+            <h3>v1.9</h3>
             <ul>
               <li>📋 Menú reparado en laptops: posicionamiento en desktop (>768px), ancho fijo 220px y reubicación
                 arriba si no cabe.</li>
@@ -1081,6 +1089,9 @@
               <option value="donador">Donador</option>
             </select>
             <div id="earned-badges" class="earned-badges"></div>
+            <button type="button" id="open-custom-badge-studio-btn" class="custom-badge-open-btn" hidden>
+              ✨ Personalizar mi Insignia
+            </button>
           </div>
 
           <!-- Barra de Progreso -->
@@ -1240,6 +1251,21 @@
                     <div class="stat-number" id="personal-session-likes">0</div>
                     <div class="stat-label">Likes en este Live</div>
                   </div>
+                  <div class="stat-card">
+                    <div class="stat-icon">🎰</div>
+                    <div class="stat-number" id="personal-ludo-stats">0</div>
+                    <div class="stat-label">Tragamonedas (tiros / neto)</div>
+                  </div>
+                  <div class="stat-card">
+                    <div class="stat-icon">💎</div>
+                    <div class="stat-number" id="personal-coins-donated">0</div>
+                    <div class="stat-label">Monedas donadas</div>
+                  </div>
+                  <div class="stat-card">
+                    <div class="stat-icon">🎡</div>
+                    <div class="stat-number" id="personal-roulette-spaces">0</div>
+                    <div class="stat-label">Espacios de Ruleta</div>
+                  </div>
                   <!-- Progress bar for likes pointing to earning points -->
                   <div class="likes-progress-container" style="grid-column: 1 / -1; margin-top: 10px; background: rgba(255,255,255,0.05); padding: 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 8px 32px rgba(0,0,0,0.15);">
                     <h4 style="margin: 0 0 10px 0; font-size: 0.95rem; color: #ff0050; display: flex; align-items: center; gap: 6px; font-weight: 700;">❤️ Progreso de Likes para Puntos</h4>
@@ -1355,6 +1381,183 @@
             <div id="points-breakdown" class="points-panel">
               <div id="points-breakdown-content" class="favorite-genres"></div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Estudio de Insignia Personalizada -->
+      <div id="custom-badge-modal" class="modal-overlay" hidden>
+        <div class="modal custom-badge-modal" role="dialog" aria-modal="true" aria-labelledby="custom-badge-modal-title">
+          <div class="cb-modal-header">
+            <div class="cb-modal-title-wrap">
+              <h2 id="custom-badge-modal-title">✨ Diseña tu Insignia</h2>
+              <p id="cb-owner-subtitle" class="cb-owner-sub">Personaliza texto, emoji, colores y estilo.</p>
+            </div>
+            <button type="button" id="custom-badge-close-x" class="modal-close-btn cb-close-btn" aria-label="Cerrar">×</button>
+          </div>
+
+          <!-- Vista previa fija siempre visible -->
+          <div class="cb-preview-stage">
+            <div class="cb-preview-box">
+              <span class="cb-preview-label">📋 En la Lista</span>
+              <div class="cb-preview-row">
+                <span id="cb-preview-user-list">@Usuario</span>
+                <span id="cb-preview-chip-list"></span>
+              </div>
+            </div>
+            <div class="cb-preview-box">
+              <span class="cb-preview-label">📺 En el Overlay</span>
+              <div class="cb-preview-row overlay-demo">
+                <span id="cb-preview-user-overlay">@Usuario</span>
+                <span id="cb-preview-chip-overlay"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Menús desplegables (acordeón) -->
+          <div class="cb-scroll-body">
+            <!-- 1. Texto y Emoji -->
+            <details class="cb-accordion" name="cb-studio-acc" open>
+              <summary class="cb-acc-summary">
+                <span class="cb-acc-left">✏️ Contenido (Emoji y Texto)</span>
+                <span class="cb-acc-right">
+                  <span id="cb-char-counter" class="cb-acc-pill">4 / 8</span>
+                  <span class="cb-acc-chevron" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="cb-acc-body">
+                <div class="cb-grid-2">
+                  <div class="cb-field">
+                    <label for="cb-emoji-input">Emoji (máx. 1)</label>
+                    <input type="text" id="cb-emoji-input" maxlength="8" placeholder="Ej: 🔥" autocomplete="off" />
+                  </div>
+                  <div class="cb-field">
+                    <label for="cb-text-input">Texto corto (máx. 8)</label>
+                    <input type="text" id="cb-text-input" maxlength="16" placeholder="Ej: ZERO" autocomplete="off" />
+                  </div>
+                </div>
+                <div class="cb-emoji-bar" id="cb-emoji-bar" aria-label="Emojis rápidos">
+                  <button type="button" class="cb-emoji-btn" data-emoji="">✕</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🔥">🔥</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="⚡">⚡</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="👑">👑</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="💎">💎</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="⭐">⭐</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🎵">🎵</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🐰">🐰</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🔮">🔮</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🦋">🦋</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="💀">💀</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🌙">🌙</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="❤️">❤️</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🎸">🎸</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🎧">🎧</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🐉">🐉</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="✨">✨</button>
+                  <button type="button" class="cb-emoji-btn" data-emoji="🏆">🏆</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- 2. Color y Degradado -->
+            <details class="cb-accordion" name="cb-studio-acc">
+              <summary class="cb-acc-summary">
+                <span class="cb-acc-left">🎨 Fondo, Colores y Paletas</span>
+                <span class="cb-acc-right">
+                  <span class="cb-acc-pill">Sólido / Degradado</span>
+                  <span class="cb-acc-chevron" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="cb-acc-body">
+                <div class="cb-grid-2">
+                  <div class="cb-field">
+                    <label for="cb-fill-type">Estilo de Fondo</label>
+                    <select id="cb-fill-type">
+                      <option value="gradient">🌈 Degradado (2 colores)</option>
+                      <option value="solid">🎨 Color Sólido</option>
+                    </select>
+                  </div>
+                  <div class="cb-field" id="cb-angle-wrap">
+                    <label for="cb-angle">Ángulo: <span id="cb-angle-val">135</span>°</label>
+                    <input type="range" id="cb-angle" min="0" max="360" step="15" value="135" style="width:100%; margin-top:8px;" />
+                  </div>
+                </div>
+                <div class="cb-grid-2" style="margin-top:8px;">
+                  <div class="cb-field">
+                    <label for="cb-color1">Color Principal</label>
+                    <input type="color" id="cb-color1" value="#ff007f" />
+                  </div>
+                  <div class="cb-field" id="cb-color2-wrap">
+                    <label for="cb-color2">Segundo Color</label>
+                    <input type="color" id="cb-color2" value="#7c3aed" />
+                  </div>
+                </div>
+                <div class="cb-grid-2" style="margin-top:8px;">
+                  <div class="cb-field">
+                    <label for="cb-text-color">Color del Texto</label>
+                    <input type="color" id="cb-text-color" value="#ffffff" />
+                    <div class="cb-contrast-btns">
+                      <button type="button" class="cb-mini-btn" data-text-color="#ffffff">Blanco</button>
+                      <button type="button" class="cb-mini-btn" data-text-color="#090d16">Negro</button>
+                      <button type="button" class="cb-mini-btn" data-text-color="#fde047">Oro</button>
+                    </div>
+                  </div>
+                  <div class="cb-field">
+                    <label for="cb-border-color">Color del Borde</label>
+                    <input type="color" id="cb-border-color" value="#fde047" />
+                  </div>
+                </div>
+                <div class="cb-preset-bar" id="cb-preset-bar" aria-label="Paletas rápidas">
+                  <button type="button" class="cb-preset-btn" data-preset="cyber" style="background:linear-gradient(135deg,#ff007f,#00e5ff);">⚡ Cyber</button>
+                  <button type="button" class="cb-preset-btn" data-preset="gold" style="background:linear-gradient(135deg,#facc15,#b45309);">👑 Oro Real</button>
+                  <button type="button" class="cb-preset-btn" data-preset="fire" style="background:linear-gradient(135deg,#ef4444,#f97316);">🔥 Fuego</button>
+                  <button type="button" class="cb-preset-btn" data-preset="galaxy" style="background:linear-gradient(135deg,#8b5cf6,#ec4899);">🔮 Galaxia</button>
+                  <button type="button" class="cb-preset-btn" data-preset="emerald" style="background:linear-gradient(135deg,#10b981,#06b6d4);">💎 Esmeralda</button>
+                  <button type="button" class="cb-preset-btn" data-preset="obsidian" style="background:linear-gradient(135deg,#1f2937,#090d16);">🖤 Obsidiana</button>
+                </div>
+              </div>
+            </details>
+
+            <!-- 3. Forma, Brillo y Animación -->
+            <details class="cb-accordion" name="cb-studio-acc">
+              <summary class="cb-acc-summary">
+                <span class="cb-acc-left">✨ Forma, Brillo y Animación</span>
+                <span class="cb-acc-right">
+                  <span id="cb-glow-val" class="cb-acc-pill">Suave</span>
+                  <span class="cb-acc-chevron" aria-hidden="true">▾</span>
+                </span>
+              </summary>
+              <div class="cb-acc-body">
+                <div class="cb-grid-2">
+                  <div class="cb-field">
+                    <label for="cb-shape">Forma</label>
+                    <select id="cb-shape">
+                      <option value="pill">💊 Cápsula</option>
+                      <option value="rounded">🟦 Cuadrada</option>
+                      <option value="tech">⬡ Tech / Esports</option>
+                    </select>
+                  </div>
+                  <div class="cb-field">
+                    <label for="cb-anim">Animación</label>
+                    <select id="cb-anim">
+                      <option value="shimmer">✨ Brillo Metálico</option>
+                      <option value="pulse">💓 Pulso Neón</option>
+                      <option value="rainbow">🌈 Cromático</option>
+                      <option value="none">Estático</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="cb-field" style="margin-top:8px;">
+                  <label for="cb-glow">Intensidad de Brillo (Glow)</label>
+                  <input type="range" id="cb-glow" min="0" max="2" step="1" value="1" style="width:100%;" />
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div class="actions modal-actions cb-modal-footer">
+            <button type="button" id="custom-badge-cancel" class="btn">Cancelar</button>
+            <button type="button" id="custom-badge-save" class="btn btn-primary">💾 Guardar y Equipar</button>
           </div>
         </div>
       </div>

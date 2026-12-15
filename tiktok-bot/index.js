@@ -8831,10 +8831,8 @@ likeFlushInterval = setInterval(async () => {
 }, 11000); // 11 segundos + caché RAM + writeBatch (ahorro ~90% lecturas Firestore)
 
 async function recalculateLikerRanks() {
-    if (!db) return;
+    if (!db && !rtdb) return;
     try {
-        const { doc, setDoc, serverTimestamp } = require('firebase/firestore');
-
         // Mantener el ranking completo de la sesión sin excluir por inactividad
         const sorted = Array.from(sessionLikes.entries())
             .sort((a, b) => b[1] - a[1]);
@@ -8854,16 +8852,24 @@ async function recalculateLikerRanks() {
             list: list,
             streamTotalLikes: streamTotalLikesCounter, // ⚡ total real del stream (incluyendo likes sin uniqueId)
             testAudit: false,
-            lastUpdate: serverTimestamp()
+            lastUpdate: new Date().toISOString()
         };
         if (activeLiveRoomId) {
             likersPayload.roomId = String(activeLiveRoomId);
         }
-        await setDoc(doc(db, 'globalStats', 'topLikers'), likersPayload, { merge: true });
+        // Espejar siempre primero a RTDB (0 cuota Firestore; funciona incluso con Firestore en 429)
+        mirrorOverlayDocToRtdb('globalStats/topLikers', likersPayload, false);
         saveLocalLiveSessionState();
-        console.log(`💾 Top Likers actualizados en Firestore (${list.length} en live). Total stream: ${streamTotalLikesCounter} likes.`);
+
+        if (db) {
+            await setDoc(docFn(db, 'globalStats', 'topLikers'), {
+                ...likersPayload,
+                lastUpdate: serverTimestamp()
+            }, { merge: true });
+        }
+        console.log(`💾 Top Likers actualizados (${list.length} en live). Total stream: ${streamTotalLikesCounter} likes.`);
     } catch (e) {
-        console.error('❌ Error al guardar Top Likers en Firestore:', e);
+        console.error('❌ Error al guardar Top Likers en Firestore (RTDB ya sincronizado):', e);
     }
 }
 
@@ -8899,16 +8905,23 @@ function resetDonationTracking() {
         }
         if (global.giftCoinRemainder) global.giftCoinRemainder.clear();
         livePresenceMap.clear();
+        const resetPayload = {
+            list: [],
+            testAudit: false,
+            lastUpdate: new Date().toISOString()
+        };
+        mirrorOverlayDocToRtdb('globalStats/topGifters', resetPayload, false);
+        mirrorOverlayDocToRtdb('globalStats/topLikers', { ...resetPayload, streamTotalLikes: 0 }, false);
         if (db) {
-            const { doc, setDoc } = require('firebase/firestore');
-            setDoc(doc(db, 'globalStats', 'topGifters'), {
+            setDoc(docFn(db, 'globalStats', 'topGifters'), {
                 list: [],
                 testAudit: false,
                 lastUpdate: new Date()
             }, { merge: true }).catch(() => {});
 
-            setDoc(doc(db, 'globalStats', 'topLikers'), {
+            setDoc(docFn(db, 'globalStats', 'topLikers'), {
                 list: [],
+                streamTotalLikes: 0,
                 testAudit: false,
                 lastUpdate: new Date()
             }, { merge: true }).catch(() => {});
@@ -8930,10 +8943,9 @@ async function recalculateDonorRanks() {
 
     console.log(`🏆 Ranking Donadores (${sorted.length} en live):`, donorRanks);
 
-    // Guardar ranking completo de la sesión en Firestore
-    if (db) {
+    // Guardar ranking completo de la sesión en RTDB y Firestore
+    if (db || rtdb) {
         try {
-            const { doc, setDoc, serverTimestamp } = require('firebase/firestore');
             const list = sorted.slice(0, 20).map(([uid, amount]) => {
                 const details = sessionGifterDetails.get(uid) || { username: uid, nickname: uid, profilePictureUrl: '' };
                 return {
@@ -8944,16 +8956,25 @@ async function recalculateDonorRanks() {
                 };
             });
 
-            await setDoc(doc(db, 'globalStats', 'topGifters'), {
+            const giftersPayload = {
                 list: list,
                 roomId: activeLiveRoomId ? String(activeLiveRoomId) : null,
                 testAudit: false,
-                lastUpdate: serverTimestamp()
-            }, { merge: true });
+                lastUpdate: new Date().toISOString()
+            };
+            // Espejar siempre primero a RTDB (funciona incluso con Firestore en 429)
+            mirrorOverlayDocToRtdb('globalStats/topGifters', giftersPayload, false);
             saveLocalLiveSessionState();
-            console.log(`💾 Top Gifters actualizados en Firestore (${list.length} en live).`);
+
+            if (db) {
+                await setDoc(docFn(db, 'globalStats', 'topGifters'), {
+                    ...giftersPayload,
+                    lastUpdate: serverTimestamp()
+                }, { merge: true });
+            }
+            console.log(`💾 Top Gifters actualizados (${list.length} en live).`);
         } catch (e) {
-            console.error('❌ Error al guardar Top Gifters en Firestore:', e);
+            console.error('❌ Error al guardar Top Gifters en Firestore (RTDB ya sincronizado):', e);
         }
     }
 }

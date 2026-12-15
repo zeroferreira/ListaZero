@@ -218,27 +218,41 @@
       
       const docRef = window.db.collection('globalStats').doc('general');
       const setFromData = (data) => {
+        const artistsFull = Array.isArray(data.topArtistsFull) ? data.topArtistsFull : [];
+        const artistsRaw = Array.isArray(data.topArtists) ? data.topArtists : [];
+        const usersFull = Array.isArray(data.topUsersFull) ? data.topUsersFull : [];
+        const usersRaw = Array.isArray(data.topUsers) ? data.topUsers : [];
+        const parseEntry = (s) => {
+          const m = String(s || '').trim().match(/^(.*)\((\d+)\)\s*$/);
+          return m ? { name: m[1].trim() || 'N/D', count: Number(m[2] || 0) } : { name: String(s || 'N/D').trim() || 'N/D', count: 0 };
+        };
+        const topArtistObj = artistsFull[0] ? { name: artistsFull[0].name, count: Number(artistsFull[0].count || 0) } : parseEntry(artistsRaw[0]);
+        const topUserObj = usersFull[0] ? { name: usersFull[0].name, count: Number(usersFull[0].count || 0) } : parseEntry(usersRaw[0]);
+        const topArtists3 = artistsFull.length ? artistsFull.slice(0, 3).map(it => `${it.name} (${it.count})`) : artistsRaw.slice(0, 3);
+        const topUsers3 = usersFull.length ? usersFull.slice(0, 3).map(it => `${it.name} (${it.count})`) : usersRaw.slice(0, 3);
+        const topPoints3 = (Array.isArray(data.topPoints3) && data.topPoints3.length ? data.topPoints3 : (Array.isArray(data.topPoints10) ? data.topPoints10 : [])).slice(0, 3);
+
         window.__globalStats = {
           topSong: data.topSong || 'N/D',
-          topSongCount: data.topSongCount || 0,
-          topArtist: (data.topArtists && data.topArtists[0]) ? data.topArtists[0].split('(')[0].trim() : 'N/D',
-          topArtistCount: (data.topArtists && data.topArtists[0]) ? parseInt(data.topArtists[0].match(/\((\d+)\)/)?.[1] || 0) : 0,
-          topArtists3: data.topArtists || [],
-          topUser: (data.topUsers && data.topUsers[0]) ? data.topUsers[0].split('(')[0].trim() : 'N/D',
-          topUsers3: data.topUsers || [],
-          topPoints3: data.topPoints3 || [],
-          total: data.totalRequests || 0,
+          topSongCount: Number(data.topSongCount || 0),
+          topArtist: topArtistObj.name || 'N/D',
+          topArtistCount: topArtistObj.count || 0,
+          topArtists3,
+          topUser: topUserObj.name || 'N/D',
+          topUsers3,
+          topPoints3,
+          total: Number(data.totalRequests || 0),
           topLiker: (data.topLiker || 'N/D'),
-          topLikerCount: (data.topLikerCount || 0),
+          topLikerCount: Number(data.topLikerCount || 0),
           sessionTopLiker: (data.sessionTopLiker || 'N/D'),
-          sessionTopLikerCount: (data.sessionTopLikerCount || 0),
+          sessionTopLikerCount: Number(data.sessionTopLikerCount || 0),
           topGenre: (data.topGenre || 'N/D'),
-          topGenreCount: (data.topGenreCount || 0)
+          topGenreCount: Number(data.topGenreCount || 0)
         };
         window.__globalGenreTop = data.topGenre || 'N/D';
-        window.__globalTopPointsUsers = Array.isArray(data.topPoints3) ? data.topPoints3 : [];
-        window.__globalDistinctUsers = Number(data.distinctUsers || 0) || (data.topUsers ? data.topUsers.length : 0);
-        window.__globalTotalSolicitudes = data.totalRequests || 0;
+        window.__globalTopPointsUsers = topPoints3;
+        window.__globalDistinctUsers = Number(data.distinctUsers || 0) || usersRaw.length;
+        window.__globalTotalSolicitudes = Number(data.totalRequests || 0);
       };
 
       window.__statsTickerUnsub = docRef.onSnapshot({ includeMetadataChanges: true }, (doc) => {

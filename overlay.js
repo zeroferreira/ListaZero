@@ -766,6 +766,7 @@
     const z0PlatinumSet = new Set();
     const superfanSet = new Set();
     let selectedBadgeMap = {};
+    let customBadgeMap = {};
     let currentCardData = null;
 
     window.userAliasesMap = {};
@@ -856,15 +857,58 @@
       return '';
     }
 
+    function getCustomBadgeForOverlay(data) {
+      if (!data || !customBadgeMap) return null;
+      const rawCandidates = [data.usuario, data.displayName, data.username, data.user].filter(Boolean);
+      const aliases = window.userAliasesMap || {};
+      for (let i = 0; i < rawCandidates.length; i++) {
+        const key = normalizeUserKey(rawCandidates[i]);
+        if (!key) continue;
+        if (customBadgeMap[key]) return customBadgeMap[key];
+        const linked = aliases[key];
+        if (linked && customBadgeMap[linked]) return customBadgeMap[linked];
+        for (const [tk, wb] of Object.entries(aliases)) {
+          if (wb === key && customBadgeMap[tk]) return customBadgeMap[tk];
+        }
+      }
+      return null;
+    }
+
     function applyBadgeToCard(data) {
       if (!userInsigniaEl) return;
       const direct = data && data.badge ? String(data.badge).trim() : '';
       const userNameForOverride = (data && (data.displayName || data.usuario)) ? String(data.displayName || data.usuario) : '';
       const forced = getForcedBadgeForUser(userNameForOverride);
       const badge = direct || forced || getBadgeForUser(data);
+      userInsigniaEl.style.cssText = '';
       userInsigniaEl.hidden = !badge;
       userInsigniaEl.className = 'user-insignia' + (badge ? ` ${badge}` : '');
       if (!badge) { userInsigniaEl.textContent = ''; return; }
+      if (badge === 'custom') {
+        const cb = getCustomBadgeForOverlay(data);
+        if (!cb) {
+          userInsigniaEl.hidden = true;
+          userInsigniaEl.textContent = '';
+          return;
+        }
+        const hexOk = (v, fb) => /^#[0-9a-fA-F]{6}$/.test(String(v || '').trim()) ? String(v).trim() : fb;
+        const c1 = hexOk(cb.color1, '#ff007f');
+        const c2 = hexOk(cb.color2, '#7c3aed');
+        const tc = hexOk(cb.textColor, '#ffffff');
+        const bc = hexOk(cb.borderColor, '#fde047');
+        const angle = Number.isFinite(Number(cb.angle)) ? Math.max(0, Math.min(360, Number(cb.angle))) : 135;
+        const glow = Number(cb.glow || 0);
+        const bg = cb.fillType === 'solid' ? c1 : `linear-gradient(${angle}deg, ${c1}, ${c2})`;
+        const shadow = glow === 2 ? `0 0 12px ${c1}bb, 0 0 22px ${c2}88` : (glow === 1 ? `0 0 8px ${c1}88` : 'none');
+        userInsigniaEl.style.background = bg;
+        userInsigniaEl.style.color = tc;
+        userInsigniaEl.style.border = `1px solid ${bc}`;
+        userInsigniaEl.style.boxShadow = shadow;
+        userInsigniaEl.style.borderRadius = cb.shape === 'rounded' ? '6px' : (cb.shape === 'tech' ? '3px' : '999px');
+        if (cb.shape === 'tech') userInsigniaEl.style.clipPath = 'polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%)';
+        userInsigniaEl.textContent = `${cb.emoji || ''}${cb.emoji && cb.text ? ' ' : ''}${cb.text || ''}`.trim() || '✨';
+        return;
+      }
       if (badge === 'superfan') userInsigniaEl.textContent = 'SF';
       else if (badge === 'vip') userInsigniaEl.textContent = 'VIP';
       else if (badge === 'z0-vip') userInsigniaEl.textContent = 'z0Vip';
@@ -1069,13 +1113,20 @@
 
         db.collection('selectedBadges').get().then((snap) => {
           const m = {};
+          const cbM = {};
           snap.forEach((doc) => {
             const d = doc.data() || {};
             const name = normalizeUserKey(d.name || doc.id || '');
             const badge = String(d.badge || '').trim();
-            if (name) m[name] = badge;
+            if (name) {
+              m[name] = badge;
+              if (d.customBadge && typeof d.customBadge === 'object') {
+                cbM[name] = d.customBadge;
+              }
+            }
           });
           selectedBadgeMap = m;
+          customBadgeMap = cbM;
           if (currentCardData) applyBadgeToCard(currentCardData);
         }).catch((err) => console.warn('Overlay: error leyendo selectedBadges:', err));
 
