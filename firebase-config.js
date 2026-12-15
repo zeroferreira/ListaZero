@@ -38,7 +38,8 @@ if (typeof window !== 'undefined' && window.location && window.location.search) 
         __requestedProfile = String(new URLSearchParams(window.location.search).get('profile') || '').trim().toLowerCase();
     } catch (_) {}
 }
-var __selectedProfileConfig = (__requestedProfile === 'gamez' || __requestedProfile === 'videojuegos' || __requestedProfile === 'gaming' || __requestedProfile === 'game.zer0')
+var __isGamezProfile = (__requestedProfile === 'gamez' || __requestedProfile === 'videojuegos' || __requestedProfile === 'gaming' || __requestedProfile === 'game.zer0' || __requestedProfile === 'zer0-gaming');
+var __selectedProfileConfig = __isGamezProfile
     ? __ZERO_FM_PROFILES.gamez
     : __ZERO_FM_PROFILES.music;
 
@@ -47,8 +48,32 @@ var firebaseConfig = (typeof window !== 'undefined' && (window.ZERO_FM_FIREBASE 
 if (typeof window !== 'undefined') {
     window.ZERO_FM_FIREBASE = firebaseConfig;
     window.firebaseConfig = firebaseConfig;
-    if (!window.ZERO_FM_PROFILE && __selectedProfileConfig === __ZERO_FM_PROFILES.gamez) {
+    window.ZERO_FM_IS_GAMING = Boolean(__isGamezProfile || (firebaseConfig && firebaseConfig.projectId === 'zer0-gaming'));
+    window.ZERO_FM_STORAGE_PREFIX = window.ZERO_FM_IS_GAMING ? 'gamez_' : '';
+    if (!window.ZERO_FM_PROFILE && window.ZERO_FM_IS_GAMING) {
         window.ZERO_FM_PROFILE = { name: 'gamez', tiktokUsername: 'game.zer0', projectId: 'zer0-gaming' };
+    }
+    // Conservar ?profile=gamez al navegar entre Lista, Pedir Canción, Tops, Comandos y Regalos
+    if (window.ZERO_FM_IS_GAMING && typeof document !== 'undefined') {
+        var __preserveGamezLinks = function () {
+            try {
+                var pages = /^(?:\.\/|\/)?(?:lista|index|pedir|tops|comandos|regalos)\.html(?:[?#]|$)/i;
+                document.querySelectorAll('a[href]').forEach(function (a) {
+                    var href = a.getAttribute('href') || '';
+                    if (!pages.test(href) || /(?:\?|&)profile=/i.test(href)) return;
+                    var hashIdx = href.indexOf('#');
+                    var base = hashIdx >= 0 ? href.slice(0, hashIdx) : href;
+                    var hash = hashIdx >= 0 ? href.slice(hashIdx) : '';
+                    var sep = base.indexOf('?') >= 0 ? '&' : '?';
+                    a.setAttribute('href', base + sep + 'profile=gamez' + hash);
+                });
+            } catch (_) {}
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', __preserveGamezLinks);
+        } else {
+            __preserveGamezLinks();
+        }
     }
 }
 if (typeof module !== 'undefined' && module.exports) {

@@ -285,8 +285,94 @@ const RTDB_OVERLAY_DOC_MAP = {
     'globalStats/topGifters': 'liveOverlays/topGifters',
     'systemConfig/goalOverlayConfig': 'liveOverlays/goalConfig',
     'systemConfig/overlayAlertsConfig': 'liveOverlays/alertsConfig',
-    'systemConfig/lastEventsConfig': 'liveOverlays/lastEventsConfig'
+    'systemConfig/lastEventsConfig': 'liveOverlays/lastEventsConfig',
+    'systemConfig/rewardsConfig': 'liveOverlays/rewardsConfig'
 };
+let _lastCiderRtdbPushMs = 0;
+let _lastCiderRtdbSig = '';
+
+function mirrorCiderNowPlayingToRtdb(force = false) {
+    if (!rtdb || !liveCiderNowPlaying || !liveCiderNowPlaying.song) return;
+    const nowMs = Date.now();
+    const sig = `${liveCiderNowPlaying.song}|${liveCiderNowPlaying.artist}|${liveCiderNowPlaying.isPlaying}|${liveCiderNowPlaying.requester || ''}|${liveCiderNowPlaying.badge || ''}`;
+    if (!force && sig === _lastCiderRtdbSig && (nowMs - _lastCiderRtdbPushMs) < 5000) return;
+    _lastCiderRtdbSig = sig;
+    _lastCiderRtdbPushMs = nowMs;
+    try {
+        const clean = sanitizeForRtdb({
+            ...liveCiderNowPlaying,
+            ciderUrl: getCiderUrl ? getCiderUrl() : '',
+            _rtdbUpdatedAt: nowMs
+        });
+        if (clean && typeof clean === 'object') {
+            rtdbSet(ref(rtdb, 'liveOverlays/ciderNowPlaying'), clean).catch(err => logRtdbOverlayErr('liveOverlays/ciderNowPlaying', err));
+        }
+    } catch (_) {}
+}
+
+const DEFAULT_ECONOMY_REWARDS = [
+    { id: 'next', name: 'NEXT', description: 'Tu canción será la siguiente en reproducirse', cost: 690, icon: '⏭️' },
+    { id: 'two_songs', name: '2 CANCIONES', description: 'Pide dos canciones que se reproducirán seguidas', cost: 3600, icon: '🎵' },
+    { id: 'next_v2', name: 'NEXT V2', description: 'Interrumpe la canción actual y reproduce la tuya', cost: 1000, icon: '⚡' },
+    { id: 'vip_day', name: 'VIP POR 1 DÍA', description: 'Obtén beneficios VIP por 24 horas', cost: 1500, icon: '👑' },
+    { id: 'become_fan', name: 'CONVIÉRTETE EN VIP', description: 'Obtén el estado VIP permanente', cost: 21000, icon: '👑' },
+    { id: 'weekly_priority', name: 'PRIORIDAD SEMANAL', description: 'Tus canciones tendrán prioridad por una semana (1 canción)', cost: 6000, icon: '🌟' },
+    { id: 'custom_badge', name: 'INSIGNIA PERSONALIZADA', description: 'Crea una insignia personalizada para tu perfil', cost: 12000, icon: '🏆' },
+    { id: 'roulette_spin_1', name: 'ESPACIO EN RULETA', description: 'Compra 1 espacio extra en la ruleta actual. Válido solo para 1 ruleta (máx. 10 espacios por ruleta).', cost: 75, icon: '🎡', cooldownType: 'none' },
+    { id: 'roulette_spin_3', name: '3 ESPACIOS EN RULETA', description: 'Compra 3 espacios extra en la ruleta actual. Válido solo para 1 ruleta (máx. 10 espacios por ruleta).', cost: 200, icon: '🎡', cooldownType: 'none' }
+];
+
+async function ensureProfileEconomyDocsOnBoot() {
+    if (!db) return;
+    try {
+        // 1. Asegurar catálogo de recompensas/economía independiente para el perfil activo (ej. gamez / zer0-gaming)
+        const rewardsRef = docFn(db, 'systemConfig', 'rewardsConfig');
+        const rewardsSnap = await getDocFn(rewardsRef);
+        if (!rewardsSnap || !rewardsSnap.exists()) {
+            const payload = {
+                cooldownType: '36_hours',
+                list: DEFAULT_ECONOMY_REWARDS,
+                initializedForProfile: activeProfile,
+                updatedAt: new Date().toISOString()
+            };
+            await setDoc(rewardsRef, payload, { merge: true });
+            console.log(`💰 [Economía][${activeProfile}] Catálogo inicial de recompensas creado en systemConfig/rewardsConfig.`);
+        }
+
+        // 2. Asegurar defaults de Ludo y Cápsula Split en systemConfig/overlayAlertsConfig
+        const alertsRef = docFn(db, 'systemConfig', 'overlayAlertsConfig');
+        const alertsSnap = await getDocFn(alertsRef);
+        const existingAlerts = (alertsSnap && alertsSnap.exists()) ? (alertsSnap.data() || {}) : {};
+        const missingLudoDefaults = {};
+        if (existingAlerts.ludoOverlayEnabled === undefined) missingLudoDefaults.ludoOverlayEnabled = true;
+        if (existingAlerts.ludoDefaultBet === undefined) missingLudoDefaults.ludoDefaultBet = 30;
+        if (existingAlerts.ludoMinBet === undefined) missingLudoDefaults.ludoMinBet = 10;
+        if (existingAlerts.ludoMaxBet === undefined) missingLudoDefaults.ludoMaxBet = 500;
+        if (existingAlerts.ludoCooldownSeconds === undefined) missingLudoDefaults.ludoCooldownSeconds = 8;
+        if (existingAlerts.adsWidgetLudoEnabled === undefined) missingLudoDefaults.adsWidgetLudoEnabled = true;
+        if (existingAlerts.adsWidgetLudoMode === undefined) missingLudoDefaults.adsWidgetLudoMode = 'split-dynamic';
+        if (Object.keys(missingLudoDefaults).length > 0) {
+            await setDoc(alertsRef, missingLudoDefaults, { merge: true });
+            console.log(`🎰 [Economía][${activeProfile}] Defaults de Ludo/Cápsula inicializados en overlayAlertsConfig.`);
+        }
+
+        // 3. Asegurar lastEventsConfig si falta
+        const lastEvRef = docFn(db, 'systemConfig', 'lastEventsConfig');
+        const lastEvSnap = await getDocFn(lastEvRef);
+        if (!lastEvSnap || !lastEvSnap.exists()) {
+            await setDoc(lastEvRef, {
+                showFollow: true,
+                showLike: true,
+                showGift: true,
+                showSubscribe: true,
+                showShare: true,
+                updatedAt: new Date().toISOString()
+            }, { merge: true });
+        }
+    } catch (e) {
+        console.warn(`⚠️ [Economía][${activeProfile}] No se pudieron verificar/inicializar docs de economía:`, e && e.message ? e.message : e);
+    }
+}
 const _rtdbAlertKeys = [];
 const _rtdbWelcomeKeys = [];
 let _rtdbPermWarned = false;
@@ -749,8 +835,7 @@ if (typeof module !== 'undefined' && module.exports) {
             if (!fs.existsSync(pCfg)) {
                 const cfgData = {
                     ...baseMusicConfig,
-                    tiktokUsername: p.username,
-                    ...(p.isGaming ? { ciderUrl: "http://localhost:10767" } : {})
+                    tiktokUsername: p.username
                 };
                 fs.writeFileSync(pCfg, JSON.stringify(cfgData, null, 2));
             }
@@ -2037,7 +2122,11 @@ function updateLiveCiderStateFromEvent(raw, type = '') {
         liveCiderNowPlaying.positionMs = 0;
         liveCiderNowPlaying.updatedAt = Date.now();
     }
+    const prevPlaying = liveCiderNowPlaying.isPlaying;
     liveCiderNowPlaying.isPlaying = isPlaying;
+    if (liveCiderNowPlaying.song) {
+        mirrorCiderNowPlayingToRtdb(changed || prevPlaying !== isPlaying);
+    }
     return changed;
 }
 
@@ -2729,6 +2818,7 @@ function startBot() {
         firebaseAuthPromise.then(async () => {
             console.log("⏰ Firebase autenticado. Cargando temporizador de Firestore...");
             await loadTimerFromFirestore();
+            await ensureProfileEconomyDocsOnBoot();
             await updateBotActiveHeartbeat();
             await seedOverlaysToRtdbOnBoot();
         }).catch((err) => {
@@ -5063,6 +5153,7 @@ function startBot() {
         if (!liveCiderNowPlaying.artworkUrl && (matchedData.artworkUrl || matchedData.cover)) {
           liveCiderNowPlaying.artworkUrl = normalizeCiderArtwork(matchedData.artworkUrl || matchedData.cover);
         }
+        mirrorCiderNowPlayingToRtdb(true);
         liveCiderNowPlaying.updatedAt = Date.now();
 
         // ── Construir todos los IDs a registrar ──

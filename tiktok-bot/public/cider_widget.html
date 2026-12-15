@@ -3508,10 +3508,43 @@
         return false;
       }
 
+      async function pollRtdbCiderNowPlaying() {
+        const rtdbBase = firebaseConfig && firebaseConfig.databaseURL
+          ? String(firebaseConfig.databaseURL).replace(/\/+$/, '')
+          : '';
+        if (!rtdbBase) return false;
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 2500);
+          const res = await fetch(`${rtdbBase}/liveOverlays/ciderNowPlaying.json`, { cache: 'no-store', signal: ctrl.signal });
+          clearTimeout(t);
+          if (!res.ok) return false;
+          const np = await res.json();
+          if (!np || typeof np !== 'object' || !(np.song || np.name)) return false;
+          const payload = { ...np };
+          const dur = Number(payload.durationMs) || 0;
+          const upd = Number(payload.updatedAt) || Number(payload._rtdbUpdatedAt) || 0;
+          if (payload.isPlaying && upd > 0 && dur > 0) {
+            payload.positionMs = Math.min(dur, (Number(payload.positionMs) || 0) + Math.max(0, Date.now() - upd));
+          }
+          ingestCiderData(payload, 'rtdbRelay');
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
       async function runPeriodicSync() {
-        await pollBotCiderRelay();
-        for (const u of getCandidateCiderUrls()) {
-          await pollDirectCiderRest(u);
+        let gotLocal = await pollBotCiderRelay();
+        if (!gotLocal) {
+          for (const u of getCandidateCiderUrls()) {
+            const ok = await pollDirectCiderRest(u);
+            if (ok) { gotLocal = true; break; }
+          }
+        }
+        // En TikTok Live Studio (HTTPS) donde localhost/LAN queda bloqueado, leer desde RTDB (0 cuota Firestore)
+        if (!gotLocal) {
+          await pollRtdbCiderNowPlaying();
         }
       }
 
