@@ -511,6 +511,48 @@
         db = null;
       }
 
+      let tickerFsServerOk = false;
+      let tickerRtdbTimer = null;
+      let tickerRtdbLastCfgMs = 0;
+
+      async function pollTickerRtdb() {
+        if (tickerFsServerOk) {
+          if (tickerRtdbTimer) { clearTimeout(tickerRtdbTimer); tickerRtdbTimer = null; }
+          return;
+        }
+        const fbCfg = window.ZERO_FM_FIREBASE || window.firebaseConfig || {};
+        const rtdbBase = fbCfg && fbCfg.databaseURL ? String(fbCfg.databaseURL).replace(/\/+$/, '') : '';
+        if (!rtdbBase) return;
+        try {
+          const nowMs = Date.now();
+          if (nowMs - tickerRtdbLastCfgMs >= 60000) {
+            tickerRtdbLastCfgMs = nowMs;
+            const cfgRes = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+            if (cfgRes.ok) {
+              const data = await cfgRes.json();
+              if (data && typeof data === 'object') {
+                if (data.tickerOpacity !== undefined) window.tickerOpacityOverride = data.tickerOpacity;
+                if (data.tickerFontSize !== undefined) window.tickerFontSizeOverride = data.tickerFontSize;
+                currentSettings = applySettings(currentSettings);
+              }
+            }
+          }
+          const genRes = await fetch(`${rtdbBase}/liveOverlays/general.json`, { cache: 'no-store' });
+          if (genRes.ok) {
+            const genData = await genRes.json();
+            if (genData && typeof genData === 'object') setFromDoc(genData);
+          }
+        } catch (_) {}
+        if (!tickerFsServerOk) {
+          tickerRtdbTimer = setTimeout(pollTickerRtdb, 6000);
+        }
+      }
+
+      function startTickerRtdbFallback() {
+        tickerFsServerOk = false;
+        if (!tickerRtdbTimer) pollTickerRtdb();
+      }
+
       if (db) {
         try {
           if (unsubConfig) unsubConfig();
@@ -531,26 +573,35 @@
             if (data.tickerFontSize !== undefined) window.tickerFontSizeOverride = data.tickerFontSize;
             
             currentSettings = applySettings(currentSettings);
-          }, () => {});
+          }, () => { startTickerRtdbFallback(); });
         } catch (_) {}
       }
 
       function start() {
-        if (!db) { setUnavailable(); return; }
+        setTimeout(() => {
+          if (!tickerFsServerOk && !tickerRtdbTimer) pollTickerRtdb();
+        }, 3500);
+
+        if (!db) { startTickerRtdbFallback(); return; }
         const ref = db.collection('globalStats').doc('general');
 
         try {
           ref.get().then((doc) => {
             if (doc && doc.exists) setFromDoc(doc.data() || {});
-          }).catch(() => {});
+          }).catch(() => { startTickerRtdbFallback(); });
         } catch (_) {}
 
         if (unsubGeneral) unsubGeneral();
         unsubGeneral = ref.onSnapshot((doc) => {
+          if (!(doc.metadata && doc.metadata.fromCache)) {
+            tickerFsServerOk = true;
+            if (tickerRtdbTimer) { clearTimeout(tickerRtdbTimer); tickerRtdbTimer = null; }
+          }
           if (!doc || !doc.exists) return;
           setFromDoc(doc.data() || {});
         }, (err) => {
           console.warn('[Ticker] Error en listener de stats:', err);
+          startTickerRtdbFallback();
         });
       }
 

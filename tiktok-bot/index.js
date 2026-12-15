@@ -284,7 +284,8 @@ const RTDB_OVERLAY_DOC_MAP = {
     'globalStats/topLikers': 'liveOverlays/topLikers',
     'globalStats/topGifters': 'liveOverlays/topGifters',
     'systemConfig/goalOverlayConfig': 'liveOverlays/goalConfig',
-    'systemConfig/overlayAlertsConfig': 'liveOverlays/alertsConfig'
+    'systemConfig/overlayAlertsConfig': 'liveOverlays/alertsConfig',
+    'systemConfig/lastEventsConfig': 'liveOverlays/lastEventsConfig'
 };
 const _rtdbAlertKeys = [];
 const _rtdbWelcomeKeys = [];
@@ -380,7 +381,8 @@ async function seedOverlaysToRtdbOnBoot() {
             ['globalStats', 'topLikers', 'globalStats/topLikers'],
             ['globalStats', 'topGifters', 'globalStats/topGifters'],
             ['systemConfig', 'goalOverlayConfig', 'systemConfig/goalOverlayConfig'],
-            ['systemConfig', 'overlayAlertsConfig', 'systemConfig/overlayAlertsConfig']
+            ['systemConfig', 'overlayAlertsConfig', 'systemConfig/overlayAlertsConfig'],
+            ['systemConfig', 'lastEventsConfig', 'systemConfig/lastEventsConfig']
         ];
         await Promise.all(pairs.map(async ([col, id, pathKey]) => {
             try {

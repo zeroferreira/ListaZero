@@ -3806,9 +3806,8 @@
         } catch (_) {}
         if (!db) return;
 
-        db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot((doc) => {
-          if (!doc.exists) return;
-          const data = doc.data() || {};
+        function applyOverlayAlertsConfigData(data) {
+          if (!data || typeof data !== 'object') return;
           const relevant = {};
           Object.keys(defaultConfig).forEach((k) => {
             if (data[k] !== undefined) relevant[k] = data[k];
@@ -3848,17 +3847,93 @@
           if (Object.keys(relevant).length > 0) {
             handleIncomingPayload(relevant, 'firebase');
           }
-        }, () => {});
+        }
 
-        // Realtime listener de tiradas !zr ludo para la cápsula compartida
+        // Realtime listener de tiradas !zr ludo y avisos para la cápsula compartida
         const ludoOverlayStartMs = Date.now();
         const ludoListenSince = new Date(ludoOverlayStartMs - 120 * 1000);
         let ludoInitialLoaded = false;
+        let announcementsFsServerOk = false;
+        let announcementsRtdbTimer = null;
+        let announcementsRtdbLastCfgMs = 0;
         const ludoSeenIds = new Set();
+
+        function isCapsuleNotifType(t) {
+          return t === 'ludo_spin' || t === 'ludo_denied' || t === 'points' || t === 'roulette_ticket_denied' || t === 'rank_status';
+        }
+
+        async function pollAnnouncementsRtdb() {
+          if (announcementsFsServerOk) {
+            if (announcementsRtdbTimer) { clearTimeout(announcementsRtdbTimer); announcementsRtdbTimer = null; }
+            return;
+          }
+          const rtdbBase = firebaseConfig && firebaseConfig.databaseURL
+            ? String(firebaseConfig.databaseURL).replace(/\/+$/, '')
+            : '';
+          if (!rtdbBase) return;
+          try {
+            const nowMs = Date.now();
+            if (nowMs - announcementsRtdbLastCfgMs >= 30000) {
+              announcementsRtdbLastCfgMs = nowMs;
+              const cfgRes = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+              if (cfgRes.ok) {
+                const cfgData = await cfgRes.json();
+                if (cfgData && typeof cfgData === 'object') applyOverlayAlertsConfigData(cfgData);
+              }
+            }
+            const res = await fetch(`${rtdbBase}/liveOverlays/alerts.json`, { cache: 'no-store' });
+            if (res.ok) {
+              const raw = await res.json();
+              const docs = (raw && typeof raw === 'object')
+                ? Object.entries(raw)
+                    .filter(([k, v]) => k && v && typeof v === 'object')
+                    .map(([k, v]) => ({ id: v.id || k, data: v, docMs: Number(v.ts) || Date.parse(v.timestamp || '') || 0 }))
+                    .sort((a, b) => a.docMs - b.docMs)
+                : [];
+              if (!ludoInitialLoaded) {
+                ludoInitialLoaded = true;
+                docs.forEach(d => ludoSeenIds.add(d.id));
+              } else {
+                docs.forEach(item => {
+                  if (ludoSeenIds.has(item.id)) return;
+                  ludoSeenIds.add(item.id);
+                  if (ludoSeenIds.size > 400) {
+                    const first = ludoSeenIds.values().next().value;
+                    ludoSeenIds.delete(first);
+                  }
+                  if (!isCapsuleNotifType(item.data.type)) return;
+                  if (item.docMs > 0 && item.docMs < ludoOverlayStartMs - 120000) return;
+                  enqueueCapsuleLudoEvent(item.data);
+                });
+              }
+            }
+          } catch (_) {}
+          if (!announcementsFsServerOk) {
+            announcementsRtdbTimer = setTimeout(pollAnnouncementsRtdb, 2500);
+          }
+        }
+
+        function startAnnouncementsRtdbFallback() {
+          announcementsFsServerOk = false;
+          if (!announcementsRtdbTimer) pollAnnouncementsRtdb();
+        }
+
+        setTimeout(() => {
+          if (!announcementsFsServerOk && !announcementsRtdbTimer) pollAnnouncementsRtdb();
+        }, 3500);
+
+        db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot((doc) => {
+          if (!doc.exists) return;
+          applyOverlayAlertsConfigData(doc.data() || {});
+        }, () => { startAnnouncementsRtdbFallback(); });
 
         db.collection('notifications')
           .where('timestamp', '>', ludoListenSince)
           .onSnapshot((snap) => {
+            if (!(snap.metadata && snap.metadata.fromCache)) {
+              announcementsFsServerOk = true;
+              if (announcementsRtdbTimer) { clearTimeout(announcementsRtdbTimer); announcementsRtdbTimer = null; }
+            }
             if (!ludoInitialLoaded) {
               ludoInitialLoaded = true;
               snap.docs.forEach(d => ludoSeenIds.add(d.id));
@@ -3875,7 +3950,7 @@
                 ludoSeenIds.delete(first);
               }
               const data = change.doc.data() || {};
-              if (data.type !== 'ludo_spin' && data.type !== 'ludo_denied' && data.type !== 'points' && data.type !== 'roulette_ticket_denied' && data.type !== 'rank_status') return;
+              if (!isCapsuleNotifType(data.type)) return;
               let docMs = 0;
               if (data.timestamp && typeof data.timestamp.toMillis === 'function') {
                 docMs = data.timestamp.toMillis();
@@ -3885,7 +3960,7 @@
             });
             batch.sort((a, b) => a.docMs - b.docMs);
             batch.forEach(item => enqueueCapsuleLudoEvent(item.data));
-          }, () => {});
+          }, () => { startAnnouncementsRtdbFallback(); });
       }
 
       document.getElementById('btn-save-cfg').addEventListener('click', async () => {

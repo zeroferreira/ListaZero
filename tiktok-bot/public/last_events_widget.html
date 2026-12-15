@@ -505,23 +505,98 @@ try {
   const db = firebase.firestore();
   try { db.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (_) {}
 
+  let initialized = false;
+  let seenIds = new Set();
+  let lastEventsFsServerOk = false;
+  let lastEventsRtdbTimer = null;
+  let lastEventsRtdbLastCfgMs = 0;
+
+  async function pollLastEventsRtdb() {
+    if (lastEventsFsServerOk) {
+      if (lastEventsRtdbTimer) { clearTimeout(lastEventsRtdbTimer); lastEventsRtdbTimer = null; }
+      return;
+    }
+    const rtdbBase = firebaseConfig && firebaseConfig.databaseURL
+      ? String(firebaseConfig.databaseURL).replace(/\/+$/, '')
+      : '';
+    if (!rtdbBase) {
+      if (!firestoreConnected) showPreview();
+      return;
+    }
+    try {
+      const nowMs = Date.now();
+      if (nowMs - lastEventsRtdbLastCfgMs >= 30000) {
+        lastEventsRtdbLastCfgMs = nowMs;
+        const cfgRes = await fetch(`${rtdbBase}/liveOverlays/lastEventsConfig.json`, { cache: 'no-store' });
+        if (cfgRes.ok) {
+          const cfgData = await cfgRes.json();
+          if (cfgData && typeof cfgData === 'object') applyStyleConfig(cfgData);
+        }
+      }
+      const [alertsRes, welcomeRes] = await Promise.all([
+        fetch(`${rtdbBase}/liveOverlays/alerts.json`, { cache: 'no-store' }).catch(() => null),
+        fetch(`${rtdbBase}/liveOverlays/welcome.json`, { cache: 'no-store' }).catch(() => null)
+      ]);
+      const combined = [];
+      for (const r of [alertsRes, welcomeRes]) {
+        if (!r || !r.ok) continue;
+        const obj = await r.json();
+        if (obj && typeof obj === 'object') {
+          Object.entries(obj).forEach(([k, v]) => {
+            if (!k || !v || typeof v !== 'object') return;
+            const id = v.id || k;
+            const ts = Number(v.ts) || Date.parse(v.timestamp || '') || 0;
+            combined.push({ id, ts, data: v });
+          });
+        }
+      }
+      combined.sort((a, b) => a.ts - b.ts);
+      if (combined.length > 0) {
+        firestoreConnected = true;
+        const slice = !initialized ? combined.slice(-MAX_EVENTS) : combined;
+        slice.forEach(item => {
+          if (seenIds.has(item.id)) return;
+          seenIds.add(item.id);
+          addEvent(item.data);
+        });
+        initialized = true;
+      } else if (!firestoreConnected) {
+        showPreview();
+      }
+    } catch (_) {
+      if (!firestoreConnected) showPreview();
+    }
+    if (!lastEventsFsServerOk) {
+      lastEventsRtdbTimer = setTimeout(pollLastEventsRtdb, 3000);
+    }
+  }
+
+  function startLastEventsRtdbFallback() {
+    lastEventsFsServerOk = false;
+    if (!lastEventsRtdbTimer) pollLastEventsRtdb();
+  }
+
   // Escuchar estilos y filtros en tiempo real
   db.collection('systemConfig').doc('lastEventsConfig').onSnapshot(snap => {
     if (snap.exists) {
       applyStyleConfig(snap.data());
     }
-  }, err => console.warn('[ZeroFM] lastEventsConfig snapshot error:', err));
+  }, err => {
+    console.warn('[ZeroFM] lastEventsConfig snapshot error:', err);
+    startLastEventsRtdbFallback();
+  });
 
   // Enable offline persistence (keeps widget alive during brief disconnects)
   db.enablePersistence({ synchronizeTabs: false }).catch(() => {/* ignore */});
-
-  let initialized = false;
-  let seenIds = new Set();
 
   db.collection('notifications')
     .orderBy('timestamp', 'desc')
     .limit(MAX_EVENTS)
     .onSnapshot(snapshot => {
+      if (!(snapshot.metadata && snapshot.metadata.fromCache)) {
+        lastEventsFsServerOk = true;
+        if (lastEventsRtdbTimer) { clearTimeout(lastEventsRtdbTimer); lastEventsRtdbTimer = null; }
+      }
       firestoreConnected = true;
 
       if (!initialized) {
@@ -544,11 +619,11 @@ try {
       });
     }, err => {
       console.warn('[ZeroFM] Firestore error:', err.message);
-      if (!firestoreConnected) showPreview();
+      startLastEventsRtdbFallback();
     });
 
-  // Fallback: if no snapshot within 4s, show preview
-  setTimeout(() => { if (!firestoreConnected) showPreview(); }, 4000);
+  // Fallback: if no Firestore server snapshot within 3.5s, poll RTDB (0 cuota Firestore)
+  setTimeout(() => { if (!lastEventsFsServerOk && !lastEventsRtdbTimer) pollLastEventsRtdb(); }, 3500);
 
 } catch (e) {
   console.warn('[ZeroFM] Firebase init error:', e.message);

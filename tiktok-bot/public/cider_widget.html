@@ -3263,10 +3263,9 @@
         }
         if (!db) return;
 
-        // 1. Escuchar configuración visual desde Dashboard (systemConfig/overlayAlertsConfig)
-        db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot((doc) => {
-          if (!doc.exists) return;
-          const data = doc.data() || {};
+        // 1. Escuchar configuración visual desde Dashboard (systemConfig/overlayAlertsConfig + fallback RTDB)
+        function applyCiderAlertsCfg(data) {
+          if (!data || typeof data !== 'object') return;
           const relevant = {};
           Object.keys(defaultConfig).forEach((k) => {
             if (data[k] !== undefined) relevant[k] = data[k];
@@ -3274,7 +3273,29 @@
           if (Object.keys(relevant).length > 0) {
             applyConfig(relevant);
           }
-        }, () => {});
+        }
+        let ciderCfgFsOk = false;
+        async function fetchCiderCfgRtdb() {
+          if (ciderCfgFsOk) return;
+          const rtdbBase = firebaseConfig && firebaseConfig.databaseURL
+            ? String(firebaseConfig.databaseURL).replace(/\/+$/, '')
+            : '';
+          if (!rtdbBase) return;
+          try {
+            const res = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+            if (res.ok) {
+              const data = await res.json();
+              if (data && typeof data === 'object') applyCiderAlertsCfg(data);
+            }
+          } catch (_) {}
+        }
+        setTimeout(() => { if (!ciderCfgFsOk) fetchCiderCfgRtdb(); }, 3500);
+
+        db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot((doc) => {
+          if (!doc.exists) return;
+          ciderCfgFsOk = true;
+          applyCiderAlertsCfg(doc.data() || {});
+        }, () => { fetchCiderCfgRtdb(); });
 
         // 2. Estado en vivo de Cider: se sincroniza localmente por Socket.IO + /api/cider/now-playing (0 cuota Firebase)
 

@@ -1577,10 +1577,8 @@
           const db = firebase.firestore();
           try { db.settings({ experimentalAutoDetectLongPolling: true, merge: true }); } catch (_) {}
 
-          // Config listener (theme, sound, enabled)
-          db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot((docSnap) => {
-            if (!docSnap.exists) return;
-            const cfg = docSnap.data() || {};
+          function applyLudoConfigData(cfg) {
+            if (!cfg || typeof cfg !== 'object') return;
             if (!urlTheme && cfg.ludoTheme) {
               document.body.setAttribute('data-theme', String(cfg.ludoTheme));
               requestAnimationFrame(resnapReelsToFinal);
@@ -1594,17 +1592,92 @@
             if (typeof cfg.ludoOverlayEnabled === 'boolean') {
               ludoOverlayEnabled = cfg.ludoOverlayEnabled;
             }
-          }, () => {});
+          }
 
-          // Realtime ludo events from notifications (tolerancia de 2 min por si el reloj local de OBS difiere del servidor)
+          // Realtime ludo events from notifications + RTDB fallback (0 cuota Firestore)
           const overlayStartMs = Date.now();
           const listenSince = new Date(overlayStartMs - 120 * 1000);
           let initialLoaded = false;
+          let ludoFsServerOk = false;
+          let ludoRtdbTimer = null;
+          let ludoRtdbLastCfgMs = 0;
           const seenIds = new Set();
+
+          async function pollLudoRtdb() {
+            if (ludoFsServerOk) {
+              if (ludoRtdbTimer) { clearTimeout(ludoRtdbTimer); ludoRtdbTimer = null; }
+              return;
+            }
+            const rtdbBase = firebaseConfig && firebaseConfig.databaseURL
+              ? String(firebaseConfig.databaseURL).replace(/\/+$/, '')
+              : '';
+            if (!rtdbBase) return;
+            try {
+              const nowMs = Date.now();
+              if (nowMs - ludoRtdbLastCfgMs >= 30000) {
+                ludoRtdbLastCfgMs = nowMs;
+                const cfgRes = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+                if (cfgRes.ok) {
+                  const cfgData = await cfgRes.json();
+                  if (cfgData && typeof cfgData === 'object') applyLudoConfigData(cfgData);
+                }
+              }
+              const res = await fetch(`${rtdbBase}/liveOverlays/alerts.json`, { cache: 'no-store' });
+              if (res.ok) {
+                const raw = await res.json();
+                const docs = (raw && typeof raw === 'object')
+                  ? Object.entries(raw)
+                      .filter(([k, v]) => k && v && typeof v === 'object')
+                      .map(([k, v]) => ({ id: v.id || k, data: v, docMs: Number(v.ts) || Date.parse(v.timestamp || '') || 0 }))
+                      .sort((a, b) => a.docMs - b.docMs)
+                  : [];
+                if (!initialLoaded) {
+                  initialLoaded = true;
+                  docs.forEach(d => seenIds.add(d.id));
+                } else {
+                  docs.forEach((item) => {
+                    if (seenIds.has(item.id)) return;
+                    seenIds.add(item.id);
+                    if (seenIds.size > 400) {
+                      const first = seenIds.values().next().value;
+                      seenIds.delete(first);
+                    }
+                    const data = item.data || {};
+                    if (data.type !== 'ludo_spin' && data.type !== 'ludo_denied') return;
+                    if (isPreview && data.isTest) return;
+                    if (item.docMs > 0 && item.docMs < overlayStartMs - 120000) return;
+                    enqueueEvent(data);
+                  });
+                }
+              }
+            } catch (_) {}
+            if (!ludoFsServerOk) {
+              ludoRtdbTimer = setTimeout(pollLudoRtdb, 2500);
+            }
+          }
+
+          function startLudoRtdbFallback() {
+            ludoFsServerOk = false;
+            if (!ludoRtdbTimer) pollLudoRtdb();
+          }
+
+          setTimeout(() => {
+            if (!ludoFsServerOk && !ludoRtdbTimer) pollLudoRtdb();
+          }, 3500);
+
+          // Config listener (theme, sound, enabled)
+          db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot((docSnap) => {
+            if (!docSnap.exists) return;
+            applyLudoConfigData(docSnap.data() || {});
+          }, () => { startLudoRtdbFallback(); });
 
           db.collection('notifications')
             .where('timestamp', '>', listenSince)
             .onSnapshot((snap) => {
+              if (!(snap.metadata && snap.metadata.fromCache)) {
+                ludoFsServerOk = true;
+                if (ludoRtdbTimer) { clearTimeout(ludoRtdbTimer); ludoRtdbTimer = null; }
+              }
               if (!initialLoaded) {
                 initialLoaded = true;
                 snap.docs.forEach(d => seenIds.add(d.id));
@@ -1639,6 +1712,7 @@
               incomingBatch.forEach((item) => enqueueEvent(item.data));
             }, (err) => {
               console.warn('[Ludo Overlay] Error en listener de notifications:', err);
+              startLudoRtdbFallback();
             });
         }
       } catch (e) {
