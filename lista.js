@@ -11912,6 +11912,7 @@ function shouldShowStatsTicker() {
             likes: Number(breakdown.likesPoints || 0),
             gifts: Number(breakdown.giftPoints || 0),
             ludo: Number(breakdown.ludoNet || 0),
+            card: Number(breakdown.cardNet || 0),
             rouletteSpent: Number(breakdown.rouletteSpent || 0),
             otherRedemptionsSpent: Number(breakdown.otherRedemptionsSpent || 0),
             spent: Number(breakdown.redemptionsSpent || 0)

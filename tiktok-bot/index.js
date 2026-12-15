@@ -403,6 +403,15 @@ async function ensureProfileEconomyDocsOnBoot() {
         if (existingAlerts.ludoCooldownSeconds === undefined) missingLudoDefaults.ludoCooldownSeconds = 8;
         if (existingAlerts.adsWidgetLudoEnabled === undefined) missingLudoDefaults.adsWidgetLudoEnabled = true;
         if (existingAlerts.adsWidgetLudoMode === undefined) missingLudoDefaults.adsWidgetLudoMode = 'split-dynamic';
+        if (existingAlerts.mysteryCardEnabled === undefined) missingLudoDefaults.mysteryCardEnabled = true;
+        if (existingAlerts.mysteryCardAutoEnabled === undefined) missingLudoDefaults.mysteryCardAutoEnabled = true;
+        if (existingAlerts.mysteryCardAutoIntervalMin === undefined) missingLudoDefaults.mysteryCardAutoIntervalMin = 15;
+        if (existingAlerts.mysteryCardMin === undefined) missingLudoDefaults.mysteryCardMin = 1;
+        if (existingAlerts.mysteryCardMax === undefined) missingLudoDefaults.mysteryCardMax = 30;
+        if (existingAlerts.mysteryCardDurationSec === undefined) missingLudoDefaults.mysteryCardDurationSec = 75;
+        if (existingAlerts.mysteryCardEntryCost === undefined) missingLudoDefaults.mysteryCardEntryCost = 20;
+        if (existingAlerts.mysteryCardBasePrize === undefined) missingLudoDefaults.mysteryCardBasePrize = 200;
+        if (existingAlerts.mysteryCardCarryoverEnabled === undefined) missingLudoDefaults.mysteryCardCarryoverEnabled = true;
         if (Object.keys(missingLudoDefaults).length > 0) {
             await setDoc(alertsRef, missingLudoDefaults, { merge: true });
             console.log(`🎰 [Economía][${activeProfile}] Defaults de Ludo/Cápsula inicializados en overlayAlertsConfig.`);
@@ -2041,6 +2050,9 @@ async function handleMysteryCardGuess({ userId, displayName, profilePic, rawGues
 
 function startMysteryCardAutoScheduler() {
     if (mysteryCardAutoInterval) return;
+    if (!lastMysteryCardEndedAt) {
+        lastMysteryCardEndedAt = Date.now();
+    }
     mysteryCardAutoInterval = setInterval(() => {
         try {
             const cfg = getMysteryCardConfig();
