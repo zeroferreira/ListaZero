@@ -5751,6 +5751,14 @@
                                             ))}
                                         </div>
                                     </div>
+
+                                    {/* Enlace directo TikTok Studio con el perfil activo */}
+                                    <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(96, 165, 250, 0.28)' }}>
+                                        <div style={{ fontSize: '0.75rem', color: '#bfdbfe', fontWeight: '700', marginBottom: '4px' }}>
+                                            🔗 Enlace de esta Cápsula (Anuncios + Ludo + Carta) para tu perfil activo <strong>{activeProfile}</strong>:
+                                        </div>
+                                        {renderTikTokStudioUrlRow('announcements_widget.html', `🎵 TikTok Studio · ${activeProfile}`)}
+                                    </div>
                                 </div>
                             )}
                             {adsStudioTab === 'style' && renderAdsStyleControlsSection()}
@@ -6398,14 +6406,18 @@
             const toTikTokStudioUrl = (localPathWithQuery) => {
                 const cleanPath = String(localPathWithQuery || '').replace(/^\/+/, '');
                 const sep = cleanPath.includes('?') ? '&' : '?';
-                const prof = encodeURIComponent(activeProfile || 'zer0ferreira');
-                return `${TIKTOK_STUDIO_ORIGIN}/${cleanPath}${sep}profile=${prof}`;
+                const rawProf = String(activeProfile || 'zer0ferreira').trim();
+                const prof = encodeURIComponent(rawProf);
+                const needsExplicitFb = activeProjectId === 'zer0-gaming' && !/(?:game|jueg|gaming)/i.test(rawProf);
+                return `${TIKTOK_STUDIO_ORIGIN}/${cleanPath}${sep}profile=${prof}${needsExplicitFb ? '&fb=zer0-gaming' : ''}`;
             };
-            const renderTikTokStudioUrlRow = (localPathWithQuery, label = '🎵 TikTok Studio (HTTPS)') => {
+            const renderTikTokStudioUrlRow = (localPathWithQuery, label) => {
                 const ttUrl = toTikTokStudioUrl(localPathWithQuery);
+                const profLabel = activeProfile || 'zer0ferreira';
+                const finalLabel = label ? (label.includes(profLabel) ? label : `${label} (${profLabel})`) : `🎵 TikTok Studio · ${profLabel}`;
                 return (
                     <div className="copy-url-row" style={{ marginTop: '6px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#93c5fd', whiteSpace: 'nowrap', background: 'rgba(59,130,246,0.14)', border: '1px solid rgba(59,130,246,0.35)', padding: '5px 8px', borderRadius: '6px' }}>{label}</span>
+                        <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#93c5fd', whiteSpace: 'nowrap', background: 'rgba(59,130,246,0.14)', border: '1px solid rgba(59,130,246,0.35)', padding: '5px 8px', borderRadius: '6px' }}>{finalLabel}</span>
                         <input type="text" className="copy-url-input" readOnly value={ttUrl} onClick={(e) => e.target.select()} style={{ flex: 1, fontSize: '0.76rem', borderColor: 'rgba(96,165,250,0.35)' }} />
                         <button type="button" className="btn btn-secondary" onClick={() => handleCopyUrl(ttUrl)} style={{ whiteSpace: 'nowrap', borderColor: 'rgba(96,165,250,0.45)', color: '#bfdbfe' }}>Copiar TikTok</button>
                     </div>
@@ -8054,24 +8066,27 @@
                                                         TikTok LIVE Studio bloquea <code>localhost</code>. Usa estos enlaces HTTPS directos en <strong>Agregar fuente → Enlace</strong> para el perfil <strong>{activeProfile}</strong>:
                                                     </small>
                                                     {(() => {
-                                                        const base = 'https://bot-overlays.vercel.app';
-                                                        const p = encodeURIComponent(activeProfile || 'zer0ferreira');
                                                         const items = [
-                                                            { label: '❤️ Meta de Likes', url: `${base}/goal_overlay.html?type=likes&profile=${p}` },
-                                                            { label: '👥 Meta de Seguidores', url: `${base}/goal_overlay.html?type=follows&profile=${p}` },
-                                                            { label: '🪙 Meta de Monedas', url: `${base}/goal_overlay.html?type=coins&profile=${p}` },
-                                                            { label: '🏆 Top Likers', url: `${base}/topliker_overlay.html?profile=${p}` },
-                                                            { label: '💎 Top Donadores', url: `${base}/topgifter_overlay.html?profile=${p}` },
-                                                            { label: '🔔 Alertas (Todas)', url: `${base}/alerts_overlay.html?profile=${p}` },
-                                                            { label: '👋 Bienvenida', url: `${base}/welcome_overlay.html?profile=${p}` },
-                                                            { label: '📢 Anuncios', url: `${base}/announcements_widget.html?profile=${p}` },
-                                                            { label: '📊 Ticker Estadísticas', url: `${base}/stats_ticker_widget.html?profile=${p}` },
-                                                            { label: '🎡 Ruleta', url: `${base}/roulette_overlay.html?mode=overlay&profile=${p}` },
-                                                            { label: '🎰 Ludo Slot', url: `${base}/ludo_overlay.html?profile=${p}` }
+                                                            { label: '📢 Cápsula (Anuncios + Ludo + Carta)', url: toTikTokStudioUrl('announcements_widget.html') },
+                                                            { label: '🎵 Cider (Sonando Ahora 2×)', url: toTikTokStudioUrl('cider_widget.html?hd=2') },
+                                                            { label: '🏆 Top Likers', url: toTikTokStudioUrl('topliker_overlay.html') },
+                                                            { label: '💎 Top Donadores', url: toTikTokStudioUrl('topgifter_overlay.html') },
+                                                            { label: '🔔 Alertas (Todas)', url: toTikTokStudioUrl('alerts_overlay.html') },
+                                                            { label: '👋 Bienvenida', url: toTikTokStudioUrl('welcome_overlay.html') },
+                                                            { label: '❤️ Meta de Likes', url: toTikTokStudioUrl('goal_overlay.html?type=likes') },
+                                                            { label: '👥 Meta de Seguidores', url: toTikTokStudioUrl('goal_overlay.html?type=follows') },
+                                                            { label: '🪙 Meta de Monedas', url: toTikTokStudioUrl('goal_overlay.html?type=coins') },
+                                                            { label: '📊 Ticker Estadísticas', url: toTikTokStudioUrl('stats_ticker_widget.html') },
+                                                            { label: '📜 Últimos Eventos', url: toTikTokStudioUrl('last_events_widget.html') },
+                                                            { label: '🎨 Artistas Pedidos', url: toTikTokStudioUrl('artists_widget.html') },
+                                                            { label: '🎡 Ruleta', url: toTikTokStudioUrl('roulette_overlay.html?mode=overlay') },
+                                                            { label: '🎰 Ludo Slot (Solo)', url: toTikTokStudioUrl('ludo_overlay.html') },
+                                                            { label: '⏱️ Temporizador', url: toTikTokStudioUrl('timer_overlay.html') },
+                                                            { label: '💬 Chat Overlay', url: toTikTokStudioUrl('chat_overlay.html?mode=overlay') }
                                                         ];
                                                         return items.map((item) => (
                                                             <div key={item.label} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                                                <span style={{ minWidth: '155px', fontSize: '0.78rem', fontWeight: '600', color: '#e2e8f0' }}>{item.label}</span>
+                                                                <span style={{ minWidth: '210px', fontSize: '0.78rem', fontWeight: '600', color: '#e2e8f0' }}>{item.label}</span>
                                                                 <input type="text" className="copy-url-input" readOnly value={item.url} onClick={(e) => e.target.select()} style={{ flex: 1, fontSize: '0.74rem', padding: '5px 8px' }} />
                                                                 <button type="button" className="btn btn-secondary" style={{ padding: '5px 10px', fontSize: '0.74rem', whiteSpace: 'nowrap' }} onClick={() => handleCopyUrl(item.url)}>Copiar</button>
                                                             </div>
@@ -9009,6 +9024,7 @@
                                                     <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/cider_widget.html?hd=2`} onClick={(e) => e.target.select()} />
                                                     <button className="btn btn-primary" onClick={() => handleCopyUrl(`${currentOrigin}/cider_widget.html?hd=2`)}>Copiar Ultra HD</button>
                                                 </div>
+                                                {renderTikTokStudioUrlRow('cider_widget.html?hd=2', '🎵 TikTok Studio 2×')}
                                             </div>
 
                                             <div className="form-group" style={{ margin: 0, background: 'rgba(236, 72, 153, 0.06)', padding: '14px', borderRadius: '12px', border: '1px dashed rgba(236, 72, 153, 0.4)' }}>
@@ -9019,6 +9035,7 @@
                                                     <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/cider_widget.html`} onClick={(e) => e.target.select()} />
                                                     <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/cider_widget.html`)}>Copiar URL</button>
                                                 </div>
+                                                {renderTikTokStudioUrlRow('cider_widget.html')}
                                             </div>
 
                                             <div className="grid-3" style={{ gap: '10px' }}>
@@ -14308,6 +14325,7 @@
                                                         <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/timer_overlay.html`} onClick={(e) => e.target.select()} style={{ fontSize: '0.82rem' }} />
                                                         <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/timer_overlay.html`)} style={{ fontSize: '0.82rem' }}>Copiar</button>
                                                     </div>
+                                                    {renderTikTokStudioUrlRow('timer_overlay.html')}
                                                     <span style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'block', marginTop: '6px' }}>Ajusta el tamaño en OBS según las dimensiones configuradas.</span>
                                                 </div>
                                             </div>
@@ -14598,6 +14616,7 @@
                                                 <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/last_events_widget.html?maxEvents=${lastevents.maxEvents}&showAvatar=${lastevents.showAvatar}`} onClick={(e) => e.target.select()} />
                                                 <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/last_events_widget.html?maxEvents=${lastevents.maxEvents}&showAvatar=${lastevents.showAvatar}`)}>Copiar URL</button>
                                             </div>
+                                            {renderTikTokStudioUrlRow(`last_events_widget.html?maxEvents=${lastevents.maxEvents}&showAvatar=${lastevents.showAvatar}`)}
                                         </div>
                                     </div>
                                 )}
@@ -16018,6 +16037,7 @@
                                                            <input type="text" className="copy-url-input" readOnly value={`${currentOrigin}/chat_overlay.html?mode=overlay`} onClick={(e) => e.target.select()} style={{ flex: 1 }} />
                                                            <button className="btn btn-secondary" onClick={() => handleCopyUrl(`${currentOrigin}/chat_overlay.html?mode=overlay`)}>Copiar URL</button>
                                                        </div>
+                                                       {renderTikTokStudioUrlRow('chat_overlay.html?mode=overlay')}
                                                    </div>
 
                                                    {/* Standalone Window Link Card */}

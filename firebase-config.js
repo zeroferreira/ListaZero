@@ -33,12 +33,25 @@ var __ZERO_FM_PROFILES = {
 };
 
 var __requestedProfile = '';
+var __requestedFbProject = '';
 if (typeof window !== 'undefined' && window.location && window.location.search) {
     try {
-        __requestedProfile = String(new URLSearchParams(window.location.search).get('profile') || '').trim().toLowerCase();
+        var __sp = new URLSearchParams(window.location.search);
+        __requestedProfile = String(__sp.get('profile') || '').trim().toLowerCase();
+        __requestedFbProject = String(__sp.get('fb') || __sp.get('project') || '').trim().toLowerCase();
     } catch (_) {}
 }
-var __isGamezProfile = (__requestedProfile === 'gamez' || __requestedProfile === 'videojuegos' || __requestedProfile === 'gaming' || __requestedProfile === 'game.zer0' || __requestedProfile === 'zer0-gaming');
+var __isGamezProfile = (
+    __requestedFbProject === 'zer0-gaming' ||
+    __requestedProfile === 'gamez' ||
+    __requestedProfile === 'juegos' ||
+    __requestedProfile === 'games' ||
+    __requestedProfile === 'videojuegos' ||
+    __requestedProfile === 'gaming' ||
+    __requestedProfile === 'game.zer0' ||
+    __requestedProfile === 'zer0-gaming' ||
+    /(?:game|jueg|gaming)/i.test(__requestedProfile)
+);
 var __selectedProfileConfig = __isGamezProfile
     ? __ZERO_FM_PROFILES.gamez
     : __ZERO_FM_PROFILES.music;
