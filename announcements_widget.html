@@ -15,6 +15,7 @@
   <!-- Firebase Compat SDK -->
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
   <script src="firebase-config.js"></script>
 
   <style>
@@ -1772,7 +1773,8 @@
         transition: max-height 0.36s ease, opacity 0.3s ease, margin-top 0.32s ease;
       }
 
-      #ad-banner.ludo-open .ad-ludo-player-bar {
+      #ad-banner.ludo-open .ad-ludo-player-bar,
+      #ad-banner.card-open .ad-ludo-player-bar {
         max-height: 28px;
         opacity: 1;
         margin-top: 5px;
@@ -1877,24 +1879,30 @@
           padding 0.42s ease;
       }
 
-      /* Desactivado completamente */
-      #widget-stage[data-ludo-enabled="false"] .ad-ludo-divider,
-      #widget-stage[data-ludo-enabled="false"] .ad-ludo-pane,
-      #widget-stage[data-ludo-enabled="false"] .ad-ludo-player-bar {
+      /* Desactivado completamente (salvo cuando la Carta Misteriosa abre el hueco) */
+      #widget-stage[data-ludo-enabled="false"] #ad-banner:not(.card-open) .ad-ludo-divider,
+      #widget-stage[data-ludo-enabled="false"] #ad-banner:not(.card-open) .ad-ludo-pane,
+      #widget-stage[data-ludo-enabled="false"] #ad-banner:not(.card-open) .ad-ludo-player-bar {
         display: none !important;
       }
 
       /* ── MODO 1: SPLIT 50/50 DINÁMICO (Default) ── */
-      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-msg-pane {
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-msg-pane,
+      #widget-stage[data-ludo-mode="split-dynamic"] #ad-banner.card-open .ad-msg-pane,
+      #widget-stage[data-ludo-enabled="false"] #ad-banner.card-open .ad-msg-pane {
         flex: 1 1 54%;
       }
-      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-ludo-divider {
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-ludo-divider,
+      #widget-stage[data-ludo-mode="split-dynamic"] #ad-banner.card-open .ad-ludo-divider,
+      #widget-stage[data-ludo-enabled="false"] #ad-banner.card-open .ad-ludo-divider {
         width: 2px;
         margin: 4px 2px;
         opacity: 0.95;
         box-shadow: 0 0 12px rgba(56, 189, 248, 0.85);
       }
-      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-ludo-pane {
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-dynamic"] #ad-banner.ludo-open .ad-ludo-pane,
+      #widget-stage[data-ludo-mode="split-dynamic"] #ad-banner.card-open .ad-ludo-pane,
+      #widget-stage[data-ludo-enabled="false"] #ad-banner.card-open .ad-ludo-pane {
         flex: 0 0 222px;
         max-width: 240px;
         opacity: 1;
@@ -1916,7 +1924,8 @@
         align-items: stretch;
         gap: 0;
       }
-      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open #ad-banner-inner {
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open #ad-banner-inner,
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.card-open #ad-banner-inner {
         border-radius: 24px !important;
       }
       #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] .ad-ludo-divider {
@@ -1925,7 +1934,8 @@
         margin: 0;
         background: linear-gradient(90deg, transparent, #38bdf8, #fde047, #ec4899, transparent);
       }
-      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open .ad-ludo-divider {
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open .ad-ludo-divider,
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.card-open .ad-ludo-divider {
         height: 1.5px;
         margin: 6px 0 4px;
         opacity: 0.92;
@@ -1938,7 +1948,8 @@
         padding: 0;
         transform: translate3d(0, -10px, 0) scale(0.96);
       }
-      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open .ad-ludo-pane {
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.ludo-open .ad-ludo-pane,
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="dock-expand"] #ad-banner.card-open .ad-ludo-pane {
         max-height: 82px;
         opacity: 1;
         padding: 4px 0 2px;
@@ -1970,12 +1981,292 @@
         padding: 2px 4px 2px 8px;
         transform: translate3d(0, 0, 0) scale(1);
       }
-      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] #ad-banner:not(.ludo-open) .ad-ludo-standby {
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] #ad-banner:not(.ludo-open):not(.card-open) .ad-ludo-standby {
         display: flex;
       }
-      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] #ad-banner:not(.ludo-open) .ad-ludo-reels {
+      #widget-stage[data-ludo-enabled="true"][data-ludo-mode="split-always"] #ad-banner:not(.ludo-open):not(.card-open) .ad-ludo-reels {
         display: none;
       }
+
+      /* ═══════════════════════════════════════════════════════════════
+         MÓDULO COMPACTO: CARTA MISTERIOSA (!card) EN EL MISMO HUECO LUDO
+         Diseñado exactamente para 220x64px sin agrandar la cápsula
+         ═══════════════════════════════════════════════════════════════ */
+      .ad-card-stage {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        width: 100%;
+        height: 58px;
+        padding: 0 2px;
+        font-family: 'Outfit', system-ui, sans-serif;
+      }
+      #ad-banner.card-open .ad-ludo-reels,
+      #ad-banner.card-open .ad-ludo-standby {
+        display: none !important;
+      }
+      #ad-banner.card-open .ad-card-stage {
+        display: flex !important;
+      }
+      #ad-banner.card-open .ad-ludo-pane {
+        overflow: visible;
+      }
+      #ad-banner.card-open .ad-ludo-divider {
+        background: linear-gradient(180deg, transparent, #fde047, #a855f7, transparent) !important;
+        box-shadow: 0 0 12px rgba(250, 204, 21, 0.75) !important;
+      }
+      #widget-stage[data-ludo-mode="dock-expand"] #ad-banner.card-open .ad-ludo-divider {
+        background: linear-gradient(90deg, transparent, #fde047, #a855f7, #38bdf8, transparent) !important;
+      }
+      #widget-stage[data-ludo-mode="dock-expand"] .ad-card-stage {
+        max-width: 340px;
+        gap: 14px;
+      }
+
+      /* Mini Carta 3D (40x54px) */
+      .ad-card-slot {
+        width: 40px;
+        height: 54px;
+        flex-shrink: 0;
+        perspective: 520px;
+      }
+      .ad-card-3d {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        transform-style: preserve-3d;
+        transition: transform 0.72s cubic-bezier(0.34, 1.45, 0.64, 1);
+        animation: cardIdleFloat 2.6s ease-in-out infinite;
+      }
+      #ad-banner.card-flipped .ad-card-3d {
+        animation: none;
+        transform: rotateY(180deg) scale(1.06);
+      }
+      #ad-banner.card-shake .ad-card-slot {
+        animation: cardMissShake 0.34s ease-out;
+      }
+      @keyframes cardIdleFloat {
+        0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+        50%      { transform: translateY(-2.5px) rotate(1.5deg); }
+      }
+      @keyframes cardMissShake {
+        0%, 100% { transform: translateX(0); }
+        22%      { transform: translateX(-4px) rotate(-4deg); }
+        52%      { transform: translateX(4px) rotate(4deg); }
+        78%      { transform: translateX(-2px); }
+      }
+
+      .ad-card-face {
+        position: absolute;
+        inset: 0;
+        border-radius: 7px;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 2px;
+        overflow: hidden;
+      }
+      .ad-card-back {
+        background: linear-gradient(155deg, #312e81 0%, #1e1b4b 52%, #0f172a 100%);
+        border: 1.5px solid rgba(250, 204, 21, 0.82);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 12px rgba(168, 85, 247, 0.45), inset 0 0 8px rgba(250, 204, 21, 0.18);
+      }
+      .ad-card-back::before {
+        content: '';
+        position: absolute;
+        inset: -40%;
+        background: linear-gradient(125deg, transparent 36%, rgba(253, 224, 71, 0.28) 50%, transparent 64%);
+        animation: cardHoloSweep 2.8s linear infinite;
+        pointer-events: none;
+      }
+      @keyframes cardHoloSweep {
+        0%   { transform: translateX(-60%) rotate(15deg); }
+        100% { transform: translateX(65%) rotate(15deg); }
+      }
+      .ad-card-mini-logo {
+        width: 11px;
+        height: 11px;
+        opacity: 0.9;
+        position: relative;
+        z-index: 2;
+      }
+      .ad-card-qmark {
+        font-family: 'Orbitron', 'Outfit', sans-serif;
+        font-size: 21px;
+        font-weight: 900;
+        line-height: 1;
+        color: #fef08a;
+        text-shadow: 0 0 10px rgba(250, 204, 21, 0.85), 0 1px 4px rgba(0, 0, 0, 0.8);
+        position: relative;
+        z-index: 2;
+      }
+      .ad-card-back-range {
+        font-size: 7.5px;
+        font-weight: 800;
+        letter-spacing: 0.3px;
+        color: #c4b5fd;
+        line-height: 1;
+        position: relative;
+        z-index: 2;
+      }
+
+      .ad-card-front {
+        transform: rotateY(180deg);
+        justify-content: center;
+        gap: 1px;
+        background: linear-gradient(155deg, #fef08a 0%, #facc15 48%, #d97706 100%);
+        border: 1.5px solid #ffffff;
+        box-shadow: 0 0 18px rgba(250, 204, 21, 0.85), inset 0 0 8px rgba(255, 255, 255, 0.55);
+      }
+      #ad-banner.card-state-expired .ad-card-front {
+        background: linear-gradient(155deg, #881337 0%, #4c0519 58%, #1e1b4b 100%);
+        border-color: rgba(251, 113, 133, 0.9);
+        box-shadow: 0 0 16px rgba(244, 63, 94, 0.65);
+      }
+      .ad-card-front-tag {
+        font-size: 7px;
+        font-weight: 900;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+        color: #451a03;
+        line-height: 1;
+      }
+      #ad-banner.card-state-expired .ad-card-front-tag {
+        color: #fda4af;
+      }
+      .ad-card-front-num {
+        font-family: 'Orbitron', 'Outfit', sans-serif;
+        font-size: 20px;
+        font-weight: 900;
+        line-height: 1;
+        color: #090d16;
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+      }
+      #ad-banner.card-state-expired .ad-card-front-num {
+        color: #ffffff;
+        text-shadow: 0 0 10px rgba(251, 113, 133, 0.8);
+      }
+
+      /* Mini-HUD lateral compacto (encaja perfecto en ~160x56px) */
+      .ad-card-hud {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 3px;
+      }
+      .ad-card-hud-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        line-height: 1;
+      }
+      .ad-card-cmd {
+        font-size: 10.5px;
+        font-weight: 900;
+        letter-spacing: 0.25px;
+        color: #7dd3fc;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+      }
+      .ad-card-timer {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        font-weight: 800;
+        color: #e2e8f0;
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: rgba(15, 23, 42, 0.62);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        flex-shrink: 0;
+      }
+      #ad-banner.card-urgent .ad-card-timer {
+        color: #fecdd3;
+        background: rgba(225, 29, 72, 0.45);
+        border-color: rgba(251, 113, 133, 0.9);
+        animation: cardUrgentPulse 0.6s ease-in-out infinite;
+      }
+      @keyframes cardUrgentPulse {
+        0%, 100% { transform: scale(1); }
+        50%      { transform: scale(1.08); }
+      }
+
+      .ad-card-hud-mid {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 5px;
+        line-height: 1.05;
+      }
+      .ad-card-pot {
+        font-size: 13.5px;
+        font-weight: 900;
+        color: #fde047;
+        white-space: nowrap;
+        text-shadow: 0 0 10px rgba(250, 204, 21, 0.55), 0 1px 4px rgba(0, 0, 0, 0.85);
+      }
+      .ad-card-left-pill {
+        font-size: 9.5px;
+        font-weight: 800;
+        padding: 1.5px 5.5px;
+        border-radius: 999px;
+        background: rgba(168, 85, 247, 0.28);
+        border: 1px solid rgba(192, 132, 252, 0.52);
+        color: #e9d5ff;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: all 0.2s ease;
+      }
+      .ad-card-left-pill.flash-miss {
+        background: rgba(244, 63, 94, 0.36);
+        border-color: rgba(251, 113, 133, 0.85);
+        color: #fecdd3;
+      }
+      .ad-card-left-pill.flash-win {
+        background: rgba(16, 185, 129, 0.38);
+        border-color: rgba(52, 211, 153, 0.9);
+        color: #a7f3d0;
+      }
+
+      .ad-card-bar-track {
+        width: 100%;
+        height: 3.5px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+        overflow: hidden;
+      }
+      .ad-card-bar-fill {
+        width: 100%;
+        height: 100%;
+        border-radius: inherit;
+        transform-origin: left center;
+        transform: scaleX(1);
+        background: linear-gradient(90deg, #38bdf8, #fde047, #a855f7);
+        transition: transform 0.25s linear;
+      }
+      #ad-banner.card-urgent .ad-card-bar-fill {
+        background: linear-gradient(90deg, #fb7185, #f43f5e);
+      }
+      #ad-banner.card-state-won .ad-card-bar-fill {
+        background: linear-gradient(90deg, #34d399, #fde047);
+      }
+      #ad-banner.card-state-won #ad-banner-inner {
+        border-color: rgba(250, 204, 21, 0.95) !important;
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.7), 0 0 34px rgba(250, 204, 21, 0.58) !important;
+      }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-card-cmd { color: #0369a1; text-shadow: none; }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-card-pot { color: #b45309; text-shadow: none; }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-card-timer { background: rgba(9, 9, 11, 0.08); color: #18181b; border-color: rgba(9, 9, 11, 0.18); }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-card-left-pill { background: rgba(9, 9, 11, 0.08); color: #3f3f46; border-color: rgba(9, 9, 11, 0.18); }
+      :where(#widget-stage[data-banner-style="mg-mono-white"]) .ad-card-bar-track { background: rgba(9, 9, 11, 0.12); }
 
       /* Standby pod (solo Modo 3 cuando nadie gira) */
       .ad-ludo-standby {
@@ -2436,6 +2727,40 @@
             <div class="ad-ludo-win" id="ad-ludo-rw-0"><div class="ad-ludo-strip" id="ad-ludo-rs-0"></div></div>
             <div class="ad-ludo-win" id="ad-ludo-rw-1"><div class="ad-ludo-strip" id="ad-ludo-rs-1"></div></div>
             <div class="ad-ludo-win" id="ad-ludo-rw-2"><div class="ad-ludo-strip" id="ad-ludo-rs-2"></div></div>
+          </div>
+
+          <!-- MINI CARTA MISTERIOSA 3D (!card) — ocupa exactamente este mismo espacio compacto -->
+          <div id="ad-card-stage" class="ad-card-stage" aria-label="Adivina la Carta Misteriosa">
+            <div class="ad-card-slot">
+              <div id="ad-card-3d" class="ad-card-3d">
+                <div class="ad-card-face ad-card-back">
+                  <svg class="ad-card-mini-logo" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <circle cx="50" cy="50" r="43.45" stroke="#FDE047" stroke-width="6.5"/>
+                    <circle cx="50" cy="50" r="30.5" stroke="#FFFFFF" stroke-width="4.5"/>
+                    <circle cx="50" cy="50" r="16" fill="#FDE047"/>
+                  </svg>
+                  <div class="ad-card-qmark">?</div>
+                  <div id="ad-card-back-range" class="ad-card-back-range">1–30</div>
+                </div>
+                <div class="ad-card-face ad-card-front">
+                  <div id="ad-card-front-tag" class="ad-card-front-tag">GANÓ</div>
+                  <div id="ad-card-front-num" class="ad-card-front-num">24</div>
+                </div>
+              </div>
+            </div>
+            <div class="ad-card-hud">
+              <div class="ad-card-hud-top">
+                <span id="ad-card-cmd" class="ad-card-cmd">!card 1–30</span>
+                <span id="ad-card-timer" class="ad-card-timer">1:15</span>
+              </div>
+              <div class="ad-card-hud-mid">
+                <span id="ad-card-pot" class="ad-card-pot">🏆 200 PTS</span>
+                <span id="ad-card-left-pill" class="ad-card-left-pill">30/30</span>
+              </div>
+              <div class="ad-card-bar-track">
+                <div id="ad-card-bar-fill" class="ad-card-bar-fill"></div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -3139,14 +3464,18 @@
           currentAdIndex = 0;
         }
 
-        const item = items[currentAdIndex] || DEFAULT_ADS[0];
+        const item = mysteryCardHeadlineOverride
+          ? mysteryCardHeadlineOverride
+          : (items[currentAdIndex] || DEFAULT_ADS[0]);
 
         // Sync quick message editor inputs with the currently active item
         const qIconEl = document.getElementById('quick-msg-icon');
         const qTextEl = document.getElementById('quick-msg-text');
         const singleLineMsg = resolveSingleLineMessage(item);
-        if (qIconEl && document.activeElement !== qIconEl) qIconEl.value = item.icon || '🎧';
-        if (qTextEl && document.activeElement !== qTextEl) qTextEl.value = singleLineMsg;
+        if (!mysteryCardHeadlineOverride) {
+          if (qIconEl && document.activeElement !== qIconEl) qIconEl.value = item.icon || '🎧';
+          if (qTextEl && document.activeElement !== qTextEl) qTextEl.value = singleLineMsg;
+        }
 
         // Icon Pod
         const showIcon = currentConfig.adsWidgetShowIcon !== false && Boolean(item.icon);
@@ -3164,14 +3493,16 @@
 
         if (flowMode === 'rtl-continuous') {
           // Build continuous seamless right-to-left loop (either single message repeated or all messages)
-          const sourceList = currentConfig.adsWidgetPlayMode === 'single' ? [item] : items;
+          const sourceList = mysteryCardHeadlineOverride
+            ? [mysteryCardHeadlineOverride]
+            : (currentConfig.adsWidgetPlayMode === 'single' ? [item] : items);
           for (let pass = 0; pass < 2; pass++) {
             sourceList.forEach((adItem) => {
               const msg = resolveSingleLineMessage(adItem);
               headlineEl.appendChild(createAnimatedMessageNode(`${adItem.icon || '📢'} ${msg}`));
               const sep = document.createElement('span');
               sep.className = 'ad-sep-pill';
-              sep.textContent = '⚡ ZERO FM ⚡';
+              sep.textContent = mysteryCardHeadlineOverride ? '🃏 !card <num> 🃏' : '⚡ ZERO FM ⚡';
               headlineEl.appendChild(sep);
             });
           }
@@ -3307,8 +3638,8 @@
             renderCurrentAnnouncement('entry');
           };
 
-          // Si hay una tirada de !zr ludo activa en la cápsula, nunca ocultar ni hacer fade-out
-          if (ludoIsPlaying || ludoEventQueue.length > 0) {
+          // Si hay una tirada de !zr ludo o una Carta Misteriosa activa en la cápsula, nunca ocultar ni hacer fade-out
+          if (ludoIsPlaying || ludoEventQueue.length > 0 || mysteryCardIsOpen) {
             startCycleForCurrentAd(false);
             return;
           }
@@ -3908,9 +4239,34 @@
               }
             }
           } catch (_) {}
+          try {
+            if (rtdbBase && !mysteryCardRtdbSdkAttached) {
+              const cardRes = await fetch(`${rtdbBase}/liveOverlays/mysteryCard.json`, { cache: 'no-store' });
+              if (cardRes.ok) {
+                const cardVal = await cardRes.json();
+                if (cardVal && typeof cardVal === 'object') applyMysteryCardState(cardVal);
+              }
+            }
+          } catch (_) {}
           if (!announcementsFsServerOk) {
             announcementsRtdbTimer = setTimeout(pollAnnouncementsRtdb, 2500);
           }
+        }
+
+        // Listener WebSocket directo en RTDB para Adivina la Carta (0 ms de lag, 0 cuota Firestore)
+        try {
+          if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
+            const rtdbRef = firebase.database().ref('liveOverlays/mysteryCard');
+            mysteryCardRtdbSdkAttached = true;
+            rtdbRef.on('value', (snap) => {
+              const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+              applyMysteryCardState(val || { status: 'idle' });
+            }, () => {
+              mysteryCardRtdbSdkAttached = false;
+            });
+          }
+        } catch (_) {
+          mysteryCardRtdbSdkAttached = false;
         }
 
         function startAnnouncementsRtdbFallback() {
@@ -4089,6 +4445,276 @@
       let ludoSparks = [];
       let ludoSparkRaf = null;
       let ludoAudioCtx = null;
+
+      // Estado de Adivina la Carta (!card) dentro de este mismo espacio compacto
+      let mysteryCardIsOpen = false;
+      let mysteryCardHeadlineOverride = null;
+      let mysteryCardRtdbSdkAttached = false;
+      let mysteryCardCurrent = null;
+      let mysteryCardLastEventId = '';
+      let mysteryCardLastHeadlineKey = '';
+      let mysteryCardTimerInterval = null;
+      let mysteryCardPillFlashTimer = null;
+      let mysteryCardShakeTimer = null;
+
+      const cardBackRangeEl = document.getElementById('ad-card-back-range');
+      const cardFrontTagEl = document.getElementById('ad-card-front-tag');
+      const cardFrontNumEl = document.getElementById('ad-card-front-num');
+      const cardCmdEl = document.getElementById('ad-card-cmd');
+      const cardTimerEl = document.getElementById('ad-card-timer');
+      const cardPotEl = document.getElementById('ad-card-pot');
+      const cardLeftPillEl = document.getElementById('ad-card-left-pill');
+      const cardBarFillEl = document.getElementById('ad-card-bar-fill');
+
+      function fmtCardClock(msLeft) {
+        const totalSec = Math.max(0, Math.ceil(msLeft / 1000));
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return `${m}:${String(s).padStart(2, '0')}`;
+      }
+
+      function stopMysteryCardClock() {
+        if (mysteryCardTimerInterval) {
+          clearInterval(mysteryCardTimerInterval);
+          mysteryCardTimerInterval = null;
+        }
+      }
+
+      function updateMysteryCardClockUI() {
+        if (!mysteryCardCurrent || mysteryCardCurrent.status !== 'active') return;
+        const now = Date.now();
+        const endsAt = Number(mysteryCardCurrent.endsAt || 0);
+        const durMs = Math.max(1000, Number(mysteryCardCurrent.durationSeconds || 75) * 1000);
+        const msLeft = Math.max(0, endsAt - now);
+        const ratio = Math.max(0, Math.min(1, msLeft / durMs));
+        if (cardTimerEl) cardTimerEl.textContent = fmtCardClock(msLeft);
+        if (cardBarFillEl) cardBarFillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        bannerEl.classList.toggle('card-urgent', msLeft > 0 && msLeft <= 10000);
+      }
+
+      function setMysteryCardHeadline(icon, text, key) {
+        if (mysteryCardLastHeadlineKey === key) return;
+        mysteryCardLastHeadlineKey = key;
+        mysteryCardHeadlineOverride = { icon, text };
+        renderCurrentAnnouncement('flow');
+      }
+
+      function clearMysteryCardVisuals() {
+        stopMysteryCardClock();
+        if (mysteryCardPillFlashTimer) { clearTimeout(mysteryCardPillFlashTimer); mysteryCardPillFlashTimer = null; }
+        if (mysteryCardShakeTimer) { clearTimeout(mysteryCardShakeTimer); mysteryCardShakeTimer = null; }
+        const wasOpen = mysteryCardIsOpen;
+        mysteryCardIsOpen = false;
+        mysteryCardCurrent = null;
+        mysteryCardLastEventId = '';
+        mysteryCardLastHeadlineKey = '';
+        bannerEl.classList.remove('card-open', 'card-flipped', 'card-shake', 'card-urgent', 'card-state-won', 'card-state-expired');
+        if (cardLeftPillEl) cardLeftPillEl.classList.remove('flash-win', 'flash-miss');
+        if (mysteryCardHeadlineOverride) {
+          mysteryCardHeadlineOverride = null;
+          renderCurrentAnnouncement('flow');
+        }
+        if (wasOpen) {
+          setTimeout(updateRtlMetrics, 380);
+          // Reanudar cualquier !zr ludo que haya quedado en espera durante la Carta
+          if (!ludoIsPlaying && ludoEventQueue.length > 0) {
+            setTimeout(() => {
+              if (!mysteryCardIsOpen && !ludoIsPlaying && ludoEventQueue.length > 0) {
+                processCapsuleLudoQueue();
+              }
+            }, 320);
+          } else if (!cycleTimer) {
+            startCycleForCurrentAd(false);
+          }
+        }
+      }
+
+      function applyMysteryCardState(data) {
+        if (!data || typeof data !== 'object' || !data.status || data.status === 'idle') {
+          if (mysteryCardIsOpen) clearMysteryCardVisuals();
+          return;
+        }
+
+        const status = String(data.status);
+        const minNum = Math.max(1, Number(data.minNumber || 1));
+        const maxNum = Math.max(minNum + 1, Number(data.maxNumber || 30));
+        const entryCost = Math.max(1, Number(data.entryCost || 20));
+        const currentPot = Math.max(0, Math.floor(Number(data.currentPot || data.basePrize || 200)));
+        const totalNums = Math.max(1, Number(data.totalNumbers || ((maxNum - minNum) + 1)));
+        const triedCount = Array.isArray(data.triedNumbers) ? data.triedNumbers.length : 0;
+        const remainingCount = data.remainingCount !== undefined
+          ? Math.max(0, Number(data.remainingCount))
+          : Math.max(0, totalNums - triedCount);
+
+        // Si en RTDB quedó una ronda muy vieja (> 4 min expirada), ignorarla
+        if (status === 'active' && data.endsAt && (Date.now() - Number(data.endsAt)) > 15000) {
+          if (mysteryCardIsOpen) clearMysteryCardVisuals();
+          return;
+        }
+        if ((status === 'won' || status === 'expired') && data.updatedAt && (Date.now() - Number(data.updatedAt)) > 25000) {
+          if (mysteryCardIsOpen) clearMysteryCardVisuals();
+          return;
+        }
+
+        const justOpened = !mysteryCardIsOpen;
+        mysteryCardIsOpen = true;
+        mysteryCardCurrent = data;
+
+        // Pausar visualmente Ludo si estaba abierto (la cola ludoEventQueue se conserva intacta)
+        if (ludoIsPlaying) {
+          ludoRunToken++;
+          ludoIsPlaying = false;
+        }
+        if (ludoCloseTimer) { clearTimeout(ludoCloseTimer); ludoCloseTimer = null; }
+        bannerEl.classList.remove(
+          'ludo-open', 'ludo-state-tension', 'ludo-state-win', 'ludo-state-jackpot', 'ludo-state-lose', 'ludo-state-denied',
+          'big-alert-active', 'big-alert-denied', 'big-alert-points', 'big-alert-rank'
+        );
+
+        wakeBannerForLudo();
+        bannerEl.classList.add('card-open');
+
+        if (cardBackRangeEl) cardBackRangeEl.textContent = `${minNum}–${maxNum}`;
+        if (cardCmdEl) cardCmdEl.textContent = `!card ${minNum}–${maxNum}`;
+        if (cardPotEl) cardPotEl.textContent = `🏆 ${currentPot.toLocaleString()} PTS`;
+        if (cardLeftPillEl && !cardLeftPillEl.classList.contains('flash-miss')) {
+          cardLeftPillEl.textContent = `${remainingCount}/${totalNums}`;
+        }
+
+        const ev = (data.lastEvent && typeof data.lastEvent === 'object') ? data.lastEvent : null;
+        const evId = ev && ev.id ? String(ev.id) : `${status}_${data.roundId || ''}`;
+        const isNewEv = evId !== mysteryCardLastEventId;
+        if (isNewEv) mysteryCardLastEventId = evId;
+
+        if (status === 'active') {
+          bannerEl.classList.remove('card-flipped', 'card-state-won', 'card-state-expired');
+          if (cardLeftPillEl) cardLeftPillEl.classList.remove('flash-win');
+          setMysteryCardHeadline(
+            '🃏',
+            `¡LA CARTA MISTERIOSA APARECIÓ! Adivina ${minNum}–${maxNum} con !card <num> • Entrada: ${entryCost} pts • Premio: ${currentPot.toLocaleString()} pts`,
+            `active_${data.roundId}_${minNum}_${maxNum}_${entryCost}`
+          );
+          updateMysteryCardClockUI();
+          if (!mysteryCardTimerInterval) {
+            mysteryCardTimerInterval = setInterval(updateMysteryCardClockUI, 250);
+          }
+
+          if (ev && ev.type === 'miss') {
+            if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `🎯 ${ev.user || 'Jugador'} probó #${ev.guess} ❌ · Quedan ${remainingCount}/${totalNums}`;
+            if (ludoBadgeEl) {
+              ludoBadgeEl.className = 'ad-ludo-badge tension';
+              ludoBadgeEl.textContent = `+${entryCost} AL POZO`;
+            }
+            if (isNewEv) {
+              bannerEl.classList.remove('card-shake');
+              void bannerEl.offsetWidth;
+              bannerEl.classList.add('card-shake');
+              if (mysteryCardShakeTimer) clearTimeout(mysteryCardShakeTimer);
+              mysteryCardShakeTimer = setTimeout(() => bannerEl.classList.remove('card-shake'), 380);
+              playLudoCapsuleSfx('lock');
+              if (cardLeftPillEl) {
+                cardLeftPillEl.classList.add('flash-miss');
+                cardLeftPillEl.textContent = `#${ev.guess} ❌`;
+                if (mysteryCardPillFlashTimer) clearTimeout(mysteryCardPillFlashTimer);
+                mysteryCardPillFlashTimer = setTimeout(() => {
+                  if (cardLeftPillEl) {
+                    cardLeftPillEl.classList.remove('flash-miss');
+                    cardLeftPillEl.textContent = `${remainingCount}/${totalNums}`;
+                  }
+                }, 1450);
+              }
+            }
+          } else if (ev && ev.type === 'duplicate') {
+            if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `🔁 ${ev.user || 'Jugador'}: #${ev.guess} ya salió (sin cobro)`;
+            if (ludoBadgeEl) {
+              ludoBadgeEl.className = 'ad-ludo-badge';
+              ludoBadgeEl.textContent = `YA SALIÓ #${ev.guess}`;
+            }
+          } else if (ev && ev.type === 'no_points') {
+            if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `🚫 ${ev.user || 'Jugador'} sin saldo (${Number(ev.balance || 0)}/${entryCost} pts)`;
+            if (ludoBadgeEl) {
+              ludoBadgeEl.className = 'ad-ludo-badge denied';
+              ludoBadgeEl.textContent = `ENTRADA ${entryCost} PTS`;
+            }
+          } else {
+            if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `🃏 Escribe !card <num> (${minNum}–${maxNum}) · Sin pistas`;
+            if (ludoBadgeEl) {
+              ludoBadgeEl.className = 'ad-ludo-badge tension';
+              ludoBadgeEl.textContent = `ENTRADA ${entryCost} PTS`;
+            }
+            if (justOpened || (isNewEv && ev && ev.type === 'spawn')) {
+              playLudoCapsuleSfx('win');
+            }
+          }
+        } else if (status === 'won') {
+          stopMysteryCardClock();
+          bannerEl.classList.remove('card-urgent', 'card-state-expired');
+          bannerEl.classList.add('card-state-won', 'card-flipped');
+          const winObj = data.winner || {};
+          const winNum = data.revealedNumber !== null && data.revealedNumber !== undefined ? data.revealedNumber : (winObj.guess || '?');
+          const winUser = String(winObj.user || (ev && ev.user) || 'Ganador');
+          const winPrize = Math.max(0, Math.floor(Number(winObj.prize || currentPot)));
+          if (cardFrontTagEl) cardFrontTagEl.textContent = 'GANÓ';
+          if (cardFrontNumEl) cardFrontNumEl.textContent = String(winNum);
+          if (cardTimerEl) cardTimerEl.textContent = 'WIN!';
+          if (cardBarFillEl) cardBarFillEl.style.transform = 'scaleX(1)';
+          if (cardLeftPillEl) {
+            cardLeftPillEl.classList.remove('flash-miss');
+            cardLeftPillEl.classList.add('flash-win');
+            cardLeftPillEl.textContent = `#${winNum} ✨`;
+          }
+          if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `🏆 ${winUser} ADIVINÓ LA CARTA #${winNum}`;
+          if (ludoBadgeEl) {
+            ludoBadgeEl.className = 'ad-ludo-badge jackpot';
+            ludoBadgeEl.textContent = `+${winPrize.toLocaleString()} PTS`;
+          }
+          setMysteryCardHeadline(
+            '🏆',
+            `¡${winUser.toUpperCase()} ADIVINÓ LA CARTA #${winNum} Y GANÓ +${winPrize.toLocaleString()} PTS!`,
+            `won_${data.roundId}_${winNum}`
+          );
+          if (isNewEv) {
+            resizeLudoSparkCanvas();
+            playLudoCapsuleSfx('jackpot');
+            launchLudoCapsuleSparks(true);
+          }
+        } else if (status === 'expired') {
+          stopMysteryCardClock();
+          bannerEl.classList.remove('card-urgent', 'card-state-won');
+          bannerEl.classList.add('card-state-expired', 'card-flipped');
+          const revNum = data.revealedNumber !== null && data.revealedNumber !== undefined ? data.revealedNumber : '?';
+          const carry = Math.max(0, Math.floor(Number(data.carryoverPot || 0)));
+          if (cardFrontTagEl) cardFrontTagEl.textContent = 'ERA';
+          if (cardFrontNumEl) cardFrontNumEl.textContent = String(revNum);
+          if (cardTimerEl) cardTimerEl.textContent = '0:00';
+          if (cardBarFillEl) cardBarFillEl.style.transform = 'scaleX(0)';
+          if (cardLeftPillEl) {
+            cardLeftPillEl.classList.remove('flash-win');
+            cardLeftPillEl.classList.add('flash-miss');
+            cardLeftPillEl.textContent = `ERA #${revNum}`;
+          }
+          if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `⏳ ¡Tiempo agotado! La carta secreta era #${revNum}`;
+          if (ludoBadgeEl) {
+            ludoBadgeEl.className = 'ad-ludo-badge lose';
+            ludoBadgeEl.textContent = carry > 0 ? `POZO +${carry}` : 'SIN GANADOR';
+          }
+          setMysteryCardHeadline(
+            '⏳',
+            `¡TIEMPO AGOTADO! La carta era #${revNum}${carry > 0 ? ` • Pozo acumulado para la siguiente carta` : ''}`,
+            `exp_${data.roundId}_${revNum}`
+          );
+          if (isNewEv) {
+            playLudoCapsuleSfx('lose');
+          }
+        }
+
+        if (justOpened) {
+          setTimeout(() => {
+            updateRtlMetrics();
+            resizeLudoSparkCanvas();
+          }, 220);
+        }
+      }
 
       function playLudoCapsuleSfx(kind) {
         if (!currentConfig.adsWidgetLudoSound) return;
@@ -4306,7 +4932,8 @@
         }
         ludoEventQueue.push(evt);
         updateLudoQueuePill();
-        if (!ludoIsPlaying) processCapsuleLudoQueue();
+        // Si la Carta Misteriosa está ocupando el hueco de Ludo, dejar la tirada formada hasta que cierre la Carta
+        if (!ludoIsPlaying && !mysteryCardIsOpen) processCapsuleLudoQueue();
       }
 
       async function playCapsuleBigAlert({ kind = 'denied', icon = '🚫', title = '', sub = '', pill = '', durationMs = 2800, sfx = 'lose' }) {
@@ -4520,7 +5147,7 @@
       }
 
       async function processCapsuleLudoQueue() {
-        if (ludoIsPlaying) return;
+        if (ludoIsPlaying || mysteryCardIsOpen) return;
         ludoIsPlaying = true;
         const tok = ++ludoRunToken;
         if (ludoCloseTimer) { clearTimeout(ludoCloseTimer); ludoCloseTimer = null; }
@@ -4624,6 +5251,114 @@
         }
       };
 
+      window.triggerCapsuleCardDemo = function (mode = 'spawn', cfg = {}) {
+        if (mode === 'idle') {
+          clearMysteryCardVisuals();
+          return;
+        }
+        const now = Date.now();
+        const minNumber = Math.max(1, Number(cfg.mysteryCardMin || cfg.minNumber || 1));
+        const maxNumber = Math.max(minNumber + 4, Number(cfg.mysteryCardMax || cfg.maxNumber || 30));
+        const entryCost = Math.max(1, Number(cfg.mysteryCardEntryCost || cfg.entryCost || 20));
+        const basePrize = Math.max(10, Number(cfg.mysteryCardBasePrize || cfg.basePrize || 200));
+        const durSec = Math.max(20, Number(cfg.mysteryCardDurationSec || cfg.durationSeconds || 75));
+        const total = (maxNumber - minNumber) + 1;
+        const roundId = 'demo_card_round';
+
+        if (mode === 'win') {
+          applyMysteryCardState({
+            status: 'won',
+            roundId,
+            minNumber,
+            maxNumber,
+            entryCost,
+            basePrize,
+            currentPot: basePrize + (entryCost * 7),
+            revealedNumber: Math.min(maxNumber, Math.max(minNumber, 24)),
+            totalNumbers: total,
+            remainingCount: Math.max(0, total - 8),
+            winner: { user: 'Jenn García 🐰', guess: Math.min(maxNumber, Math.max(minNumber, 24)), prize: basePrize + (entryCost * 7) },
+            lastEvent: { id: `demo_win_${now}`, type: 'win', user: 'Jenn García 🐰', guess: 24, prize: basePrize + (entryCost * 7), ts: now },
+            updatedAt: now
+          });
+        } else if (mode === 'expired') {
+          applyMysteryCardState({
+            status: 'expired',
+            roundId,
+            minNumber,
+            maxNumber,
+            entryCost,
+            basePrize,
+            carryoverPot: entryCost * 6,
+            currentPot: basePrize + (entryCost * 6),
+            revealedNumber: Math.min(maxNumber, Math.max(minNumber, 17)),
+            totalNumbers: total,
+            remainingCount: Math.max(0, total - 6),
+            lastEvent: { id: `demo_exp_${now}`, type: 'expired', guess: 17, ts: now },
+            updatedAt: now
+          });
+        } else if (mode === 'miss') {
+          const prevPot = (mysteryCardCurrent && mysteryCardCurrent.status === 'active')
+            ? Number(mysteryCardCurrent.currentPot || basePrize)
+            : basePrize;
+          const prevRem = (mysteryCardCurrent && mysteryCardCurrent.status === 'active' && mysteryCardCurrent.remainingCount !== undefined)
+            ? Number(mysteryCardCurrent.remainingCount)
+            : total;
+          const guess = Math.floor(Math.random() * total) + minNumber;
+          const nextRem = Math.max(1, prevRem - 1);
+          applyMysteryCardState({
+            status: 'active',
+            roundId,
+            minNumber,
+            maxNumber,
+            entryCost,
+            basePrize,
+            currentPot: prevPot + entryCost,
+            durationSeconds: durSec,
+            startedAt: (mysteryCardCurrent && mysteryCardCurrent.startedAt) || now,
+            endsAt: (mysteryCardCurrent && mysteryCardCurrent.endsAt && mysteryCardCurrent.endsAt > now + 5000) ? mysteryCardCurrent.endsAt : (now + durSec * 1000),
+            totalNumbers: total,
+            remainingCount: nextRem,
+            lastEvent: { id: `demo_miss_${now}`, type: 'miss', user: 'Kate Jinwoo', guess, cost: entryCost, ts: now },
+            updatedAt: now
+          });
+        } else if (mode === 'duplicate') {
+          applyMysteryCardState({
+            status: 'active',
+            roundId,
+            minNumber,
+            maxNumber,
+            entryCost,
+            basePrize,
+            currentPot: (mysteryCardCurrent && mysteryCardCurrent.currentPot) || (basePrize + entryCost * 2),
+            durationSeconds: durSec,
+            startedAt: (mysteryCardCurrent && mysteryCardCurrent.startedAt) || now,
+            endsAt: (mysteryCardCurrent && mysteryCardCurrent.endsAt && mysteryCardCurrent.endsAt > now + 5000) ? mysteryCardCurrent.endsAt : (now + durSec * 1000),
+            totalNumbers: total,
+            remainingCount: Math.max(1, total - 2),
+            lastEvent: { id: `demo_dup_${now}`, type: 'duplicate', user: 'CarrSamgo15', guess: 24, ts: now },
+            updatedAt: now
+          });
+        } else {
+          applyMysteryCardState({
+            status: 'active',
+            roundId,
+            minNumber,
+            maxNumber,
+            entryCost,
+            basePrize,
+            currentPot: basePrize,
+            durationSeconds: durSec,
+            startedAt: now,
+            endsAt: now + durSec * 1000,
+            totalNumbers: total,
+            remainingCount: total,
+            lastEvent: { id: `demo_spawn_${now}`, type: 'spawn', user: 'Zero FM', ts: now },
+            updatedAt: now
+          });
+        }
+      };
+
       // Live Dashboard postMessage & BroadcastChannel Receiver
       window.addEventListener('message', (event) => {
         if (!event.data) return;
@@ -4632,7 +5367,10 @@
         } else if (event.data.action === 'previewTransition') {
           previewTransitionNow();
         } else if (event.data.action === 'triggerTestLudo') {
+          if (mysteryCardIsOpen) clearMysteryCardVisuals();
           window.triggerCapsuleLudoDemo(event.data.mode || 'win', event.data.bet || 60);
+        } else if (event.data.action === 'triggerTestCard') {
+          window.triggerCapsuleCardDemo(event.data.mode || 'spawn', event.data.config || {});
         } else if ((event.data.action === 'updateConfig' || event.data.action === 'updateLiveConfig') && (event.data.payload || event.data.config)) {
           handleIncomingPayload(event.data.payload || event.data.config, 'message');
         }
@@ -4644,7 +5382,10 @@
           if (ev.data.action === 'previewTransition') {
             previewTransitionNow();
           } else if (ev.data.action === 'triggerTestLudo') {
+            if (mysteryCardIsOpen) clearMysteryCardVisuals();
             window.triggerCapsuleLudoDemo(ev.data.mode || 'win', ev.data.bet || 60);
+          } else if (ev.data.action === 'triggerTestCard') {
+            window.triggerCapsuleCardDemo(ev.data.mode || 'spawn', ev.data.config || {});
           } else if (ev.data.payload || ev.data.config) {
             handleIncomingPayload(ev.data.payload || ev.data.config, 'broadcast');
           }
@@ -4714,6 +5455,10 @@
       renderAdsEditorList();
       applyConfig(currentConfig, isPreviewMode ? 'flow' : 'entry');
       initFirebase();
+      const uDemoCard = (urlParams.get('demoCard') || '').trim().toLowerCase();
+      if (['spawn', 'miss', 'duplicate', 'win', 'expired'].includes(uDemoCard)) {
+        setTimeout(() => window.triggerCapsuleCardDemo(uDemoCard), 300);
+      }
     })();
   </script>
 </body>

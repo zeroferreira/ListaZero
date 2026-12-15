@@ -530,6 +530,7 @@ async function seedOverlaysToRtdbOnBoot() {
                 }
             } catch (_) {}
         }));
+        publishMysteryCardToRtdb();
         console.log('⚡ [RTDB Overlays] Estado inicial y diseños sincronizados a Realtime Database.');
     } catch (_) {}
 }
@@ -1015,7 +1016,18 @@ let overlayAlertsConfig = {
     chatOverlayShowBadges: true,
     chatOverlayShowAvatars: true,
     chatOverlayFilterCommands: false,
-    chatOverlayHighlightVip: true
+    chatOverlayHighlightVip: true,
+    mysteryCardEnabled: true,
+    mysteryCardAutoEnabled: true,
+    mysteryCardAutoIntervalMin: 15,
+    mysteryCardMin: 1,
+    mysteryCardMax: 30,
+    mysteryCardDurationSec: 75,
+    mysteryCardEntryCost: 20,
+    mysteryCardBasePrize: 200,
+    mysteryCardCarryoverEnabled: true,
+    mysteryCardCarryoverPot: 0,
+    mysteryCardCooldownSec: 3
 };
 
 // --- HELPERS PARA !zr ticket (COMPRA DE ESPACIO EN RULETA DESDE CHAT) ---
@@ -1525,6 +1537,530 @@ async function emitLudoDenied({ userKey, displayNameBest, tiktokHandle, profileP
     }
 }
 
+// --- MOTOR DE ADIVINA LA CARTA (!card <num> / !carta) ---
+let lastLiveChatActivityMs = 0;
+let lastMysteryCardEndedAt = 0;
+let mysteryCardExpireTimer = null;
+let mysteryCardCloseTimer = null;
+let mysteryCardAutoInterval = null;
+let mysteryCardLastDupNoticeMs = 0;
+const mysteryCardUserCooldownMap = new Map();
+const mysteryCardTaskQueue = [];
+let mysteryCardTaskRunning = false;
+const deferredLudoPayloads = []; // { id, payload } encolados mientras la Carta ocupa el espacio del Ludo
+
+const mysteryCardState = {
+    status: 'idle', // 'idle' | 'active' | 'won' | 'expired'
+    roundId: '',
+    secretNumber: null, // SOLO EN RAM (jamás se envía a RTDB mientras status === 'active')
+    revealedNumber: null,
+    minNumber: 1,
+    maxNumber: 30,
+    entryCost: 20,
+    basePrize: 200,
+    carryoverPot: 0,
+    potAddedThisRound: 0,
+    currentPot: 200,
+    startedAt: 0,
+    endsAt: 0,
+    durationSeconds: 75,
+    triedNumbers: [],
+    triedSet: new Set(),
+    attemptsCount: 0,
+    lastEvent: null,
+    winner: null
+};
+
+function getMysteryCardConfig() {
+    const cfg = overlayAlertsConfig || {};
+    const minNumber = Math.max(1, Math.min(99, Math.floor(Number(cfg.mysteryCardMin) || 1)));
+    const maxNumber = Math.max(minNumber + 4, Math.min(200, Math.floor(Number(cfg.mysteryCardMax) || 30)));
+    const durationSeconds = Math.max(20, Math.min(300, Math.floor(Number(cfg.mysteryCardDurationSec) || 75)));
+    const entryCost = Math.max(1, Math.min(500, Math.floor(Number(cfg.mysteryCardEntryCost) || 20)));
+    const basePrize = Math.max(10, Math.min(10000, Math.floor(Number(cfg.mysteryCardBasePrize) || 200)));
+    const autoIntervalMin = Math.max(3, Math.min(180, Math.floor(Number(cfg.mysteryCardAutoIntervalMin) || 15)));
+    const cooldownSec = Math.max(1, Math.min(30, Math.floor(Number(cfg.mysteryCardCooldownSec) || 3)));
+    return {
+        enabled: cfg.mysteryCardEnabled !== false,
+        autoEnabled: cfg.mysteryCardAutoEnabled !== false,
+        autoIntervalMin,
+        minNumber,
+        maxNumber,
+        durationSeconds,
+        entryCost,
+        basePrize,
+        carryoverEnabled: cfg.mysteryCardCarryoverEnabled !== false,
+        cooldownSec
+    };
+}
+
+function isMysteryCardBlockingLudo() {
+    return mysteryCardState.status === 'active' || mysteryCardState.status === 'won' || mysteryCardState.status === 'expired';
+}
+
+function buildPublicMysteryCardPayload(includeSecretForAdmin = false) {
+    const isRevealed = mysteryCardState.status === 'won' || mysteryCardState.status === 'expired';
+    const totalRange = Math.max(1, (mysteryCardState.maxNumber - mysteryCardState.minNumber) + 1);
+    const remainingCount = Math.max(0, totalRange - mysteryCardState.triedNumbers.length);
+    const payload = {
+        status: mysteryCardState.status,
+        roundId: mysteryCardState.roundId,
+        revealedNumber: isRevealed ? mysteryCardState.revealedNumber : null,
+        minNumber: mysteryCardState.minNumber,
+        maxNumber: mysteryCardState.maxNumber,
+        entryCost: mysteryCardState.entryCost,
+        basePrize: mysteryCardState.basePrize,
+        carryoverPot: mysteryCardState.carryoverPot,
+        potAddedThisRound: mysteryCardState.potAddedThisRound,
+        currentPot: mysteryCardState.currentPot,
+        startedAt: mysteryCardState.startedAt,
+        endsAt: mysteryCardState.endsAt,
+        durationSeconds: mysteryCardState.durationSeconds,
+        triedNumbers: mysteryCardState.triedNumbers.slice(-60),
+        attemptsCount: mysteryCardState.attemptsCount,
+        remainingCount,
+        totalNumbers: totalRange,
+        lastEvent: mysteryCardState.lastEvent || null,
+        winner: mysteryCardState.winner || null,
+        updatedAt: Date.now()
+    };
+    if (includeSecretForAdmin) {
+        payload.secretNumber = mysteryCardState.secretNumber;
+    }
+    return payload;
+}
+
+function publishMysteryCardToRtdb() {
+    if (!rtdb) return;
+    try {
+        const clean = sanitizeForRtdb(buildPublicMysteryCardPayload(false));
+        if (!clean) return;
+        rtdbSet(ref(rtdb, 'liveOverlays/mysteryCard'), clean)
+            .catch(err => logRtdbOverlayErr('liveOverlays/mysteryCard', err));
+    } catch (_) {}
+}
+
+function persistMysteryCardCarryoverPot(nextPot) {
+    const safePot = Math.max(0, Math.floor(Number(nextPot) || 0));
+    mysteryCardState.carryoverPot = safePot;
+    overlayAlertsConfig.mysteryCardCarryoverPot = safePot;
+    if (db && typeof setDoc === 'function' && typeof docFn === 'function') {
+        setDoc(docFn(db, 'systemConfig', 'overlayAlertsConfig'), {
+            mysteryCardCarryoverPot: safePot
+        }, { merge: true }).catch(() => {});
+    }
+}
+
+function flushDeferredLudoPayloads() {
+    if (isMysteryCardBlockingLudo() || deferredLudoPayloads.length === 0) return;
+    const queued = deferredLudoPayloads.splice(0, deferredLudoPayloads.length);
+    console.log(`🎰 [Carta -> Ludo] Liberando ${queued.length} tirada(s) de !zr ludo encoladas durante la Carta.`);
+    queued.forEach((item, idx) => {
+        setTimeout(() => {
+            if (item && item.payload) {
+                mirrorNotificationToRtdb(item.id, item.payload);
+            }
+        }, idx * 350);
+    });
+}
+
+function clearMysteryCardTimers() {
+    if (mysteryCardExpireTimer) { clearTimeout(mysteryCardExpireTimer); mysteryCardExpireTimer = null; }
+    if (mysteryCardCloseTimer) { clearTimeout(mysteryCardCloseTimer); mysteryCardCloseTimer = null; }
+}
+
+function returnMysteryCardToIdle() {
+    clearMysteryCardTimers();
+    mysteryCardState.status = 'idle';
+    mysteryCardState.secretNumber = null;
+    mysteryCardState.revealedNumber = null;
+    mysteryCardState.potAddedThisRound = 0;
+    mysteryCardState.triedNumbers = [];
+    mysteryCardState.triedSet.clear();
+    mysteryCardState.attemptsCount = 0;
+    mysteryCardState.winner = null;
+    mysteryCardState.lastEvent = null;
+    mysteryCardState.startedAt = 0;
+    mysteryCardState.endsAt = 0;
+    const cfg = getMysteryCardConfig();
+    mysteryCardState.currentPot = cfg.basePrize + (cfg.carryoverEnabled ? mysteryCardState.carryoverPot : 0);
+    lastMysteryCardEndedAt = Date.now();
+    publishMysteryCardToRtdb();
+    setTimeout(flushDeferredLudoPayloads, 400);
+}
+
+function startMysteryCardRound(opts = {}) {
+    const cfg = getMysteryCardConfig();
+    if (!cfg.enabled && !opts.force) {
+        return { ok: false, reason: 'disabled', message: 'Adivina la Carta está desactivado.' };
+    }
+    if (mysteryCardState.status === 'active' && !opts.force) {
+        return { ok: false, reason: 'already_active', message: 'Ya hay una Carta Misteriosa activa.' };
+    }
+
+    clearMysteryCardTimers();
+    const minNumber = opts.minNumber !== undefined ? Math.max(1, Math.min(99, Math.floor(Number(opts.minNumber) || 1))) : cfg.minNumber;
+    const maxNumber = opts.maxNumber !== undefined ? Math.max(minNumber + 4, Math.min(200, Math.floor(Number(opts.maxNumber) || 30))) : cfg.maxNumber;
+    const durationSeconds = opts.durationSeconds !== undefined ? Math.max(20, Math.min(300, Math.floor(Number(opts.durationSeconds) || 75))) : cfg.durationSeconds;
+    const entryCost = opts.entryCost !== undefined ? Math.max(1, Math.min(500, Math.floor(Number(opts.entryCost) || 20))) : cfg.entryCost;
+    const basePrize = opts.basePrize !== undefined ? Math.max(10, Math.min(10000, Math.floor(Number(opts.basePrize) || 200))) : cfg.basePrize;
+
+    const carryover = cfg.carryoverEnabled ? Math.max(0, Math.floor(Number(mysteryCardState.carryoverPot || overlayAlertsConfig.mysteryCardCarryoverPot || 0))) : 0;
+    const secretNumber = Math.floor(Math.random() * ((maxNumber - minNumber) + 1)) + minNumber;
+    const now = Date.now();
+    const roundId = `card_${now}_${Math.random().toString(36).slice(2, 6)}`;
+
+    mysteryCardState.status = 'active';
+    mysteryCardState.roundId = roundId;
+    mysteryCardState.secretNumber = secretNumber;
+    mysteryCardState.revealedNumber = null;
+    mysteryCardState.minNumber = minNumber;
+    mysteryCardState.maxNumber = maxNumber;
+    mysteryCardState.entryCost = entryCost;
+    mysteryCardState.basePrize = basePrize;
+    mysteryCardState.carryoverPot = carryover;
+    mysteryCardState.potAddedThisRound = 0;
+    mysteryCardState.currentPot = basePrize + carryover;
+    mysteryCardState.startedAt = now;
+    mysteryCardState.endsAt = now + (durationSeconds * 1000);
+    mysteryCardState.durationSeconds = durationSeconds;
+    mysteryCardState.triedNumbers = [];
+    mysteryCardState.triedSet.clear();
+    mysteryCardState.attemptsCount = 0;
+    mysteryCardState.winner = null;
+    mysteryCardState.lastEvent = {
+        id: `spawn_${now}`,
+        type: 'spawn',
+        user: opts.launchedBy || 'Zero FM',
+        message: `¡La carta misteriosa apareció! Adivina ${minNumber}–${maxNumber} con !card <num>`,
+        ts: now
+    };
+
+    console.log(`🃏 [Carta Misteriosa] ¡INICIADA! (${opts.trigger || 'manual'}) Rango ${minNumber}-${maxNumber} | Secreto: #${secretNumber} | Entrada: ${entryCost} pts | Pozo: ${mysteryCardState.currentPot} pts (${durationSeconds}s)`);
+    publishMysteryCardToRtdb();
+
+    mysteryCardExpireTimer = setTimeout(() => {
+        expireMysteryCardRound(roundId);
+    }, durationSeconds * 1000 + 250);
+
+    return { ok: true, state: buildPublicMysteryCardPayload(true) };
+}
+
+function expireMysteryCardRound(roundId) {
+    if (mysteryCardState.status !== 'active' || mysteryCardState.roundId !== roundId) return;
+    clearMysteryCardTimers();
+    const cfg = getMysteryCardConfig();
+    const revealed = mysteryCardState.secretNumber;
+    const now = Date.now();
+
+    // Si carryover está activo, acumular las entradas de esta ronda al pozo guardado (si hubo entradas)
+    let nextCarry = mysteryCardState.carryoverPot;
+    if (cfg.carryoverEnabled) {
+        nextCarry = Math.min(25000, Math.max(0, mysteryCardState.carryoverPot + mysteryCardState.potAddedThisRound));
+        persistMysteryCardCarryoverPot(nextCarry);
+    }
+
+    mysteryCardState.status = 'expired';
+    mysteryCardState.revealedNumber = revealed;
+    mysteryCardState.lastEvent = {
+        id: `exp_${now}`,
+        type: 'expired',
+        user: '',
+        guess: revealed,
+        prize: cfg.basePrize + nextCarry,
+        message: `⏳ ¡Tiempo agotado! La carta era #${revealed}${cfg.carryoverEnabled && nextCarry > 0 ? ` • Pozo acumulado: ${cfg.basePrize + nextCarry} pts` : ''}`,
+        ts: now
+    };
+    console.log(`🃏 [Carta Misteriosa] ⏳ Tiempo agotado. Era #${revealed} | Intentos: ${mysteryCardState.attemptsCount} | Carryover guardado: ${nextCarry} pts`);
+    publishMysteryCardToRtdb();
+
+    mysteryCardCloseTimer = setTimeout(() => {
+        if (mysteryCardState.roundId === roundId) {
+            returnMysteryCardToIdle();
+        }
+    }, 8500);
+}
+
+function cancelMysteryCardRound(byUser = 'Admin') {
+    if (mysteryCardState.status === 'idle') return { ok: false, message: 'No hay ninguna Carta activa.' };
+    console.log(`🃏 [Carta Misteriosa] ⛔ Ronda ${mysteryCardState.roundId} cancelada por ${byUser}.`);
+    returnMysteryCardToIdle();
+    return { ok: true };
+}
+
+function resetMysteryCardCarryoverPot() {
+    persistMysteryCardCarryoverPot(0);
+    if (mysteryCardState.status === 'idle') {
+        const cfg = getMysteryCardConfig();
+        mysteryCardState.currentPot = cfg.basePrize;
+        publishMysteryCardToRtdb();
+    } else if (mysteryCardState.status === 'active') {
+        mysteryCardState.currentPot = mysteryCardState.basePrize + mysteryCardState.potAddedThisRound;
+        publishMysteryCardToRtdb();
+    }
+    return { ok: true, carryoverPot: 0 };
+}
+
+function enqueueMysteryCardTask(fn) {
+    if (mysteryCardTaskQueue.length >= 120) return false;
+    mysteryCardTaskQueue.push(fn);
+    if (mysteryCardTaskRunning) return true;
+    mysteryCardTaskRunning = true;
+    (async () => {
+        while (mysteryCardTaskQueue.length > 0) {
+            const job = mysteryCardTaskQueue.shift();
+            try {
+                await job();
+            } catch (err) {
+                console.error('❌ [!card] Error en cola de Carta Misteriosa:', err);
+            }
+        }
+        mysteryCardTaskRunning = false;
+    })();
+    return true;
+}
+
+async function handleMysteryCardGuess({ userId, displayName, profilePic, rawGuess }) {
+    if (mysteryCardState.status !== 'active') return;
+    const now = Date.now();
+    if (mysteryCardState.endsAt && now >= mysteryCardState.endsAt) return;
+
+    const guess = Math.floor(Number(rawGuess));
+    if (!Number.isFinite(guess) || guess < mysteryCardState.minNumber || guess > mysteryCardState.maxNumber) {
+        return;
+    }
+
+    const roundIdAtEntry = mysteryCardState.roundId;
+    const resolvedUser = await getCanonicalUserKey(userId, displayName);
+    const userKey = String((resolvedUser && resolvedUser.userKey) || userId || '').trim().replace(/^@/, '').toLowerCase();
+    const displayNameBest = String((resolvedUser && resolvedUser.displayName) || displayName || userKey).trim();
+    const tiktokHandle = String(userId || '').trim().replace(/^@/, '').toLowerCase();
+    if (!userKey) return;
+
+    const cfg = getMysteryCardConfig();
+    const lastTryMs = mysteryCardUserCooldownMap.get(userKey) || 0;
+    if ((Date.now() - lastTryMs) < (cfg.cooldownSec * 1000)) {
+        return;
+    }
+
+    // Revisión rápida antes de entrar a cola: si ya se probó ese número, NO cobra ni toca Firestore
+    if (mysteryCardState.triedSet.has(guess)) {
+        const tNow = Date.now();
+        if (tNow - mysteryCardLastDupNoticeMs >= 1100) {
+            mysteryCardLastDupNoticeMs = tNow;
+            mysteryCardState.lastEvent = {
+                id: `dup_${tNow}`,
+                type: 'duplicate',
+                user: displayNameBest,
+                guess,
+                message: `🔁 @${displayNameBest}: #${guess} ya se probó (sin cobro)`,
+                ts: tNow
+            };
+            publishMysteryCardToRtdb();
+        }
+        return;
+    }
+
+    enqueueMysteryCardTask(async () => {
+        if (mysteryCardState.status !== 'active' || mysteryCardState.roundId !== roundIdAtEntry) return;
+        if (mysteryCardState.endsAt && Date.now() >= mysteryCardState.endsAt) return;
+
+        // Re-check duplicado dentro de la cola estricta (evita cobro doble si 2 personas envían el mismo número al mismo tiempo)
+        if (mysteryCardState.triedSet.has(guess)) {
+            const tNow = Date.now();
+            if (tNow - mysteryCardLastDupNoticeMs >= 1100) {
+                mysteryCardLastDupNoticeMs = tNow;
+                mysteryCardState.lastEvent = {
+                    id: `dup_${tNow}`,
+                    type: 'duplicate',
+                    user: displayNameBest,
+                    guess,
+                    message: `🔁 @${displayNameBest}: #${guess} ya se probó (sin cobro)`,
+                    ts: tNow
+                };
+                publishMysteryCardToRtdb();
+            }
+            return;
+        }
+
+        const econDb = getEconomyDb();
+        if (!econDb || typeof docFn !== 'function' || typeof writeBatch !== 'function') return;
+
+        const entryCost = mysteryCardState.entryCost;
+        const userRef = docFn(econDb, 'userStats', userKey);
+        const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? docFn(econDb, 'userStats', tiktokHandle) : null;
+
+        const userSnap = await getUserStatsFresh(userRef, { strict: true });
+        if (!userSnap) {
+            console.warn(`⚠️ [!card] Lectura de saldo no disponible (429/red) para @${displayNameBest}`);
+            return;
+        }
+        const userData = (typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
+        const rawPoints = Number(userData.totalPoints || 0);
+        const currentPoints = Number.isFinite(rawPoints) ? Math.max(0, Math.floor(rawPoints)) : 0;
+
+        if (currentPoints < entryCost) {
+            const tNow = Date.now();
+            mysteryCardState.lastEvent = {
+                id: `nop_${tNow}`,
+                type: 'no_points',
+                user: displayNameBest,
+                guess,
+                balance: currentPoints,
+                message: `🚫 @${displayNameBest} necesita ${entryCost} pts (tiene ${currentPoints})`,
+                ts: tNow
+            };
+            publishMysteryCardToRtdb();
+            return;
+        }
+
+        // Re-confirmar que la ronda no cerró ni alguien adivinó mientras se leía el saldo
+        if (mysteryCardState.status !== 'active' || mysteryCardState.roundId !== roundIdAtEntry) return;
+        if (mysteryCardState.triedSet.has(guess)) return;
+
+        mysteryCardUserCooldownMap.set(userKey, Date.now());
+        if (mysteryCardUserCooldownMap.size > 3000) {
+            const oldest = mysteryCardUserCooldownMap.keys().next().value;
+            if (oldest !== undefined) mysteryCardUserCooldownMap.delete(oldest);
+        }
+
+        mysteryCardState.triedSet.add(guess);
+        mysteryCardState.triedNumbers.push(guess);
+        mysteryCardState.attemptsCount += 1;
+
+        const isWin = guess === mysteryCardState.secretNumber;
+        const prize = isWin ? mysteryCardState.currentPot : 0;
+        const netDelta = isWin ? (prize - entryCost) : -entryCost;
+        const newTotalPoints = Math.max(0, currentPoints + netDelta);
+        const playTsMs = Date.now();
+        const playRecord = {
+            id: `${roundIdAtEntry}_${guess}_${playTsMs}`,
+            roundId: roundIdAtEntry,
+            guess,
+            cost: entryCost,
+            payout: prize,
+            netDelta,
+            won: isWin,
+            range: `${mysteryCardState.minNumber}-${mysteryCardState.maxNumber}`,
+            ts: playTsMs
+        };
+        const prevRecent = Array.isArray(userData.recentCardPlays) ? userData.recentCardPlays : [];
+        const nextRecent = [playRecord, ...prevRecent.filter(x => x && x.id !== playRecord.id)].slice(0, 30);
+
+        const batch = writeBatch(econDb);
+        const updatePayload = {
+            totalPoints: increment(netDelta),
+            totalCardPlays: increment(1),
+            totalCardSpent: increment(entryCost),
+            totalCardWon: increment(prize),
+            totalCardNet: increment(netDelta),
+            recentCardPlays: nextRecent,
+            lastActiveAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+        };
+        if (isWin) {
+            updatePayload.totalCardWins = increment(1);
+        }
+        batch.set(userRef, updatePayload, { merge: true });
+
+        let syncedTiktokHandle = false;
+        if (tiktokUserRef) {
+            try {
+                const tiktokSnap = await getUserStatsFresh(tiktokUserRef);
+                if (tiktokSnap && typeof tiktokSnap.exists === 'function' && tiktokSnap.exists()) {
+                    batch.set(tiktokUserRef, {
+                        totalPoints: newTotalPoints,
+                        lastActiveAt: serverTimestamp(),
+                        updatedAt: serverTimestamp()
+                    }, { merge: true });
+                    syncedTiktokHandle = true;
+                }
+            } catch (_) {}
+        }
+
+        await batch.commit();
+        rememberUserPoints(userKey, newTotalPoints);
+        if (typeof scheduleSyncUserStatsToRtdb === 'function') {
+            scheduleSyncUserStatsToRtdb(userKey);
+            if (syncedTiktokHandle) scheduleSyncUserStatsToRtdb(tiktokHandle);
+        }
+
+        if (isWin) {
+            clearMysteryCardTimers();
+            mysteryCardState.status = 'won';
+            mysteryCardState.revealedNumber = mysteryCardState.secretNumber;
+            mysteryCardState.winner = {
+                user: displayNameBest,
+                uniqueId: tiktokHandle,
+                avatar: profilePic || '',
+                guess,
+                prize,
+                balance: newTotalPoints
+            };
+            mysteryCardState.lastEvent = {
+                id: `win_${playTsMs}`,
+                type: 'win',
+                user: displayNameBest,
+                guess,
+                prize,
+                balance: newTotalPoints,
+                message: `🏆 ¡@${displayNameBest} ADIVINÓ LA CARTA #${guess} Y GANÓ +${prize} PTS!`,
+                ts: playTsMs
+            };
+            persistMysteryCardCarryoverPot(0);
+            console.log(`🃏 [Carta Misteriosa] 🏆 ¡GANADOR! @${displayNameBest} adivinó #${guess} -> +${prize} pts (saldo: ${currentPoints} -> ${newTotalPoints})`);
+            publishMysteryCardToRtdb();
+
+            mysteryCardCloseTimer = setTimeout(() => {
+                if (mysteryCardState.roundId === roundIdAtEntry) {
+                    returnMysteryCardToIdle();
+                }
+            }, 9500);
+        } else {
+            mysteryCardState.potAddedThisRound += entryCost;
+            mysteryCardState.currentPot = mysteryCardState.basePrize + mysteryCardState.carryoverPot + mysteryCardState.potAddedThisRound;
+            const totalNums = (mysteryCardState.maxNumber - mysteryCardState.minNumber) + 1;
+            const left = Math.max(0, totalNums - mysteryCardState.triedNumbers.length);
+            mysteryCardState.lastEvent = {
+                id: `miss_${playTsMs}`,
+                type: 'miss',
+                user: displayNameBest,
+                guess,
+                cost: entryCost,
+                prize: mysteryCardState.currentPot,
+                remaining: left,
+                balance: newTotalPoints,
+                message: `🎯 @${displayNameBest} probó #${guess} ❌ • Quedan ${left}/${totalNums}`,
+                ts: playTsMs
+            };
+            console.log(`🃏 [Carta Misteriosa] 🎯 @${displayNameBest} probó #${guess} ❌ (-${entryCost} pts) | Pozo: ${mysteryCardState.currentPot} pts | Quedan ${left}`);
+            publishMysteryCardToRtdb();
+        }
+    });
+}
+
+function startMysteryCardAutoScheduler() {
+    if (mysteryCardAutoInterval) return;
+    mysteryCardAutoInterval = setInterval(() => {
+        try {
+            const cfg = getMysteryCardConfig();
+            if (!cfg.enabled || !cfg.autoEnabled) return;
+            if (mysteryCardState.status !== 'idle') return;
+            const isConnected = Boolean(tiktokLiveConnection && tiktokLiveConnection.isConnected);
+            if (!isConnected) return;
+            const now = Date.now();
+            // Requerir chat activo en los últimos 12 minutos para no gastar rondas con el live vacío
+            if (!lastLiveChatActivityMs || (now - lastLiveChatActivityMs) > (12 * 60 * 1000)) return;
+            const sinceLast = now - (lastMysteryCardEndedAt || 0);
+            if (sinceLast < cfg.autoIntervalMin * 60 * 1000) return;
+            startMysteryCardRound({ trigger: 'auto', launchedBy: 'Auto Zero FM' });
+        } catch (err) {
+            console.warn('⚠️ [Carta Misteriosa] Error en auto-scheduler:', err.message);
+        }
+    }, 60 * 1000);
+}
+startMysteryCardAutoScheduler();
+
 /**
  * Ejecuta el comando 'say' de macOS de forma asíncrona (no bloqueante) con timeout.
  */
@@ -1915,9 +2451,13 @@ function isReservedZrSubcommand(queryText) {
     if (/^(?:top|puesto|mipuesto|mi\s+puesto|rank|ranking)(?:\s+(?:likes?|regalos?|gifts?|monedas?|coins?))?[!?.]*$/i.test(q)) {
         return true;
     }
+    // Variantes de Adivina la Carta: card, carta, card 24, carta 15
+    if (/^(?:card|carta)(?:\s+\d{1,3})?[!?.]*$/i.test(q)) {
+        return true;
+    }
     // Cualquier intento de "ludo <algo corto>" o "ticket <algo corto>" (<= 2 palabras sin guion de artista-canción)
     const words = q.split(/\s+/).filter(Boolean);
-    if (words.length <= 2 && !q.includes('-') && /^(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?)[!?.]*$/i.test(words[0])) {
+    if (words.length <= 2 && !q.includes('-') && /^(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?|card|carta)[!?.]*$/i.test(words[0])) {
         return true;
     }
     return false;
@@ -4266,6 +4806,43 @@ function startBot() {
         }
     });
 
+    // --- ENDPOINTS ADIVINA LA CARTA (!card / !carta) ---
+    app.get('/api/mystery-card/state', (req, res) => {
+        res.json({
+            ok: true,
+            state: buildPublicMysteryCardPayload(true),
+            config: getMysteryCardConfig(),
+            deferredLudoCount: deferredLudoPayloads.length
+        });
+    });
+
+    app.post('/api/mystery-card/launch', (req, res) => {
+        try {
+            const body = req.body || {};
+            const result = startMysteryCardRound({
+                trigger: 'dashboard',
+                launchedBy: 'Dashboard',
+                force: body.force === true,
+                minNumber: body.minNumber,
+                maxNumber: body.maxNumber,
+                durationSeconds: body.durationSeconds,
+                entryCost: body.entryCost,
+                basePrize: body.basePrize
+            });
+            res.json(result);
+        } catch (e) {
+            res.status(500).json({ ok: false, error: e.message });
+        }
+    });
+
+    app.post('/api/mystery-card/cancel', (req, res) => {
+        res.json(cancelMysteryCardRound('Dashboard'));
+    });
+
+    app.post('/api/mystery-card/reset-pot', (req, res) => {
+        res.json(resetMysteryCardCarryoverPot());
+    });
+
     app.post('/api/client-log', (req, res) => {
         const { level, message, source } = req.body || {};
         console.log(`\x1b[33m[CLIENT-LOG][${source || 'unknown'}][${level || 'log'}]\x1b[0m`, message);
@@ -5359,6 +5936,11 @@ function setupNotificationListener() {
                 overlayAlertsConfig = { ...overlayAlertsConfig, ...nextOverlayData };
                 if (typeof nextOverlayData.rouletteOverlayEnabled === 'boolean' && nextOverlayData.rouletteOverlayEnabled !== prevRouletteEnabled) {
                     _rouletteActiveCache = { value: null, ts: 0 };
+                }
+                if (typeof nextOverlayData.mysteryCardCarryoverPot === 'number' && mysteryCardState.status === 'idle') {
+                    mysteryCardState.carryoverPot = Math.max(0, Math.floor(nextOverlayData.mysteryCardCarryoverPot));
+                    const mcCfg = getMysteryCardConfig();
+                    mysteryCardState.currentPot = mcCfg.basePrize + (mcCfg.carryoverEnabled ? mysteryCardState.carryoverPot : 0);
                 }
             }
         }, (err) => {
@@ -6472,6 +7054,7 @@ function setupListeners() {
 
         // Marcar presencia activa en el live
         markUserPresent(userId);
+        lastLiveChatActivityMs = Date.now();
 
         // ─── TIMER EXTENSION: mensaje de chat ───
         if (timerState.state === 'running' && timerState.endsAt && Number(timerState.secondsPerChatMessage) > 0) {
@@ -7145,8 +7728,42 @@ function setupListeners() {
             return;
         }
 
-        // --- COMANDOS DE TICKET DE RULETA (!zr ticket / zr ticket / !zr ticker / !zr tiquet / !zr ticketx3) ---
+        // --- COMANDOS DE ADIVINA LA CARTA (!carta para host/mod, !card <num> para jugadores) ---
         const trimmedChatMsg = String(msg || '').trim();
+        const cardAdminMatch = trimmedChatMsg.match(/^[!/.]carta(?:\s+(cancelar|stop|off|\d{1,3}))?[!?.]*$/i);
+        if (cardAdminMatch && (isModerator || isStreamer)) {
+            const arg = String(cardAdminMatch[1] || '').toLowerCase();
+            if (arg === 'cancelar' || arg === 'stop' || arg === 'off') {
+                cancelMysteryCardRound(displayName || userId);
+                return;
+            }
+            // Si ya hay carta activa y el host escribió un número (ej. !carta 14), dejarlo jugar abajo
+            if (!(mysteryCardState.status === 'active' && /^\d{1,3}$/.test(arg))) {
+                const customMax = /^\d{1,3}$/.test(arg) ? Math.max(5, Math.min(200, Number(arg))) : undefined;
+                startMysteryCardRound({
+                    trigger: 'chat_admin',
+                    launchedBy: displayName || userId,
+                    force: true,
+                    maxNumber: customMax
+                });
+                return;
+            }
+        }
+
+        const cardGuessMatch = trimmedChatMsg.match(/^(?:[!/.]?(?:zr\s+)?card|[!/.]carta)\s+#?(\d{1,3})[!?.]*$/i);
+        if (cardGuessMatch) {
+            if (mysteryCardState.status === 'active') {
+                handleMysteryCardGuess({
+                    userId,
+                    displayName,
+                    profilePic,
+                    rawGuess: cardGuessMatch[1]
+                }).catch((err) => console.error('❌ [!card] Error procesando intento:', err));
+            }
+            return;
+        }
+
+        // --- COMANDOS DE TICKET DE RULETA (!zr ticket / zr ticket / !zr ticker / !zr tiquet / !zr ticketx3) ---
         const isSingleTicketCmd = /^[!/.]?zr\s+(?:ticke[tr]s?|tiquets?|tikets?)[!?.]*$/i.test(trimmedChatMsg);
         const isTripleTicketCmd = /^[!/.]?zr\s+(?:ticke[tr]s?|tiquets?|tikets?)\s*x\s*3[!?.]*$/i.test(trimmedChatMsg);
         if (isSingleTicketCmd || isTripleTicketCmd) {
@@ -7616,8 +8233,16 @@ function setupListeners() {
 
                         await batch.commit();
                         rememberUserPoints(userKey, newTotalPoints);
-                        // Espejar siempre la tirada por RTDB (0 cuota Firestore) para que gire al instante en TikTok Live Studio
-                        mirrorNotificationToRtdb(notifRef.id, ludoSpinPayload);
+                        // Si la Carta Misteriosa está ocupando el hueco de Ludo, encolar esta tirada para liberarla apenas termine la Carta
+                        if (isMysteryCardBlockingLudo()) {
+                            if (deferredLudoPayloads.length < 30) {
+                                deferredLudoPayloads.push({ id: notifRef.id, payload: ludoSpinPayload });
+                            }
+                            console.log(`🃏 [Carta activa] Tirada de !zr ludo de @${displayNameBest} encolada (${deferredLudoPayloads.length} en espera)`);
+                        } else {
+                            // Espejar siempre la tirada por RTDB (0 cuota Firestore) para que gire al instante en TikTok Live Studio
+                            mirrorNotificationToRtdb(notifRef.id, ludoSpinPayload);
+                        }
                         if (econDb !== db && db) {
                             setDoc(notifRef, ludoSpinPayload).catch(() => {});
                         }

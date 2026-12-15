@@ -7225,11 +7225,15 @@ function shouldShowStatsTicker() {
           '<div class="points-desc">Apuesta puntos en el chat con !zr ludo (30 pts) o !zr ludo [10-500]. Multiplicadores hasta x25 (ZERO FM). <a href="comandos.html" style="color:#fde047; font-weight:700;">Ver tabla de premios →</a></div>',
           '</div>',
           '<div class="points-card">',
+          '<div class="points-title">🃏 Adivina la Carta (!card)</div>',
+          '<div class="points-desc">Cuando aparezca la Carta Misteriosa en el live, manda !card [número] (1–30). Entrada 20 pts, premio base 200 pts + pozo acumulado. <a href="comandos.html" style="color:#fde047; font-weight:700;">Ver reglas →</a></div>',
+          '</div>',
+          '<div class="points-card">',
           '<div class="points-title">🎡 Ruleta (!zr ticket)</div>',
           '<div class="points-desc">Compra hasta 10 espacios por ruleta (+6% por espacio adicional, válido solo para 1 ruleta). <a href="comandos.html" style="color:#c4b5fd; font-weight:700;">Ver guía de comandos →</a></div>',
           '</div>',
           '</div>',
-          `<p class="points-formula">Tu total = (Canciones × ${songPoints}) + (VIP × ${vipPoints}) + Likes + Regalos + Check-in + (Días × ${dailyPoints}) + Logros + Rachas ± Tragamonedas − Ruleta − Canjes.</p>`
+          `<p class="points-formula">Tu total = (Canciones × ${songPoints}) + (VIP × ${vipPoints}) + Likes + Regalos + Check-in + (Días × ${dailyPoints}) + Logros + Rachas ± Tragamonedas ± Carta − Ruleta − Canjes.</p>`
         ].join('');
       }
 
@@ -10627,6 +10631,12 @@ function shouldShowStatsTicker() {
         let ludoPayout = 0;
         let ludoNet = 0;
         const ludoHistoryMap = new Map();
+        let cardPlays = 0;
+        let cardSpent = 0;
+        let cardWon = 0;
+        let cardNet = 0;
+        let cardWins = 0;
+        const cardHistoryMap = new Map();
         const fusedDetails = {};
         const discoveredTiktokIds = new Set();
         const seenStatsDocKeys = new Set();
@@ -10681,6 +10691,36 @@ function shouldShowStatsTicker() {
               });
             }
 
+            // Acumular estadísticas de Adivina la Carta (!card)
+            const docCardPlays = Math.max(0, Math.floor(Number(statsDoc.totalCardPlays || 0)));
+            const docCardSpent = Math.max(0, Math.floor(Number(statsDoc.totalCardSpent || 0)));
+            const docCardWon = Math.max(0, Math.floor(Number(statsDoc.totalCardWon || 0)));
+            const docCardNet = Number.isFinite(Number(statsDoc.totalCardNet)) ? Math.round(Number(statsDoc.totalCardNet)) : 0;
+            const docCardWins = Math.max(0, Math.floor(Number(statsDoc.totalCardWins || 0)));
+            cardPlays += docCardPlays;
+            cardSpent += docCardSpent;
+            cardWon += docCardWon;
+            cardNet += docCardNet;
+            cardWins += docCardWins;
+            if (Array.isArray(statsDoc.recentCardPlays)) {
+              statsDoc.recentCardPlays.forEach((cp) => {
+                if (!cp || typeof cp !== 'object') return;
+                const cpKey = cp.id || `${cp.ts || 0}_${cp.guess || 0}_${cp.cost || 0}`;
+                if (!cardHistoryMap.has(cpKey)) {
+                  cardHistoryMap.set(cpKey, {
+                    id: cp.id || cpKey,
+                    guess: Number(cp.guess || 0),
+                    cost: Math.max(0, Math.floor(Number(cp.cost || 0))),
+                    payout: Math.max(0, Math.floor(Number(cp.payout || 0))),
+                    netDelta: Number.isFinite(Number(cp.netDelta)) ? Math.round(Number(cp.netDelta)) : (Math.floor(Number(cp.payout || 0)) - Math.floor(Number(cp.cost || 0))),
+                    won: Boolean(cp.won),
+                    range: String(cp.range || '1-30'),
+                    ts: Number(cp.ts || 0)
+                  });
+                }
+              });
+            }
+
             fusedDetails[fid] = {
               checkIn: Number(statsDoc.totalCheckInPoints || 0),
               likes: lPoints,
@@ -10688,6 +10728,8 @@ function shouldShowStatsTicker() {
               coins: Number(statsDoc.totalCoinsDonated || 0),
               ludoNet: docLudoNet,
               ludoSpins: docLudoSpins,
+              cardNet: docCardNet,
+              cardPlays: docCardPlays,
               total: Number(statsDoc.totalPoints || 0)
             };
 
@@ -10700,6 +10742,9 @@ function shouldShowStatsTicker() {
         } catch (_) { }
 
         const ludoHistory = Array.from(ludoHistoryMap.values())
+          .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0))
+          .slice(0, 30);
+        const cardHistory = Array.from(cardHistoryMap.values())
           .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0))
           .slice(0, 30);
 
@@ -10803,10 +10848,9 @@ function shouldShowStatsTicker() {
 
         const earnedTotal = (playedCount * 25) + (isVip ? (playedCount * 40) : 0) + (activeDaysValid * 5) + achievements + streakBonus + top1Bonus + manualBonus + checkInPoints + likesPoints + giftPoints;
 
-        // --- LOGICA DE CANJES + RULETA + TRAGAMONEDAS ---
-        // Incluye el balance neto real de !zr ludo (ludoNet puede ser positivo si ganó o negativo si perdió)
-        // para que la página y el bot compartan exactamente la misma verdad matemática.
-        const predictedNet = earnedTotal + ludoNet - redemptionsSpent;
+        // --- LOGICA DE CANJES + RULETA + TRAGAMONEDAS + CARTA MISTERIOSA ---
+        // Incluye el balance neto real de !zr ludo y !card para compartir la misma verdad matemática con el bot.
+        const predictedNet = earnedTotal + ludoNet + cardNet - redemptionsSpent;
 
         // --- COHERENCIA GLOBAL: Usar siempre el cálculo reconstruido como verdad ---
         // Si el historial (playedSongs + requests) dice X, entonces es X.
@@ -10848,6 +10892,7 @@ function shouldShowStatsTicker() {
                   manual: manualBonus,
                   checkIn: checkInPoints,
                   ludo: ludoNet,
+                  card: cardNet,
                   rouletteSpent: rouletteSpent,
                   otherRedemptionsSpent: otherRedemptionsSpent,
                   spent: redemptionsSpent
@@ -10888,6 +10933,12 @@ function shouldShowStatsTicker() {
           ludoPayout: Math.max(0, Number(ludoPayout || 0)),
           ludoNet: Number(ludoNet || 0),
           ludoHistory: ludoHistory || [],
+          cardPlays: Math.max(0, Number(cardPlays || 0)),
+          cardSpent: Math.max(0, Number(cardSpent || 0)),
+          cardWon: Math.max(0, Number(cardWon || 0)),
+          cardNet: Number(cardNet || 0),
+          cardWins: Math.max(0, Number(cardWins || 0)),
+          cardHistory: cardHistory || [],
           cloudTotal: Math.max(0, Number(cloudTotal || 0)),
           earnedTotal: Math.max(0, Number(earnedTotal || 0)),
           redemptionsSpent: Math.max(0, Number(redemptionsSpent || 0)),
@@ -10974,9 +11025,10 @@ function shouldShowStatsTicker() {
         setNum('breakdown-vip-bonus', vipSongs);
         setNum('breakdown-daily-bonus', Number(bd.activeDaysValid || 0));
         const ludoNetVal = Number(bd.ludoNet || 0);
-        const achPlus = Number(bd.achievements || 0) + Number(bd.streakBonus || 0) + Number(bd.top1Bonus || 0) + Number(bd.manualBonus || 0) + Number(bd.checkInPoints || 0) + Number(bd.likesPoints || 0) + Number(bd.giftPoints || 0) + Number(bd.adjustment || 0) + (ludoNetVal > 0 ? ludoNetVal : 0);
+        const cardNetVal = Number(bd.cardNet || 0);
+        const achPlus = Number(bd.achievements || 0) + Number(bd.streakBonus || 0) + Number(bd.top1Bonus || 0) + Number(bd.manualBonus || 0) + Number(bd.checkInPoints || 0) + Number(bd.likesPoints || 0) + Number(bd.giftPoints || 0) + Number(bd.adjustment || 0) + (ludoNetVal > 0 ? ludoNetVal : 0) + (cardNetVal > 0 ? cardNetVal : 0);
         setNum('breakdown-achievements', Number(achPlus || 0));
-        const red = -(Math.max(0, Number(bd.redemptionsSpent || 0)) + (ludoNetVal < 0 ? Math.abs(ludoNetVal) : 0));
+        const red = -(Math.max(0, Number(bd.redemptionsSpent || 0)) + (ludoNetVal < 0 ? Math.abs(ludoNetVal) : 0) + (cardNetVal < 0 ? Math.abs(cardNetVal) : 0));
         setNum('breakdown-streak-residual', String(red));
         setNum('breakdown-total', Number(bd.total || 0));
         bd.playedCount = Number(bd.playedCount || Math.floor(Number(bd.base || 0) / 25));
@@ -11013,6 +11065,7 @@ function shouldShowStatsTicker() {
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.8;"><span>❤️ Likes</span><span>${details.likes} pts</span></div>
                             <div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.8;"><span>🎁 Regalos</span><span>${details.gifts} pts</span></div>
                             ${details.ludoSpins > 0 ? `<div style="display:flex; justify-content:space-between; opacity:0.8;"><span>🎰 Tragamonedas (${details.ludoSpins})</span><span>${details.ludoNet > 0 ? '+' : ''}${details.ludoNet} pts</span></div>` : ''}
+                            ${details.cardPlays > 0 ? `<div style="display:flex; justify-content:space-between; opacity:0.8;"><span>🃏 Carta Misteriosa (${details.cardPlays})</span><span>${details.cardNet > 0 ? '+' : ''}${details.cardNet} pts</span></div>` : ''}
                         </div>
                     `;
               }
@@ -11159,6 +11212,63 @@ function shouldShowStatsTicker() {
                   <span class="${lColorClass}" style="font-weight:bold;">${lSign}${lNet} pts</span>
                 </div>
                 ${ludoDetailHtml}
+              </div>
+            `);
+          }
+
+          // Adivina la Carta (!card)
+          const cardHist = Array.isArray(bd.cardHistory) ? bd.cardHistory : [];
+          const hasCardActivity = Number(bd.cardPlays || 0) > 0 || Number(bd.cardNet || 0) !== 0 || cardHist.length > 0;
+          if (hasCardActivity) {
+            const cNet = Number(bd.cardNet || 0);
+            const cPlays = Math.max(Number(bd.cardPlays || 0), cardHist.length);
+            const cSpent = Number(bd.cardSpent || 0);
+            const cWon = Number(bd.cardWon || 0);
+            const cWins = Number(bd.cardWins || 0);
+            const cSign = cNet > 0 ? '+' : '';
+            const cColorClass = cNet > 0 ? 'pts-val-green' : (cNet < 0 ? 'pts-val-red' : 'pts-val-white');
+            const cSummaryBar = `
+              <div style="display:flex; justify-content:space-between; gap:8px; padding: 6px 0 8px; margin-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.12); font-size:0.85em; opacity:0.85;">
+                <span>Entradas: <strong>${cSpent} pts</strong></span>
+                <span>Ganado: <strong style="color:#34d399;">+${cWon} pts</strong>${cWins > 0 ? ` (${cWins} 🏆)` : ''}</span>
+              </div>
+            `;
+            const cRowsHtml = cardHist.map((cp) => {
+              const net = Number(cp.netDelta || 0);
+              const dt = fmtTicketDate(cp.ts);
+              const netColor = net > 0 ? '#34d399' : (net < 0 ? '#ff0050' : '#cbd5e1');
+              const netText = net > 0 ? `+${net} pts` : `${net} pts`;
+              const statusTag = cp.won
+                ? `<span style="color:#fde047; font-weight:800; margin-left:4px;">🏆 ¡GANÓ!</span>`
+                : `<span style="opacity:0.7; font-size:0.82em; margin-left:4px;">(Falló · ${cp.cost} pts)</span>`;
+              return `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05);">
+                  <span style="display:flex; flex-direction:column; gap:2px;">
+                    <span>🃏 #${cp.guess} ${statusTag}</span>
+                    ${dt ? `<span style="opacity:0.55; font-size:0.78em;">${dt}</span>` : ''}
+                  </span>
+                  <span style="font-weight:bold; color:${netColor}; white-space:nowrap;">${netText}</span>
+                </div>
+              `;
+            }).join('');
+
+            const cardDetailHtml = `
+              <div id="card-breakdown-list" style="display:none; width:100%; padding: 8px 12px; background: rgba(0,0,0,0.3); border-radius: 8px; margin-top: 8px; font-size: 0.9em; box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);">
+                ${cSummaryBar}
+                ${cRowsHtml || '<div style="opacity:0.7; padding:4px 0;">Historial detallado disponible para jugadas recientes.</div>'}
+              </div>
+            `;
+
+            lines.push(`
+              <div class="genre-chip" style="flex-direction: column; align-items: stretch; height: auto; padding: 10px 15px;">
+                <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
+                  <span style="display:flex; align-items:center; gap:10px;">
+                    🃏 Carta Misteriosa (${cPlays} ${cPlays === 1 ? 'intento' : 'intentos'})
+                    <button onclick="const list = document.getElementById('card-breakdown-list'); list.style.display = list.style.display === 'none' ? 'block' : 'none'; this.textContent = list.style.display === 'none' ? '+' : '-';" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.1); color:white; border-radius:6px; width:24px; height:24px; display:flex; align-items:center; justify-content:center; cursor:pointer; transition: all 0.2s ease; font-weight:bold;">+</button>
+                  </span>
+                  <span class="${cColorClass}" style="font-weight:bold;">${cSign}${cNet} pts</span>
+                </div>
+                ${cardDetailHtml}
               </div>
             `);
           }

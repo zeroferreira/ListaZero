@@ -1774,6 +1774,18 @@
                 ludoTheme: 'minimal',
                 ludoSoundEnabled: true,
                 ludoLogoUrl: '',
+
+                mysteryCardEnabled: true,
+                mysteryCardAutoEnabled: true,
+                mysteryCardAutoIntervalMin: 15,
+                mysteryCardMin: 1,
+                mysteryCardMax: 30,
+                mysteryCardDurationSec: 75,
+                mysteryCardEntryCost: 20,
+                mysteryCardBasePrize: 200,
+                mysteryCardCarryoverEnabled: true,
+                mysteryCardCarryoverPot: 0,
+                mysteryCardCooldownSec: 3,
                 
                 alertsOpacity: 0.85,
                 alertsRadius: 22,
@@ -5134,9 +5146,11 @@
                 const adsLudoMode = ['split-dynamic', 'dock-expand', 'split-always'].includes(overlays.adsWidgetLudoMode)
                     ? overlays.adsWidgetLudoMode
                     : 'split-dynamic';
+                const mysteryCardEnabled = overlays.mysteryCardEnabled !== false;
                 const studioTabs = [
                     { id: 'messages', icon: '✍️', label: 'Mensajes y Flujo' },
                     { id: 'ludo', icon: '🎰', label: adsLudoEnabled ? 'Tragamonedas (ON)' : 'Tragamonedas (OFF)' },
+                    { id: 'card', icon: '🃏', label: mysteryCardEnabled ? 'Carta (!card)' : 'Carta (OFF)' },
                     { id: 'style', icon: '🎴', label: 'Cartel, Letras y Color' },
                     { id: 'fade', icon: '✨', label: fadeEnabled ? 'Fade In/Out (ON)' : 'Fade In/Out (OFF)' },
                     { id: 'obs', icon: '🔗', label: 'Enlace OBS' }
@@ -5478,6 +5492,233 @@
                                             >
                                                 📡 Probar en OBS
                                             </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                            {adsStudioTab === 'card' && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                                    {/* Cabecera de control en vivo */}
+                                    <div style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        flexWrap: 'wrap',
+                                        gap: '10px',
+                                        padding: '12px 14px',
+                                        borderRadius: '12px',
+                                        background: mysteryCardEnabled
+                                            ? 'linear-gradient(135deg, rgba(250, 204, 21, 0.14), rgba(168, 85, 247, 0.14))'
+                                            : 'rgba(255, 255, 255, 0.04)',
+                                        border: mysteryCardEnabled
+                                            ? '1px solid rgba(250, 204, 21, 0.5)'
+                                            : '1px solid rgba(255, 255, 255, 0.12)'
+                                    }}>
+                                        <div>
+                                            <div style={{ fontWeight: '800', fontSize: '0.92rem', color: '#fef08a' }}>
+                                                🃏 Adivina la Carta Misteriosa (<code>!card &lt;num&gt;</code>)
+                                            </div>
+                                            <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '2px' }}>
+                                                Usa exactamente el mismo hueco compacto del Tragamonedas. Puro azar sin pistas · Repetidos NO cobran · Comando streamer: <code>!carta</code>.
+                                            </div>
+                                        </div>
+                                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                            <button
+                                                type="button"
+                                                className={`btn ${mysteryCardEnabled ? 'btn-primary' : 'btn-secondary'}`}
+                                                style={{ padding: '7px 12px', fontSize: '0.76rem' }}
+                                                onClick={() => updateAdsWidgetConfig({ mysteryCardEnabled: !mysteryCardEnabled })}
+                                            >
+                                                {mysteryCardEnabled ? '✅ Activado' : '⛔ Apagado'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn btn-primary"
+                                                style={{ padding: '7px 14px', fontSize: '0.78rem', background: 'linear-gradient(135deg, #f59e0b, #a855f7)', border: 'none', color: '#fff', fontWeight: '800' }}
+                                                onClick={async () => {
+                                                    try {
+                                                        const res = await fetch('/api/mystery-card/launch', {
+                                                            method: 'POST',
+                                                            headers: { 'Content-Type': 'application/json' },
+                                                            body: JSON.stringify({
+                                                                force: true,
+                                                                minNumber: overlays.mysteryCardMin ?? 1,
+                                                                maxNumber: overlays.mysteryCardMax ?? 30,
+                                                                durationSeconds: overlays.mysteryCardDurationSec ?? 75,
+                                                                entryCost: overlays.mysteryCardEntryCost ?? 20,
+                                                                basePrize: overlays.mysteryCardBasePrize ?? 200
+                                                            })
+                                                        });
+                                                        const data = await res.json();
+                                                        if (data && data.ok) {
+                                                            const secNum = data.state && data.state.secretNumber;
+                                                            triggerSaveBadge(`🃏 ¡Carta lanzada en vivo! (Secreto: #${secNum})`);
+                                                        } else {
+                                                            triggerSaveBadge(`⚠️ ${(data && data.message) || 'No se pudo lanzar'}`);
+                                                        }
+                                                    } catch (_) {
+                                                        triggerSaveBadge('❌ Error de conexión con el bot');
+                                                    }
+                                                }}
+                                            >
+                                                🃏 Lanzar Carta en Vivo
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn btn-secondary"
+                                                style={{ padding: '7px 11px', fontSize: '0.75rem', borderColor: 'rgba(244,63,94,0.55)', color: '#fda4af' }}
+                                                onClick={async () => {
+                                                    try {
+                                                        await fetch('/api/mystery-card/cancel', { method: 'POST' });
+                                                        triggerSaveBadge('⛔ Carta cancelada');
+                                                    } catch (_) {}
+                                                }}
+                                            >
+                                                ⛔ Cancelar
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Parámetros de juego y economía */}
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '10px', padding: '12px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                        <div className="form-group" style={{ margin: 0 }}>
+                                            <label style={{ fontSize: '0.74rem', color: '#fde047' }}>🎟️ Entrada (pts)</label>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="500"
+                                                value={overlays.mysteryCardEntryCost ?? 20}
+                                                onChange={(e) => updateAdsWidgetConfig({ mysteryCardEntryCost: Math.max(1, parseInt(e.target.value, 10) || 20) })}
+                                            />
+                                        </div>
+                                        <div className="form-group" style={{ margin: 0 }}>
+                                            <label style={{ fontSize: '0.74rem', color: '#34d399' }}>🏆 Premio Base (pts)</label>
+                                            <input
+                                                type="number"
+                                                min="10"
+                                                max="10000"
+                                                step="10"
+                                                value={overlays.mysteryCardBasePrize ?? 200}
+                                                onChange={(e) => updateAdsWidgetConfig({ mysteryCardBasePrize: Math.max(10, parseInt(e.target.value, 10) || 200) })}
+                                            />
+                                        </div>
+                                        <div className="form-group" style={{ margin: 0 }}>
+                                            <label style={{ fontSize: '0.74rem', color: '#7dd3fc' }}>🔢 Número Mín</label>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                max="99"
+                                                value={overlays.mysteryCardMin ?? 1}
+                                                onChange={(e) => updateAdsWidgetConfig({ mysteryCardMin: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                                            />
+                                        </div>
+                                        <div className="form-group" style={{ margin: 0 }}>
+                                            <label style={{ fontSize: '0.74rem', color: '#7dd3fc' }}>🔢 Número Máx</label>
+                                            <input
+                                                type="number"
+                                                min="5"
+                                                max="200"
+                                                value={overlays.mysteryCardMax ?? 30}
+                                                onChange={(e) => updateAdsWidgetConfig({ mysteryCardMax: Math.max(5, parseInt(e.target.value, 10) || 30) })}
+                                            />
+                                        </div>
+                                        <div className="form-group" style={{ margin: 0 }}>
+                                            <label style={{ fontSize: '0.74rem', color: '#e9d5ff' }}>⏱️ Duración (seg)</label>
+                                            <input
+                                                type="number"
+                                                min="20"
+                                                max="300"
+                                                value={overlays.mysteryCardDurationSec ?? 75}
+                                                onChange={(e) => updateAdsWidgetConfig({ mysteryCardDurationSec: Math.max(20, parseInt(e.target.value, 10) || 75) })}
+                                            />
+                                        </div>
+                                        <div className="form-group" style={{ margin: 0 }}>
+                                            <label style={{ fontSize: '0.74rem', color: '#c4b5fd' }}>🔁 Auto cada (min)</label>
+                                            <input
+                                                type="number"
+                                                min="3"
+                                                max="180"
+                                                value={overlays.mysteryCardAutoIntervalMin ?? 15}
+                                                onChange={(e) => updateAdsWidgetConfig({ mysteryCardAutoIntervalMin: Math.max(3, parseInt(e.target.value, 10) || 15) })}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Opciones de Auto-lanzamiento y Pozo Acumulado */}
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', padding: '10px 12px', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                            <label style={{ display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer', fontSize: '0.78rem', margin: 0 }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={overlays.mysteryCardAutoEnabled !== false}
+                                                    onChange={(e) => updateAdsWidgetConfig({ mysteryCardAutoEnabled: e.target.checked })}
+                                                />
+                                                <span>🤖 Lanzamiento automático (cuando hay chat activo)</span>
+                                            </label>
+                                            <label style={{ display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer', fontSize: '0.78rem', margin: 0 }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={overlays.mysteryCardCarryoverEnabled !== false}
+                                                    onChange={(e) => updateAdsWidgetConfig({ mysteryCardCarryoverEnabled: e.target.checked })}
+                                                />
+                                                <span>💰 Acumular pozo si nadie gana (Guardado: <strong style={{ color: '#fde047' }}>{Number(overlays.mysteryCardCarryoverPot || 0)} pts</strong>)</span>
+                                            </label>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary"
+                                            style={{ padding: '5px 10px', fontSize: '0.72rem' }}
+                                            onClick={async () => {
+                                                try {
+                                                    await fetch('/api/mystery-card/reset-pot', { method: 'POST' });
+                                                    updateAdsWidgetConfig({ mysteryCardCarryoverPot: 0 });
+                                                    triggerSaveBadge('♻️ Pozo acumulado reiniciado a 0');
+                                                } catch (_) {}
+                                            }}
+                                        >
+                                            ♻️ Reset Pozo
+                                        </button>
+                                    </div>
+
+                                    {/* Pruebas instantáneas solo en Vista Previa (sin afectar tu live) */}
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '10px 12px', borderRadius: '10px', background: 'rgba(168, 85, 247, 0.08)', border: '1px solid rgba(168, 85, 247, 0.28)' }}>
+                                        <span style={{ fontSize: '0.76rem', fontWeight: '800', color: '#e9d5ff' }}>
+                                            🎬 Probar animaciones en Vista Previa (sin afectar el live):
+                                        </span>
+                                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                            {[
+                                                { mode: 'spawn', label: '🃏 Aparición' },
+                                                { mode: 'miss', label: '🎯 Fallo (+Pozo)' },
+                                                { mode: 'duplicate', label: '🔁 Repetido' },
+                                                { mode: 'win', label: '🏆 ¡Ganador Flip 3D!' },
+                                                { mode: 'expired', label: '⏳ Tiempo Agotado' },
+                                                { mode: 'idle', label: '📢 Solo Mensajes' }
+                                            ].map((btn) => (
+                                                <button
+                                                    key={btn.mode}
+                                                    type="button"
+                                                    className="btn btn-secondary"
+                                                    style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                                                    onClick={() => {
+                                                        const ifr = document.getElementById(iframeId);
+                                                        if (ifr && ifr.contentWindow) {
+                                                            ifr.contentWindow.postMessage({
+                                                                action: 'triggerTestCard',
+                                                                mode: btn.mode,
+                                                                config: {
+                                                                    mysteryCardMin: overlays.mysteryCardMin ?? 1,
+                                                                    mysteryCardMax: overlays.mysteryCardMax ?? 30,
+                                                                    mysteryCardEntryCost: overlays.mysteryCardEntryCost ?? 20,
+                                                                    mysteryCardBasePrize: overlays.mysteryCardBasePrize ?? 200,
+                                                                    mysteryCardDurationSec: overlays.mysteryCardDurationSec ?? 75
+                                                                }
+                                                            }, '*');
+                                                        }
+                                                    }}
+                                                >
+                                                    {btn.label}
+                                                </button>
+                                            ))}
                                         </div>
                                     </div>
                                 </div>
@@ -6023,7 +6264,12 @@
                     'adsWidgetFadeIn', 'adsWidgetFadeOut', 'adsWidgetHold',
                     'adsWidgetPause', 'adsWidgetStaggerMs', 'adsWidgetOpacity',
                     'adsWidgetAccent', 'adsWidgetAccentSec', 'adsWidgetShowIcon',
-                    'adsWidgetShowSub', 'adsWidgetShowTimerBar', 'adsWidgetItems'
+                    'adsWidgetShowSub', 'adsWidgetShowTimerBar', 'adsWidgetItems',
+                    'adsWidgetLudoEnabled', 'adsWidgetLudoMode', 'adsWidgetLudoSound',
+                    'mysteryCardEnabled', 'mysteryCardAutoEnabled', 'mysteryCardAutoIntervalMin',
+                    'mysteryCardMin', 'mysteryCardMax', 'mysteryCardDurationSec',
+                    'mysteryCardEntryCost', 'mysteryCardBasePrize', 'mysteryCardCarryoverEnabled',
+                    'mysteryCardCarryoverPot', 'mysteryCardCooldownSec'
                 ]
             };
 
