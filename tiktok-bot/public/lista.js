@@ -800,6 +800,40 @@
         return window.START_POINTS_DAY;
       }
 
+      // Caché compartida de playedSongs (TTL 10 min + deduplicación en vuelo)
+      // Evita quemar la cuota diaria de Firestore con lecturas repetidas de toda la colección.
+      let _playedSongsAllCache = null;
+      let _playedSongsAllCacheTs = 0;
+      let _playedSongsAllInFlight = null;
+      const PLAYED_SONGS_ALL_TTL_MS = 10 * 60 * 1000;
+
+      window.getPlayedSongsAllCached = async function (force = false) {
+        if (!window.db) return [];
+        const now = Date.now();
+        if (!force && _playedSongsAllCache && (now - _playedSongsAllCacheTs) < PLAYED_SONGS_ALL_TTL_MS) {
+          return _playedSongsAllCache;
+        }
+        if (_playedSongsAllInFlight) return _playedSongsAllInFlight;
+        _playedSongsAllInFlight = window.db.collection('playedSongs').get()
+          .then((snap) => {
+            const list = [];
+            snap.forEach((doc) => {
+              list.push({ id: doc.id, data: doc.data() || {} });
+            });
+            _playedSongsAllCache = list;
+            _playedSongsAllCacheTs = Date.now();
+            return list;
+          })
+          .catch((err) => {
+            console.warn('⚠️ getPlayedSongsAllCached error:', err?.message || err);
+            return _playedSongsAllCache || [];
+          })
+          .finally(() => {
+            _playedSongsAllInFlight = null;
+          });
+        return _playedSongsAllInFlight;
+      };
+
       async function computeQuickUserPlayedSet(usuario) {
         const rawUser = String(usuario || '').trim();
         const user = rawUser.replace(/^@/, '');
@@ -812,15 +846,15 @@
         const localDays = new Set(Object.keys(localPlayedMap));
 
         try {
-          const snap = await db.collection('playedSongs').get();
-          snap.forEach(doc => {
+          const docs = await window.getPlayedSongsAllCached();
+          docs.forEach(doc => {
             const dayId = normalizeDay(doc.id || '');
             if (dayId && typeof window.isOnOrAfterStart === 'function' && !window.isOnOrAfterStart(dayId)) return;
 
             // If we have local data for this day, skip Firestore (Local is authoritative for this device)
             if (localDays.has(dayId)) return;
 
-            const d = doc.data() || {};
+            const d = doc.data || {};
             const arr = Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : (Array.isArray(d.songIds) ? d.songIds : []));
             for (let i = 0; i < arr.length; i++) {
               const id = sanitize(arr[i]);
@@ -903,8 +937,8 @@
           const set = new Set(); Object.keys(latest).forEach(k => { const it = latest[k]; if (it && it.action === 'mark') set.add(it.sid); });
           out.events = set.size;
           const union = new Set([...set]);
-          const snap = await db.collection('playedSongs').get();
-          snap.forEach(doc => { const arr = ((doc.data() || {}).songs) || []; (arr || []).forEach(x => { const id = String(x || '').toLowerCase().replace(/[^a-z0-9-]/g, ''); if (id.startsWith(`${userKey}-`)) { union.add(id); } }); });
+          const docs = await window.getPlayedSongsAllCached();
+          docs.forEach(doc => { const arr = ((doc.data || {}).songs) || []; (arr || []).forEach(x => { const id = String(x || '').toLowerCase().replace(/[^a-z0-9-]/g, ''); if (id.startsWith(`${userKey}-`)) { union.add(id); } }); });
           out.playedByDay = union.size - set.size;
           try { const setLocal = buildLocalUserPlayedSet(usuario); out.localStorage = setLocal.size; setLocal.forEach(id => union.add(id)); } catch (_) { }
           out.union = union.size;
@@ -3045,6 +3079,8 @@
 
 
       async function backfillToggleEventsForUser(usuario) {
+        // Deshabilitado para proteger cuota diaria de Firestore (escaneaba toda la colección playedSongs y escribía systemEvents por usuario).
+        return;
         try {
           const key = String(usuario || '').trim().replace(/^@/, '').toLowerCase();
           const flag = `backfill_toggle_${key}`;
@@ -9299,34 +9335,10 @@ function shouldShowStatsTicker() {
 
       // Función para analizar automáticamente nuevos usuarios
       async function analyzeNewUsersAutomatically() {
-        try {
-          const allSolicitudes = await getAllCombinedSolicitudes({ allTime: (typeof allTime !== 'undefined' ? allTime : false) });
-          const allUsers = [...new Set(allSolicitudes
-            .map(s => s.usuario)
-            .filter(user => user && user.trim() !== '')
-          )];
-
-          // Verificar qué usuarios no han sido procesados automáticamente
-          const newUsers = [];
-          for (const user of allUsers) {
-            const data = getGamificationDataForUser(user);
-            if (!data.autoProcessed) {
-              newUsers.push(user);
-            }
-          }
-
-          if (newUsers.length > 0) {
-            console.log(`🔍 Detectados ${newUsers.length} usuarios nuevos para análisis automático`);
-
-            for (const user of newUsers) {
-              await analyzeAndGrantPointsForUser(user);
-            }
-
-            console.log('✅ Análisis automático completado para usuarios nuevos');
-          }
-        } catch (error) {
-          console.error('Error en análisis automático de nuevos usuarios:', error);
-        }
+        // Deshabilitado: en clientes con lista.html abierta disparaba lecturas masivas de Firestore
+        // para todos los usuarios del día en cada ciclo de 5 min (principal causa de 429 RESOURCE_EXHAUSTED).
+        // Los puntos ahora se acreditan en vivo por el bot / acciones del propio usuario y al abrir su perfil.
+        return;
       }
       window.analyzeNewUsersAutomatically = analyzeNewUsersAutomatically;
 
@@ -9913,11 +9925,11 @@ function shouldShowStatsTicker() {
           const prefixes = fused.map(f => sanitize(`${f.replace(/^@/, '')}-`));
           const ids = new Set();
           try {
-            const snap = await db.collection('playedSongs').get();
-            snap.forEach(doc => {
+            const docs = await window.getPlayedSongsAllCached();
+            docs.forEach(doc => {
               const day = doc.id;
               if (typeof isOnOrAfterStart === 'function' && !isOnOrAfterStart(day)) return;
-              const d = doc.data() || {};
+              const d = doc.data || {};
               const arr = Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : []);
               const skippedArr = Array.isArray(d.skipped) ? d.skipped : [];
               arr.forEach(x => {
@@ -10226,8 +10238,8 @@ function shouldShowStatsTicker() {
         
         let playedDocsMap = {};
         try {
-          const allPlayedSnap = await db.collection('playedSongs').get();
-          allPlayedSnap.forEach(doc => { playedDocsMap[doc.id] = doc.data() || {}; });
+          const allPlayedDocs = await window.getPlayedSongsAllCached();
+          allPlayedDocs.forEach(doc => { playedDocsMap[doc.id] = doc.data || {}; });
         } catch(e) {}
 
         // --- POBLAR DÍAS ACTIVOS HISTÓRICOS DESDE PLAYEDDOCSMAP ---
@@ -11531,12 +11543,12 @@ function shouldShowStatsTicker() {
           Object.keys(latest).forEach(k => { const it = latest[k]; if (it.action === 'mark') set.add(it.sid); });
           // Union con playedSongs por día para capturar IDs ya marcadas históricamente
           try {
-            const snap = await db.collection('playedSongs').get();
-            snap.forEach(doc => {
+            const docs = await window.getPlayedSongsAllCached();
+            docs.forEach(doc => {
               const dayId = String(doc.id || '');
               if (lo && dayId && dayId < lo) return;
               if (hi && dayId && dayId > hi) return;
-              const d = doc.data() || {};
+              const d = doc.data || {};
               const arr = Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : (Array.isArray(d.songIds) ? d.songIds : []));
               const skippedArr = Array.isArray(d.skipped) ? d.skipped : [];
               const skippedSet = new Set((skippedArr || []).map(x => String(x || '').toLowerCase().replace(/[^a-z0-9-]/g, '')));
@@ -11590,12 +11602,12 @@ function shouldShowStatsTicker() {
           });
           // Union con playedSongs por día para cada usuario
           try {
-            const snap = await db.collection('playedSongs').get();
-            snap.forEach(doc => {
+            const docs = await window.getPlayedSongsAllCached();
+            docs.forEach(doc => {
               const dayId = String(doc.id || '');
               if (lo && dayId && dayId < lo) return;
               if (hi && dayId && dayId > hi) return;
-              const d = doc.data() || {};
+              const d = doc.data || {};
               const arr = Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : (Array.isArray(d.songIds) ? d.songIds : []));
               const skippedArr = Array.isArray(d.skipped) ? d.skipped : [];
               const skippedSet = new Set((skippedArr || []).map(x => String(x || '').toLowerCase().replace(/[^a-z0-9-]/g, '')));
@@ -17150,6 +17162,8 @@ function shouldShowStatsTicker() {
       let _globalStatsCalcInFlight = false;
       async function calculateAndSaveGlobalStats(force = false) {
         if (!window.db || _globalStatsCalcInFlight) return;
+        // Solo recalcular estadísticas históricas masivas cuando el Admin lo solicita manualmente (force === true).
+        if (!force) return;
         
         // Proteger para que solo el Admin calcule las estadísticas masivas.
         const isAdminAuthenticated = localStorage.getItem('isAdminAuthenticated') === 'true';
@@ -17516,22 +17530,16 @@ function shouldShowStatsTicker() {
         }
       }
 
-      // Análisis periódico cada 5 minutos
+      // Sincronización ligera en segundo plano (cada 20 minutos y solo si la pestaña está visible)
       setInterval(() => {
-        analyzeNewUsersAutomatically().catch(console.error);
+        if (typeof document !== 'undefined' && document.hidden) return;
 
         // Sincronizar usuario actual automáticamente si está logueado
         const currentUser = getCurrentUser();
         if (currentUser) {
-          // Sincronizar en segundo plano sin bloquear
           syncGamificationDataWithCloud(currentUser).catch(() => { });
         }
-
-        // Recalcular estadísticas globales compartidas desde Firestore.
-        // Ya no dependemos de que el panel admin esté abierto para mantener
-        // la banda sincronizada entre usuarios.
-        calculateAndSaveGlobalStats();
-      }, 5 * 60 * 1000); // 5 minutos
+      }, 20 * 60 * 1000); // 20 minutos
 
       // Sincronización inicial al cargar la página
       setTimeout(() => {
@@ -17540,7 +17548,6 @@ function shouldShowStatsTicker() {
           console.log('🔄 Sincronizando datos iniciales con la nube...');
           syncGamificationDataWithCloud(currentUser).catch(console.error);
         }
-        calculateAndSaveGlobalStats().catch(console.error);
       }, 5000); // Esperar un poco a que cargue todo (5s)
 
       [statsModal, themeModal, gamificationModal, confirmationModal].forEach(modal => {

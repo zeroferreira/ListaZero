@@ -277,6 +277,58 @@ const {
 const { getDatabase, ref, set: rtdbSet, update: rtdbUpdate, remove: rtdbRemove } = require('firebase/database');
 
 let rtdb; // Instancia global de Realtime Database
+let economyDb = null; // Instancia de cartera compartida (siempre zero-strom-web para que Música y Juegos compartan puntos)
+let economyAuthPromise = Promise.resolve();
+
+const SHARED_ECONOMY_FB_CONFIG = {
+    apiKey:            "AIzaSyA6c3EaIvuPEfM6sTV0YHqCBHuz35ZmNIU",
+    authDomain:        "zero-strom-web.firebaseapp.com",
+    projectId:         "zero-strom-web",
+    storageBucket:     "zero-strom-web.firebasestorage.app",
+    messagingSenderId: "758369466349",
+    appId:             "1:758369466349:web:f2ced362a5a049c70b59e4",
+    databaseURL:       "https://zero-strom-web-default-rtdb.firebaseio.com"
+};
+
+function getEconomyDb() {
+    return economyDb || db;
+}
+
+function initSharedEconomyDb(activeFbCfg) {
+    try {
+        if (!activeFbCfg || activeFbCfg.projectId === SHARED_ECONOMY_FB_CONFIG.projectId) {
+            economyDb = db;
+            economyAuthPromise = firebaseAuthPromise || Promise.resolve();
+            return economyDb;
+        }
+        const { getApps } = require('firebase/app');
+        const { getAuth, signInAnonymously } = require('firebase/auth');
+        let econApp = getApps().find((a) => a.name === 'zero-economy-wallet');
+        if (!econApp) {
+            econApp = initializeApp(SHARED_ECONOMY_FB_CONFIG, 'zero-economy-wallet');
+        }
+        economyDb = getFirestoreFn(econApp);
+        try {
+            const econAuth = getAuth(econApp);
+            economyAuthPromise = signInAnonymously(econAuth).catch((e) => {
+                console.warn('⚠️ [Cartera Compartida] Auth anónima falló:', e && e.message ? e.message : String(e));
+            });
+        } catch (_) {
+            economyAuthPromise = Promise.resolve();
+        }
+        console.log(`💳 [Cartera Compartida] Perfil [${activeProfile}] conectado a la cartera global Zero FM (${SHARED_ECONOMY_FB_CONFIG.projectId}) — overlays locales siguen en ${activeFbCfg.projectId}.`);
+        return economyDb;
+    } catch (e) {
+        console.warn('⚠️ [Cartera Compartida] Error inicializando cartera compartida, usando DB del perfil:', e && e.message ? e.message : e);
+        economyDb = db;
+        return economyDb;
+    }
+}
+
+const pointsCmdCooldowns = new Map();
+const pointsCmdRamCache = new Map(); // userKey -> { pts, ts }
+const POINTS_CMD_COOLDOWN_MS = 20000;
+const POINTS_CMD_CACHE_TTL_MS = 30000;
 
 // --- ESPEJO EN TIEMPO REAL PARA OVERLAYS (0 CUOTA FIRESTORE EN TIKTOK LIVE STUDIO) ---
 const RTDB_OVERLAY_DOC_MAP = {
@@ -483,12 +535,13 @@ async function seedOverlaysToRtdbOnBoot() {
 }
 
 async function syncUserStatsToRtdb(userKey) {
-    if (!db || !rtdb) return;
+    const econDb = getEconomyDb();
+    if (!econDb || !rtdb) return;
     try {
         const normFirestoreUser = userKey.trim();
         const normRtdbUser = normFirestoreUser.toLowerCase().replace(/[.#$\[\]]/g, '_');
         
-        const snap = await getDocFn(docFn(db, 'userStats', normFirestoreUser));
+        const snap = await getDocFn(docFn(econDb, 'userStats', normFirestoreUser));
         if (!snap || !snap.exists()) return;
         const data = snap.data() || {};
         
@@ -700,6 +753,11 @@ function rememberUserPoints(userKey, pts) {
         if (first !== undefined) knownUserPointsCache.delete(first);
     }
     knownUserPointsCache.set(k, Math.floor(n));
+    if (pointsCmdRamCache.size > 4000 && !pointsCmdRamCache.has(k)) {
+        const firstP = pointsCmdRamCache.keys().next().value;
+        if (firstP !== undefined) pointsCmdRamCache.delete(firstP);
+    }
+    pointsCmdRamCache.set(k, { pts: Math.floor(n), ts: Date.now() });
 }
 
 async function getUserStatsFresh(userRef, opts = {}) {
@@ -1161,9 +1219,10 @@ async function getRouletteTicketConfig(rewardId = 'roulette_spin_1') {
         ts: Date.now()
     };
 
-    if (db && typeof getDocFn === 'function' && typeof docFn === 'function') {
+    const econDb = getEconomyDb();
+    if (econDb && typeof getDocFn === 'function' && typeof docFn === 'function') {
         try {
-            const snap = await getDocFn(docFn(db, 'systemConfig', 'rewardsConfig'));
+            const snap = await getDocFn(docFn(econDb, 'systemConfig', 'rewardsConfig'));
             if (snap && typeof snap.exists === 'function' && snap.exists()) {
                 const data = snap.data() || {};
                 if (Array.isArray(data.list)) {
@@ -1677,6 +1736,7 @@ try {
         } catch (_) {
             firebaseAuthPromise = Promise.resolve();
         }
+        initSharedEconomyDb(activeFbConfig);
     } catch (fbErr) {
         console.error("Error inicializando Firebase para perfil activo:", fbErr);
     }
@@ -2260,7 +2320,8 @@ async function grantSuperFanFromTikTok(userId, displayName) {
 
 async function refreshBadgeSets(force = false) {
     try {
-        if (!db || typeof getDocs !== 'function' || typeof collection !== 'function') return;
+        const econDb = getEconomyDb();
+        if (!econDb || typeof getDocs !== 'function' || typeof collection !== 'function') return;
         if (badgeSetsRefreshing) return;
         if (!force && badgeSetsUpdatedAt && (Date.now() - badgeSetsUpdatedAt) < 30000) return;
         if (isFirestoreQuotaCooldown()) return;
@@ -2275,7 +2336,7 @@ async function refreshBadgeSets(force = false) {
         ];
         for (let i = 0; i < targets.length; i++) {
             const t = targets[i];
-            const snap = await getDocs(collection(db, t.col));
+            const snap = await getDocs(collection(econDb, t.col));
             const next = new Set();
             snap.forEach((docSnap) => {
                 const d = docSnap.data ? (docSnap.data() || {}) : {};
@@ -2287,7 +2348,7 @@ async function refreshBadgeSets(force = false) {
             next.forEach((v) => t.set.add(v));
         }
 
-        const selSnap = await getDocs(collection(db, 'selectedBadges'));
+        const selSnap = await getDocs(collection(econDb, 'selectedBadges'));
         const nextMap = new Map();
         selSnap.forEach((docSnap) => {
             const d = docSnap.data ? (docSnap.data() || {}) : {};
@@ -2300,7 +2361,7 @@ async function refreshBadgeSets(force = false) {
 
         // Cargar colección userAliases una vez cada 15 min junto con las insignias para servirla localmente por /api/badges
         try {
-            const aliasSnap = await getDocs(collection(db, 'userAliases'));
+            const aliasSnap = await getDocs(collection(econDb, 'userAliases'));
             const nextAliases = new Map();
             aliasSnap.forEach((docSnap) => {
                 const d = docSnap.data ? (docSnap.data() || {}) : {};
@@ -2330,9 +2391,10 @@ async function refreshBadgeSets(force = false) {
 }
 
 async function refreshUserAliases() {
-    if (!db) return;
+    const econDb = getEconomyDb();
+    if (!econDb) return;
     try {
-        const docSnap = await getDoc(doc(db, 'systemConfig', 'userAliases'));
+        const docSnap = await getDoc(doc(econDb, 'systemConfig', 'userAliases'));
         if (docSnap.exists()) {
             USER_ALIASES_MAP = docSnap.data() || {};
             console.log(`🔗 Alias de vinculación cargados: ${Object.keys(USER_ALIASES_MAP).length}`);
@@ -2401,9 +2463,10 @@ async function getCanonicalUserKey(userId, displayName) {
 
     // FUSIÓN AUTOMÁTICA AL VUELO: Solo si el documento de nickname ya tenía registrado este mismo tiktokId.
     // Evita fusiones accidentales cuando dos usuarios distintos tienen el mismo nombre visible (nickname) en TikTok.
-    if (uid && name && uid !== name && aliasedKey === uid && db) {
+    const econDb = getEconomyDb();
+    if (uid && name && uid !== name && aliasedKey === uid && econDb) {
         try {
-            const nameDocRef = doc(db, 'userStats', name);
+            const nameDocRef = doc(econDb, 'userStats', name);
             const nameSnap = await getDoc(nameDocRef);
             if (nameSnap && typeof nameSnap.exists === 'function' && nameSnap.exists()) {
                 const nameData = nameSnap.data() || {};
@@ -2412,12 +2475,12 @@ async function getCanonicalUserKey(userId, displayName) {
                     console.log(`[AUTO-LINK] Vinculando automáticamente TikTok ID @${uid} con cuenta previamente verificada @${name}`);
                     
                     // 1. Crear el vínculo en systemConfig/userAliases
-                    await setDoc(doc(db, 'systemConfig', 'userAliases'), {
+                    await setDoc(doc(econDb, 'systemConfig', 'userAliases'), {
                         [uid]: name
                     }, { merge: true });
 
                     // 2. Crear el vínculo en la colección userAliases
-                    await setDoc(doc(db, 'userAliases', uid), {
+                    await setDoc(doc(econDb, 'userAliases', uid), {
                         aliasedTo: name,
                         updatedAt: serverTimestamp()
                     });
@@ -2437,7 +2500,7 @@ async function getCanonicalUserKey(userId, displayName) {
     }
 
     try {
-        if (db && typeof getDoc === 'function' && typeof doc === 'function') {
+        if (econDb && typeof getDoc === 'function' && typeof doc === 'function') {
             let found = false;
 
             // 1. Intentar buscar por ID directo (aliasedKey o uid o name)
@@ -2456,7 +2519,7 @@ async function getCanonicalUserKey(userId, displayName) {
             for (let i = 0; i < candidates.length; i++) {
                 const id = candidates[i];
                 try {
-                    const snap = await getDoc(doc(db, 'userStats', id));
+                    const snap = await getDoc(doc(econDb, 'userStats', id));
                     if (snap && typeof snap.exists === 'function' && snap.exists()) {
                         const data = snap.data ? (snap.data() || {}) : {};
                         const existingTiktokId = String(data.tiktokId || '').trim().toLowerCase();
@@ -2471,7 +2534,7 @@ async function getCanonicalUserKey(userId, displayName) {
                         // AUTO-LINK: Si encontramos por nombre pero no tiene tiktokId, lo guardamos
                         if (uid && id !== uid && !data.tiktokId) {
                             try {
-                                await updateDoc(doc(db, 'userStats', id), { tiktokId: uid });
+                                await updateDoc(doc(econDb, 'userStats', id), { tiktokId: uid });
                                 console.log(`🔗 Usuario vinculado: ${id} <-> TikTok: ${uid}`);
                             } catch (_) {}
                         }
@@ -2484,7 +2547,7 @@ async function getCanonicalUserKey(userId, displayName) {
             // 2. Si no encontramos por ID, buscar por campo 'tiktokId' (fusión previa)
             if (!found && uid && typeof query === 'function' && typeof where === 'function' && typeof limit === 'function') {
                 try {
-                    const q = query(collection(db, 'userStats'), where('tiktokId', '==', uid), limit(1));
+                    const q = query(collection(econDb, 'userStats'), where('tiktokId', '==', uid), limit(1));
                     const querySnapshot = await getDocs(q);
                     if (!querySnapshot.empty) {
                         const snap = querySnapshot.docs[0];
@@ -2500,7 +2563,7 @@ async function getCanonicalUserKey(userId, displayName) {
             // 3. Si sigue sin encontrar, buscar por 'aliases' (array) si existiera
              if (!found && uid && typeof query === 'function' && typeof where === 'function' && typeof limit === 'function') {
                 try {
-                    const q = query(collection(db, 'userStats'), where('aliases', 'array-contains', uid), limit(1));
+                    const q = query(collection(econDb, 'userStats'), where('aliases', 'array-contains', uid), limit(1));
                     const querySnapshot = await getDocs(q);
                     if (!querySnapshot.empty) {
                         const snap = querySnapshot.docs[0];
@@ -2776,6 +2839,7 @@ function startBot() {
         } catch (_) {
             firebaseAuthPromise = Promise.resolve();
         }
+        initSharedEconomyDb(firebaseConfig);
     } catch (e) {
         // Fallback final: si todo falla, intentar recuperar la app existente por nombre
         if (e.code === 'app/duplicate-app') {
@@ -5194,7 +5258,8 @@ function startBot() {
             counts: { [todayKey]: { [uKey]: increment(1) } }
           }, { merge: true });
 
-          const statsRef = docFn(db, 'userStats', uKey);
+          const econDb = getEconomyDb();
+        const statsRef = docFn(econDb, 'userStats', uKey);
           await setDoc(statsRef, {
             totalPoints: increment(25),
             lastUpdated: serverTimestampFn()
@@ -5611,7 +5676,8 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
         const resolved = await getCanonicalUserKey(userId, displayName);
         const key = resolved.userKey || userId;
         
-        const userRef = doc(db, 'userStats', key);
+        const econDb = getEconomyDb();
+        const userRef = doc(econDb, 'userStats', key);
 
         // Si vamos a escribir memberLevel o gifterLevel y aún no tenemos caché de este usuario,
         // consultar Firestore una sola vez para JAMAŚ degradar un nivel más alto guardado previamente.
@@ -5679,10 +5745,11 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
 }
 
 async function mergeTwoUsers(sourceKey, targetKey) {
-    if (!db) return;
+    const econDb = getEconomyDb();
+    if (!econDb) return;
     try {
-        const srcRef = doc(db, 'userStats', sourceKey);
-        const tgtRef = doc(db, 'userStats', targetKey);
+        const srcRef = doc(econDb, 'userStats', sourceKey);
+        const tgtRef = doc(econDb, 'userStats', targetKey);
         
         const srcSnap = await getDoc(srcRef);
         if (!srcSnap.exists()) return;
@@ -5829,7 +5896,8 @@ function setupListeners() {
                 const { doc, setDoc, serverTimestamp: sts } = require('firebase/firestore');
                 const resolved = await getCanonicalUserKey(uid, displayName);
                 const key = resolved.userKey || uid;
-                const userRef = doc(db, 'userStats', key);
+                const econDb = getEconomyDb();
+        const userRef = doc(econDb, 'userStats', key);
                 const cached = userMetadataCache.get(key) || userMetadataCache.get(uid);
                 let existingLvl = Number(cached?.memberLevel || 0);
                 if (existingLvl === 0) {
@@ -6649,7 +6717,8 @@ function setupListeners() {
                             try {
                                 const resolved = await getCanonicalUserKey(userId, displayName);
                                 const userKey = resolved.userKey || userId;
-                                const userRef = doc(db, 'userStats', userKey);
+                                const econDb = getEconomyDb();
+                                const userRef = doc(econDb, 'userStats', userKey);
                                 const userSnap = await getUserStatsFresh(userRef);
                                 let points = 0;
                                 if (userSnap.exists()) {
@@ -6743,34 +6812,57 @@ function setupListeners() {
         // Debug Permissions (Solo si falla)
         // console.log(`[AUTH] User: ${displayName} | VIP: ${isVip} | ConfigReq: ${requireVip} | AllowSubs: ${config.allowSubscribers}`);
 
-        // --- COMANDO DE PUNTOS ---
+        // --- COMANDO DE PUNTOS (Cartera compartida + cooldown 20s + caché RAM 30s + aviso por RTDB sin gastar escrituras Firestore) ---
         const isPointsCmd = lowerMsg === '!puntos' || lowerMsg === '!points' || lowerMsg.startsWith('!puntos ') || lowerMsg.startsWith('!points ');
         
         if (isPointsCmd && config.allowPointsCommand !== false) {
+            const ptsCooldownKey = String(userId || displayName || '').toLowerCase();
+            const nowPtsMs = Date.now();
+            const lastPtsCmdAt = pointsCmdCooldowns.get(ptsCooldownKey) || 0;
+            if (!isStreamer && (nowPtsMs - lastPtsCmdAt) < POINTS_CMD_COOLDOWN_MS) {
+                return;
+            }
+            if (pointsCmdCooldowns.size > 1000) {
+                for (const [k, ts] of pointsCmdCooldowns.entries()) {
+                    if (nowPtsMs - ts > 60000) pointsCmdCooldowns.delete(k);
+                }
+            }
+            pointsCmdCooldowns.set(ptsCooldownKey, nowPtsMs);
+
             const resolved = await getCanonicalUserKey(userId, displayName);
             const key = resolved.userKey || userId;
             const dn = resolved.displayName || displayName;
+            const econDb = getEconomyDb();
             
             try {
-                if (db && typeof getDoc === 'function' && typeof doc === 'function') {
-                    const snap = await getUserStatsFresh(doc(db, 'userStats', key));
-                    let pts = 0;
-                    if (snap.exists()) {
-                        const d = snap.data();
+                let pts = 0;
+                const cachedEntry = pointsCmdRamCache.get(String(key).toLowerCase());
+                if (cachedEntry && (nowPtsMs - cachedEntry.ts) < POINTS_CMD_CACHE_TTL_MS) {
+                    pts = Number(cachedEntry.pts) || 0;
+                } else if (econDb && typeof getDoc === 'function' && typeof doc === 'function') {
+                    const snap = await getUserStatsFresh(doc(econDb, 'userStats', key));
+                    if (snap && snap.exists()) {
+                        const d = snap.data() || {};
                         pts = Number(d.totalPoints) || 0;
                     }
-                    console.log(`💰 @${dn} tiene ${pts} puntos.`);
+                    rememberUserPoints(key, pts);
+                }
+                console.log(`💰 @${dn} tiene ${pts} puntos.`);
 
-                    // Enviar notificación visual al Overlay
-                    if (db && typeof addDoc === 'function' && typeof collection === 'function') {
-                        await addDoc(collection(db, 'notifications'), {
-                            type: 'points',
-                            user: dn,
-                            points: pts,
-                            message: `@${dn} tiene ${pts} puntos`,
-                            timestamp: serverTimestamp()
-                        });
-                    }
+                const pointsNotifPayload = {
+                    type: 'points',
+                    user: dn,
+                    points: pts,
+                    message: `@${dn} tiene ${pts} puntos`
+                };
+                // Enviar por RTDB (0 escrituras Firestore) si RTDB está activo; fallback a Firestore solo si no hay RTDB
+                if (rtdb) {
+                    mirrorNotificationToRtdb(`pts_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, pointsNotifPayload);
+                } else if (db && typeof addDoc === 'function' && typeof collection === 'function') {
+                    await addDoc(collection(db, 'notifications'), {
+                        ...pointsNotifPayload,
+                        timestamp: serverTimestamp()
+                    });
                 }
             } catch (e) {
                 console.error(`Error consultando puntos de ${dn}:`, e);
@@ -6922,8 +7014,9 @@ function setupListeners() {
             console.log(`🔗 Intento de vinculación de @${displayName} con código: ${cleanCode}`);
 
             try {
-                if (db && typeof getDoc === 'function' && typeof doc === 'function' && typeof setDoc === 'function') {
-                    const linkDocRef = doc(db, 'pendingLinks', cleanCode);
+                const econDb = getEconomyDb();
+                if (econDb && typeof getDoc === 'function' && typeof doc === 'function' && typeof setDoc === 'function') {
+                    const linkDocRef = doc(econDb, 'pendingLinks', cleanCode);
                     const linkSnap = await getDoc(linkDocRef);
 
                     if (!linkSnap.exists()) {
@@ -6953,13 +7046,14 @@ function setupListeners() {
                     // FIX: Usar userId (uniqueId/handle) en lugar de nickname
                     const tiktokHandle = userId.replace(/^@/, '').toLowerCase(); 
 
+                    const econDb = getEconomyDb();
                     // 1. Crear el vínculo en systemConfig/userAliases (Compatibilidad Legacy)
-                    await setDoc(doc(db, 'systemConfig', 'userAliases'), {
+                    await setDoc(doc(econDb, 'systemConfig', 'userAliases'), {
                         [tiktokHandle]: webUser
                     }, { merge: true });
 
                     // 1.1 Crear el vínculo en la colección userAliases (Real-time para la Web)
-                    await setDoc(doc(db, 'userAliases', tiktokHandle), {
+                    await setDoc(doc(econDb, 'userAliases', tiktokHandle), {
                         aliasedTo: webUser,
                         updatedAt: serverTimestamp()
                     });
@@ -6974,7 +7068,7 @@ function setupListeners() {
 
                     // 2. Marcar en userStats del usuario web para búsqueda reversa rápida
                     try {
-                        await setDoc(doc(db, 'userStats', webUser), {
+                        await setDoc(doc(econDb, 'userStats', webUser), {
                             tiktokId: tiktokHandle,
                             tiktokDisplayName: displayName,
                             lastLinkedAt: serverTimestamp()
@@ -7189,9 +7283,10 @@ function setupListeners() {
                     const priceStepPct = Math.round(ROULETTE_TICKET_STEP_PCT * alreadyBought * 100);
                     const nowIso = new Date().toISOString();
 
-                    const userRef = doc(db, 'userStats', userKey);
-                    const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(db, 'userStats', tiktokHandle) : null;
-                    const reqRef = doc(collection(db, 'rewardRequests'));
+                    const econDb = getEconomyDb();
+                    const userRef = doc(econDb, 'userStats', userKey);
+                    const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(econDb, 'userStats', tiktokHandle) : null;
+                    const reqRef = doc(collection(econDb, 'rewardRequests'));
                     const notifRef = doc(collection(db, 'notifications'));
 
                     // Lectura fresca estricta desde servidor (jamás devuelve falso "0 pts" de caché local) + writeBatch con increment atómico
@@ -7223,10 +7318,8 @@ function setupListeners() {
                     }
 
                     const newTotalPoints = Math.max(0, currentPoints - nextCost);
-                    const batch = writeBatch(db);
-
-                    // a) Documento en rewardRequests compatible con lista.js y roulette.js (vigencia: 1 ruleta)
-                    batch.set(reqRef, {
+                    const batch = writeBatch(econDb);
+                    const reqPayload = {
                         id: reqRef.id,
                         userId: displayNameBest,
                         displayName: displayNameBest,
@@ -7249,8 +7342,12 @@ function setupListeners() {
                         rouletteTicketScope: 'single_round',
                         rouletteSpinsTotal: spinsToAdd,
                         rouletteSpinsRemaining: spinsToAdd,
-                        source: 'tiktok_chat'
-                    });
+                        source: 'tiktok_chat',
+                        profileOrigin: activeProfile
+                    };
+
+                    // a) Documento en rewardRequests en cartera compartida (compatible con lista.js y roulette.js)
+                    batch.set(reqRef, reqPayload);
 
                     // b) Descuento atómico con increment() en userStats/<userKey> (no pisa likes/regalos concurrentes)
                     batch.set(userRef, {
@@ -7276,8 +7373,7 @@ function setupListeners() {
                         }
                     }
 
-                    // c) Notificación visual en notifications (mostrada en verde bajo el nombre en la ruleta)
-                    batch.set(notifRef, {
+                    const ticketNotifPayload = {
                         type: 'reward',
                         subtype: 'roulette_ticket',
                         rewardId: rewardId,
@@ -7293,10 +7389,21 @@ function setupListeners() {
                         roundId: finalRoundId,
                         message: `✓ @${displayNameBest} +${spinsToAdd} ${spinsToAdd === 1 ? 'espacio' : 'espacios'} (${ticketNumber}/${MAX_ROULETTE_TICKETS_PER_ROUND} · esta ruleta) · -${nextCost} pts`,
                         timestamp: serverTimestamp()
-                    });
+                    };
+
+                    // c) Notificación visual en notifications (si econDb === db va en el mismo batch; si es cartera compartida, se escribe al overlay del perfil activo)
+                    if (econDb === db) {
+                        batch.set(notifRef, ticketNotifPayload);
+                    }
 
                     await batch.commit();
                     rememberUserPoints(userKey, newTotalPoints);
+                    mirrorNotificationToRtdb(notifRef.id, ticketNotifPayload);
+
+                    if (econDb !== db && db) {
+                        setDoc(doc(db, 'rewardRequests', reqRef.id), reqPayload, { merge: true }).catch(() => {});
+                        setDoc(notifRef, ticketNotifPayload).catch(() => {});
+                    }
 
                     // Limpiar estado anti-spam al concretar una compra exitosa
                     rouletteDeniedSpamMap.delete(userKey);
@@ -7393,14 +7500,30 @@ function setupListeners() {
                         const prevPlay = ludoCooldownMap.get(userKey) || 0;
                         if ((nowInQueue - prevPlay) < cooldownSec * 1000) return;
 
-                        const userRef = doc(db, 'userStats', userKey);
-                        const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(db, 'userStats', tiktokHandle) : null;
+                        const econDb = getEconomyDb();
+                        const userRef = doc(econDb, 'userStats', userKey);
+                        const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(econDb, 'userStats', tiktokHandle) : null;
                         const notifRef = doc(collection(db, 'notifications'));
 
                         // Lectura autoritativa estricta desde servidor (jamás devuelve falso "0 pts" de caché local) + writeBatch con increment() atómico
                         const userSnap = await getUserStatsFresh(userRef, { strict: true });
                         if (!userSnap) {
                             console.warn(`⚠️ [!zr ludo] Omitido sin cobro ni aviso falso: lectura de saldo temporalmente no disponible para @${displayNameBest} (${userKey})`);
+                            // Avisar discretamente por RTDB (máx 1 vez cada 30s) si Firestore está en 429 para que no parezca que el bot se trabó
+                            const nowQuotaNotice = Date.now();
+                            if (rtdb && (!global._lastLudoQuotaNoticeMs || (nowQuotaNotice - global._lastLudoQuotaNoticeMs) >= 30000)) {
+                                global._lastLudoQuotaNoticeMs = nowQuotaNotice;
+                                mirrorNotificationToRtdb(`ludo_busy_${nowQuotaNotice}`, {
+                                    type: 'ludo_denied',
+                                    userKey: userKey,
+                                    user: displayNameBest,
+                                    uniqueId: tiktokHandle,
+                                    profilePic: profilePic || '',
+                                    bet: requestedBet,
+                                    reason: 'quota_429',
+                                    message: `⏳ Banco de puntos ocupado (cuota Firebase), reintenta en unos segundos`
+                                });
+                            }
                             return;
                         }
                         const userData = (typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
@@ -7441,7 +7564,7 @@ function setupListeners() {
                             ? `🎰 @${displayNameBest} ${result.icons.join('')} ganó +${result.payout} pts (apuesta ${requestedBet}, x${result.multiplier})`
                             : `🎰 @${displayNameBest} ${result.icons.join('')} sin premio (-${requestedBet} pts)`;
 
-                        const batch = writeBatch(db);
+                        const batch = writeBatch(econDb);
                         batch.set(userRef, {
                             totalPoints: increment(result.netDelta),
                             totalLudoSpins: increment(1),
@@ -7470,7 +7593,7 @@ function setupListeners() {
                             }
                         }
 
-                        batch.set(notifRef, {
+                        const ludoSpinPayload = {
                             type: 'ludo_spin',
                             userKey: userKey,
                             user: displayNameBest,
@@ -7485,10 +7608,19 @@ function setupListeners() {
                             remainingPoints: newTotalPoints,
                             message: resultSummary,
                             timestamp: serverTimestamp()
-                        });
+                        };
+
+                        if (econDb === db) {
+                            batch.set(notifRef, ludoSpinPayload);
+                        }
 
                         await batch.commit();
                         rememberUserPoints(userKey, newTotalPoints);
+                        // Espejar siempre la tirada por RTDB (0 cuota Firestore) para que gire al instante en TikTok Live Studio
+                        mirrorNotificationToRtdb(notifRef.id, ludoSpinPayload);
+                        if (econDb !== db && db) {
+                            setDoc(notifRef, ludoSpinPayload).catch(() => {});
+                        }
 
                         if (ludoCooldownMap.size > 3000) {
                             const oldest = ludoCooldownMap.keys().next().value;
@@ -7791,7 +7923,8 @@ function setupListeners() {
                 const userKey = resolved.userKey || uid;
                 const quiereUnitCoins = Math.max(1, Number(coins) || 1);
                 const quiereCoins = quiereUnitCoins * delta;
-                const quiereRef = doc(db, 'userStats', userKey);
+                const econDb = getEconomyDb();
+                const quiereRef = doc(econDb, 'userStats', userKey);
                 const quiereData = {
                     quiereCount: increment(delta),
                     totalQuiereCoins: increment(quiereCoins),
@@ -7937,7 +8070,8 @@ function setupListeners() {
             try {
                 const resolved = await getCanonicalUserKey(uid, displayName);
                 const userKey = resolved.userKey || uid;
-                const userRef = doc(db, 'userStats', userKey);
+                const econDb = getEconomyDb();
+                const userRef = doc(econDb, 'userStats', userKey);
 
                 const prevRem = global.giftCoinRemainder.get(userKey) || 0;
                 const accumulatedCoins = prevRem + totalCoinsFromDelta;
@@ -8670,10 +8804,13 @@ likeFlushInterval = setInterval(async () => {
     const entries = Array.from(likeBuffer.entries());
     likeBuffer.clear(); 
 
+    const econDb = getEconomyDb();
     const useBatch = typeof writeBatch === 'function';
-    const likesBatch = useBatch ? writeBatch(db) : null;
+    const likesBatch = useBatch ? writeBatch(econDb) : null;
+    const likesNotifBatch = (useBatch && econDb !== db && db) ? writeBatch(db) : likesBatch;
     const batchAppliedMeta = []; // para actualizar userLikeStatsCache solo tras commit exitoso
     let batchOpCount = 0;
+    let notifBatchOpCount = 0;
 
     for (const [uid, data] of entries) {
         let userSaved = false;
@@ -8692,7 +8829,7 @@ likeFlushInterval = setInterval(async () => {
             const totalLikesInBatch = data.likes;
             
             // --- Cálculo de puntos ACUMULATIVO con caché en RAM (evita repetir getDoc cada 11s) ---
-            const userRef = doc(db, 'userStats', userKey);
+            const userRef = doc(econDb, 'userStats', userKey);
             const nowCacheMs = Date.now();
             const cachedStats = userLikeStatsCache.get(userKey);
             let currentTotalLikes = 0;
@@ -8757,10 +8894,11 @@ likeFlushInterval = setInterval(async () => {
                     message: `+${pointsToAdd} pts por likes ❤️`,
                     timestamp: serverTimestamp()
                 };
-                if (likesBatch) {
+                if (likesNotifBatch) {
                     const ptsNotifRef = doc(collection(db, 'notifications'));
-                    likesBatch.set(ptsNotifRef, notifPayload);
-                    batchOpCount++;
+                    likesNotifBatch.set(ptsNotifRef, notifPayload);
+                    if (likesNotifBatch === likesBatch) batchOpCount++;
+                    else notifBatchOpCount++;
                     mirrorNotificationToRtdb(ptsNotifRef.id, notifPayload);
                 } else {
                     await addDoc(collection(db, 'notifications'), notifPayload);
@@ -8823,10 +8961,11 @@ likeFlushInterval = setInterval(async () => {
                         profilePic: data.profilePic || '',
                         timestamp: serverTimestamp()
                     };
-                    if (likesBatch) {
+                    if (likesNotifBatch) {
                         const likeNotifRef = doc(collection(db, 'notifications'));
-                        likesBatch.set(likeNotifRef, milestoneNotif);
-                        batchOpCount++;
+                        likesNotifBatch.set(likeNotifRef, milestoneNotif);
+                        if (likesNotifBatch === likesBatch) batchOpCount++;
+                        else notifBatchOpCount++;
                         mirrorNotificationToRtdb(likeNotifRef.id, milestoneNotif);
                     } else {
                         await addDoc(collection(db, 'notifications'), milestoneNotif);
@@ -8884,6 +9023,10 @@ likeFlushInterval = setInterval(async () => {
                 likeBuffer.set(uid, existing);
             }
         }
+    }
+
+    if (likesNotifBatch && likesNotifBatch !== likesBatch && notifBatchOpCount > 0) {
+        likesNotifBatch.commit().catch(() => {});
     }
 
     if (likesBatch && batchOpCount > 0) {
