@@ -4601,6 +4601,13 @@ function startBot() {
                     testAudit: false,
                     lastUpdate: serverTimestampFn()
                 }, { merge: true });
+                // Si hay donadores reales en la sesión en vivo, restaurar automáticamente en 12s para nunca dejar datos falsos en TikTok
+                if (sessionDonations.size > 0) {
+                    if (global._topGiftersTestRestoreTimer) clearTimeout(global._topGiftersTestRestoreTimer);
+                    global._topGiftersTestRestoreTimer = setTimeout(() => {
+                        recalculateDonorRanks().catch(() => {});
+                    }, 12000);
+                }
                 res.json({ success: true, message: 'Top Gifters simulated with random data!' });
                 return;
             }
@@ -4633,6 +4640,13 @@ function startBot() {
                     testAudit: false,
                     lastUpdate: serverTimestampFn()
                 }, { merge: true });
+                // Si hay likers reales en la sesión en vivo, restaurar automáticamente en 12s para nunca dejar datos falsos en TikTok
+                if (sessionLikes.size > 0) {
+                    if (global._topLikersTestRestoreTimer) clearTimeout(global._topLikersTestRestoreTimer);
+                    global._topLikersTestRestoreTimer = setTimeout(() => {
+                        recalculateLikerRanks().catch(() => {});
+                    }, 12000);
+                }
                 res.json({ success: true, message: 'Top Likers simulated with random data!' });
                 return;
             }
