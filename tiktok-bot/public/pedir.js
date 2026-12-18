@@ -850,6 +850,18 @@
              }
           }
 
+          // Bloquear códigos de vinculación ZR-XXXX y comandos del bot en el formulario de canciones
+          const zrCodeOrCmdRe = /^(?:[!/.]?(?:link|vincular)\s+)?[!/.]?zr[-\s]?\d{3,6}[!?.]*$|^[!/.]?(?:zr|sr)\s+(?:ludo|tragamonedas|slots?|ticke[tr]s?|tiquets?|tikets?|card|carta|top|puesto|mipuesto|mi\s+puesto|rank|ranking|puntos|points|link|vincular|ruleta|girar|spin|reset|comandos|help)\b|^[!/.]?(?:link|vincular)\b/i;
+          if (zrCodeOrCmdRe.test(finalCancion) || zrCodeOrCmdRe.test(finalArtista)) {
+            alert('Eso parece un código de vinculación (ZR-XXXX) o comando del chat, no una canción.\n\nPara vincular tu cuenta, escribe !link ZR-XXXX directamente en el chat del Live de TikTok.');
+            window.__FORM_SUBMITTED__ = false;
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = originalBtnText;
+            }
+            return;
+          }
+
           // Nueva validación: Link puede sustituir cancion/artista si se provee
           if (!usuario || (!link && (!finalCancion || !finalArtista))) {
             alert('Por favor completa tu Usuario y al menos la Canción/Artista o un Link de referencia.');

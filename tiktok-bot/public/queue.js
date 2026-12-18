@@ -2957,6 +2957,15 @@
       if (data.isSimulation === true || data.isTest === true || data.source === 'test' || data.source === 'offlineTest') return true;
       const u = String(data.usuario || data.user || data.username || '').trim().replace(/^@/, '').toLowerCase();
       if (u === 'prueba') return true;
+      const rawSong = String(data.cancion || '').trim();
+      const rawArtist = String(data.artista || '').trim();
+      const a = rawArtist.toLowerCase();
+      const zrCodeRe = /^(?:[!/.]?(?:link|vincular)\s+)?[!/.]?zr[-\s]?\d{3,6}[!?.]*$/i;
+      if (zrCodeRe.test(rawSong) || zrCodeRe.test(rawArtist)) return true;
+      if (/^[!/.]?(?:zr|sr)\s+(?:ludo|tragamonedas|slots?|ticke[tr]s?|tiquets?|tikets?|card|carta|top|puesto|mipuesto|mi\s+puesto|rank|ranking|puntos|points|link|vincular|ruleta|girar|spin|reset|comandos|help)\b/i.test(rawSong)) return true;
+      if (/^[!/.]?(?:link|vincular)\b/i.test(rawSong)) return true;
+      const isGenericArtist = !a || a === 'desconocido' || a === 'sin artista' || a === 'tiktok' || a === 'zr' || a === 'unknown';
+      if (/^\d{4}$/.test(rawSong) && isGenericArtist) return true;
       return false;
     }
 

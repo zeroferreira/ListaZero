@@ -33,10 +33,28 @@
       return normalizeKeyTextForTicker(u);
     }
 
+    function isZrCodeOrCommandForTicker(it) {
+      if (!it || typeof it !== 'object') return false;
+      const rawSong = String(it.cancion || '').trim();
+      const rawArtist = String(it.artista || '').trim();
+      const rawQuery = String(it.rawQuery || it.query || '').trim();
+      const s = rawSong.toLowerCase();
+      const a = rawArtist.toLowerCase();
+      const zrCodeRe = /^(?:[!/.]?(?:link|vincular)\s+)?[!/.]?zr[-\s]?\d{3,6}[!?.]*$/i;
+      if (zrCodeRe.test(rawSong) || zrCodeRe.test(rawArtist) || zrCodeRe.test(rawQuery)) return true;
+      const zrCmdRe = /^[!/.]?(?:zr|sr)\s+(?:ludo|tragamonedas|slots?|ticke[tr]s?|tiquets?|tikets?|card|carta|top|puesto|mipuesto|mi\s+puesto|rank|ranking|puntos|points|link|vincular|ruleta|girar|spin|reset|comandos|help)\b/i;
+      if (zrCmdRe.test(rawSong) || zrCmdRe.test(rawQuery) || /^[!/.]?(?:link|vincular)\b/i.test(rawSong)) return true;
+      const isGenericArtist = !a || a === 'desconocido' || a === 'sin artista' || a === 'tiktok' || a === 'zr' || a === 'unknown';
+      if (/^\d{4}$/.test(s) && isGenericArtist) return true;
+      if (/^[!/.]?(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?|card|carta|puntos|points)(?:\s+\d{1,4})?$/i.test(s) && isGenericArtist) return true;
+      return false;
+    }
+
     function isTestRequestForTicker(it) {
       try {
         if (typeof window.isTestRequestForStats === 'function') return window.isTestRequestForStats(it);
       } catch (_) {}
+      if (isZrCodeOrCommandForTicker(it)) return true;
       const u = normalizeKeyTextForTicker(it?.usuario);
       if (!u) return true;
       if (u === 'prueba' || u.startsWith('prueba')) return true;

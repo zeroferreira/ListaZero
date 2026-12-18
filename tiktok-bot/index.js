@@ -2461,9 +2461,22 @@ function getSrAliases() {
     return Array.from(set).sort((a, b) => b.length - a.length);
 }
 
+function isZrLinkCodeText(text) {
+    const t = String(text || '').trim();
+    if (!t) return false;
+    return /^(?:[!/.]?(?:link|vincular)\s+)?[!/.]?zr[-\s]?\d{3,6}[!?.]*$/i.test(t);
+}
+
 function isReservedZrSubcommand(queryText) {
     const q = String(queryText || '').trim().replace(/^[:,.-]+\s*/, '').trim();
     if (!q) return false;
+    // Códigos de vinculación numéricos o ZR-XXXX (ej. "ZR-4821", "4821", "link ZR-4821", "vincular ZR-4821")
+    if (/^\d{3,6}[!?.]*$/.test(q) || isZrLinkCodeText(q)) {
+        return true;
+    }
+    if (/^(?:link|vincular|puntos|points|ruleta|girar|spin|reset|comandos|help|ayuda)(?:\s|$)/i.test(q)) {
+        return true;
+    }
     // Variantes de ticket/ruleta: ticket, tickets, ticker, tickers, tiquet, tiket, ticketx3, ticket 2, ticket ruleta, etc.
     if (/^(?:ticke[tr]s?|tiquets?|tikets?)(?:\s*(?:x\s*\d+|\d+|ruleta|porfa|pls)?)?[!?.]*$/i.test(q)) {
         return true;
@@ -2482,7 +2495,7 @@ function isReservedZrSubcommand(queryText) {
     }
     // Cualquier intento de "ludo <algo corto>" o "ticket <algo corto>" (<= 2 palabras sin guion de artista-canción)
     const words = q.split(/\s+/).filter(Boolean);
-    if (words.length <= 2 && !q.includes('-') && /^(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?|card|carta)[!?.]*$/i.test(words[0])) {
+    if (words.length <= 2 && !q.includes('-') && /^(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?|card|carta|link|vincular|puntos|points)[!?.]*$/i.test(words[0])) {
         return true;
     }
     return false;
@@ -2491,6 +2504,10 @@ function isReservedZrSubcommand(queryText) {
 function parseSrCommand(message, aliases, options = {}) {
     const msg = String(message || '').trim();
     if (!msg) return null;
+    // Nunca interpretar códigos de vinculación (ej. ZR-4821, !link ZR-4821) como pedido de canción
+    if (!options.allowReserved && isZrLinkCodeText(msg)) {
+        return null;
+    }
     const lower = msg.toLowerCase();
     const aliasList = Array.isArray(aliases) && aliases.length > 0 ? aliases : getSrAliases();
 
@@ -7844,11 +7861,11 @@ function setupListeners() {
             return;
         }
 
-        // --- COMANDO DE VINCULACIÓN (!link o !vincular) ---
-        const isLinkCmd = lowerMsg.startsWith('!link') || lowerMsg.startsWith('!vincular');
+        // --- COMANDO DE VINCULACIÓN (!link, !vincular o código directo ZR-XXXX) ---
+        const isLinkCmd = lowerMsg.startsWith('!link') || lowerMsg.startsWith('!vincular') || isZrLinkCodeText(msg);
         if (isLinkCmd) {
-            const codeMatch = msg.toUpperCase().match(/ZR-\d{4}/);
-            const code = codeMatch ? codeMatch[0] : null;
+            const codeMatch = msg.toUpperCase().match(/ZR[-\s]?(\d{4})/);
+            const code = codeMatch ? `ZR-${codeMatch[1]}` : null;
             if (!code) {
                 console.log(`❌ Código de vinculación inválido o ausente recibido de ${displayName}: ${msg}`);
                 return;
@@ -10414,6 +10431,11 @@ async function handleSongRequest(user, query, options = {}) {
         const userId = options.userId ? String(options.userId).trim() : '';
         const displayName = options.displayName ? String(options.displayName).trim() : '';
         const rawQuery = options.rawQuery ? String(options.rawQuery).trim() : '';
+        // Guard final: jamás guardar códigos de vinculación (ZR-XXXX) ni subcomandos ZR como solicitud de canción
+        if (!isTest && (isZrLinkCodeText(query) || isZrLinkCodeText(rawQuery) || isReservedZrSubcommand(query) || isReservedZrSubcommand(rawQuery))) {
+            console.log(`🛡️ Pedido ignorado por ser código/comando ZR y no canción: "${rawQuery || query}"`);
+            return { ok: false, error: 'Código o comando ZR ignorado (no es una canción)' };
+        }
         try { await ensureBadgeSetsFresh(); } catch (_) {}
         try { await firebaseAuthPromise; } catch (_) {}
 

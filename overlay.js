@@ -1161,6 +1161,20 @@
             processedIds.add(docId);
 
             const data = change.doc.data();
+            // Ignorar códigos de vinculación ZR-XXXX o comandos del bot guardados por error
+            const _rawSong = String((data && data.cancion) || '').trim();
+            const _rawArtist = String((data && data.artista) || '').trim();
+            const _aLc = _rawArtist.toLowerCase();
+            const _isGenericArtist = !_aLc || _aLc === 'desconocido' || _aLc === 'sin artista' || _aLc === 'tiktok' || _aLc === 'zr' || _aLc === 'unknown';
+            if (
+              /^(?:[!/.]?(?:link|vincular)\s+)?[!/.]?zr[-\s]?\d{3,6}[!?.]*$/i.test(_rawSong) ||
+              /^(?:[!/.]?(?:link|vincular)\s+)?[!/.]?zr[-\s]?\d{3,6}[!?.]*$/i.test(_rawArtist) ||
+              /^[!/.]?(?:zr|sr)\s+(?:ludo|tragamonedas|slots?|ticke[tr]s?|tiquets?|tikets?|card|carta|top|puesto|mipuesto|mi\s+puesto|rank|ranking|puntos|points|link|vincular|ruleta|girar|spin|reset|comandos|help)\b/i.test(_rawSong) ||
+              /^[!/.]?(?:link|vincular)\b/i.test(_rawSong) ||
+              (/^\d{4}$/.test(_rawSong) && _isGenericArtist)
+            ) {
+              return;
+            }
             
             // Lógica de timestamp
             let docTime = Date.now();

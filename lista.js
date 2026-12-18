@@ -4233,7 +4233,35 @@
         return String(u || '').trim().toLowerCase();
       }
 
+      function isZrCodeOrCommandRequest(it) {
+        if (!it || typeof it !== 'object') return false;
+        const rawSong = String(it.cancion || '').trim();
+        const rawArtist = String(it.artista || '').trim();
+        const rawQuery = String(it.rawQuery || it.query || '').trim();
+        const s = rawSong.toLowerCase();
+        const a = rawArtist.toLowerCase();
+        const q = rawQuery.toLowerCase();
+
+        // 1. Códigos de vinculación ZR-XXXX (ej: "ZR-4821", "!link ZR-4821", "zr 4821")
+        const zrCodeRe = /^(?:[!/.]?(?:link|vincular)\s+)?[!/.]?zr[-\s]?\d{3,6}[!?.]*$/i;
+        if (zrCodeRe.test(rawSong) || zrCodeRe.test(rawArtist) || zrCodeRe.test(rawQuery)) return true;
+        if (/\b(?:!link|!vincular)\s+zr[-\s]?\d{3,6}\b/i.test(rawSong) || /\b(?:!link|!vincular)\s+zr[-\s]?\d{3,6}\b/i.test(rawArtist)) return true;
+
+        // 2. Comandos ZR / bot guardados por error como canción (ej: "!zr ludo", "zr ticket", "zr puntos", "!link ...", etc.)
+        const zrCmdRe = /^[!/.]?(?:zr|sr)\s+(?:ludo|tragamonedas|slots?|ticke[tr]s?|tiquets?|tikets?|card|carta|top|puesto|mipuesto|mi\s+puesto|rank|ranking|puntos|points|link|vincular|ruleta|girar|spin|reset|comandos|help)\b/i;
+        if (zrCmdRe.test(rawSong) || zrCmdRe.test(rawQuery)) return true;
+        if (/^[!/.]?(?:link|vincular)\b/i.test(rawSong)) return true;
+
+        // 3. Código numérico de 4 dígitos que quedó solo cuando "zr-1234" pasó por el parser con artista genérico
+        const isGenericArtist = !a || a === 'desconocido' || a === 'sin artista' || a === 'tiktok' || a === 'zr' || a === 'unknown';
+        if (/^\d{4}$/.test(s) && isGenericArtist) return true;
+        if (/^[!/.]?(?:ludo|tragamonedas|ticke[tr]s?|tiquets?|tikets?|card|carta|puntos|points)(?:\s+\d{1,4})?$/i.test(s) && isGenericArtist) return true;
+
+        return false;
+      }
+
       function isDummyRequestForList(it) {
+        if (isZrCodeOrCommandRequest(it)) return true;
         const u = normalizeUserForStats(it?.usuario);
         const s = String(it?.cancion || '').trim().toLowerCase();
         const a = String(it?.artista || '').trim().toLowerCase();
@@ -4244,6 +4272,7 @@
       }
 
       function isTestRequestForStats(it) {
+        if (isZrCodeOrCommandRequest(it)) return true;
         const u = normalizeUserForStats(it?.usuario);
         if (!u) return true;
         if (u === 'prueba' || u.startsWith('prueba')) return true;
@@ -4300,6 +4329,7 @@
 
       try {
         window.normalizeUserForStats = normalizeUserForStats;
+        window.isZrCodeOrCommandRequest = isZrCodeOrCommandRequest;
         window.isDummyRequestForList = isDummyRequestForList;
         window.isTestRequestForStats = isTestRequestForStats;
         window.getItemTimeMs = getItemTimeMs;
@@ -10172,6 +10202,7 @@ function shouldShowStatsTicker() {
           const allReqs = await getAllCombinedSolicitudes();
           const byDay = {};
           allReqs.forEach(s => {
+            if (isTestRequestForStats(s)) return;
             let d = String(s.day || (s.fecha || '').split('T')[0] || '').trim();
             if (!d || d < TOP1_BONUS_START_DATE) return;
             if (!byDay[d]) byDay[d] = {};
@@ -14442,7 +14473,11 @@ function shouldShowStatsTicker() {
         try {
           const fusedIds = optionalFused || (typeof getFusedIds === 'function' ? getFusedIds(usuario) : [usuario]);
           const snap = await db.collection('solicitudes').where('usuario', 'in', fusedIds).get();
-          const pending = snap.size;
+          let pending = 0;
+          snap.forEach(doc => {
+            const d = doc.data() || {};
+            if (!isTestRequestForStats(d)) pending++;
+          });
           
           let played = 0;
           if (typeof countTotalToggledSongsForUser === 'function') {
