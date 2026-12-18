@@ -5779,18 +5779,18 @@ function shouldShowStatsTicker() {
       const searchBox = document.querySelector('.search-box');
       const daySelect = document.getElementById('day-select');
 
-      // const ADMIN_PASS = '...'; // Eliminado por seguridad
-      const DEFAULT_ADMIN_PASS = '1415130*';
+      // Verificación Admin por hash SHA-256 (sin contraseña en texto plano ni bypass por URL ?admin=true)
+      const DEFAULT_ADMIN_PASS_HASH = 'b1d3b502a4209ef5ecd939930708de7f11d58057996ffd93c94b92b4cacc9c23';
+      async function sha256Hex(text) {
+        const str = String(text || '');
+        if (window.crypto && window.crypto.subtle && typeof TextEncoder !== 'undefined') {
+          const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+        return '';
+      }
       function hasActiveAdminSession() {
         try {
-          const params = new URLSearchParams(window.location.search);
-          if (params.get('admin') === 'true') {
-            localStorage.setItem('isAdminMode', 'true');
-            localStorage.setItem('isAdminAuthenticated', 'true');
-            sessionStorage.setItem('isAdminMode', 'true');
-            sessionStorage.setItem('isAdminAuthenticated', 'true');
-            return true;
-          }
           return localStorage.getItem('isAdminMode') === 'true' ||
             localStorage.getItem('isAdminAuthenticated') === 'true' ||
             sessionStorage.getItem('isAdminMode') === 'true' ||
@@ -5881,27 +5881,33 @@ function shouldShowStatsTicker() {
       });
 
 
-      // Cargar contraseña desde localStorage o usar prompt si no existe
-      // Esto evita tener la contraseña hardcodeada en el código público
+      // Almacenar hash SHA-256 en lugar de texto plano
       function getAdminPass() {
-        return localStorage.getItem('__admin_secret_hash') || '';
+        const val = localStorage.getItem('__admin_secret_hash') || '';
+        return /^[a-f0-9]{64}$/i.test(val) ? val.toLowerCase() : '';
       }
 
-      function setAdminPass(newPass) {
-        if (newPass) localStorage.setItem('__admin_secret_hash', newPass);
+      function setAdminPass(newPassHash) {
+        if (newPassHash && /^[a-f0-9]{64}$/i.test(newPassHash)) {
+          localStorage.setItem('__admin_secret_hash', newPassHash.toLowerCase());
+        }
       }
 
-      function tryOpenAdmin() {
+      async function tryOpenAdmin() {
         const pass = adminPassInput.value;
+        const passHash = await sha256Hex(pass);
         const storedHash = getAdminPass();
 
-        const isCorrect = (pass === DEFAULT_ADMIN_PASS) || (storedHash && pass === storedHash);
+        const isCorrect = Boolean(passHash) && (
+          passHash === DEFAULT_ADMIN_PASS_HASH ||
+          (storedHash && passHash === storedHash)
+        );
 
         if (isCorrect) {
           isAdminLoggedIn = true;
           window.__ACTIVE_ADMIN_SESSION__ = true;
           if (!storedHash) {
-            setAdminPass(DEFAULT_ADMIN_PASS);
+            setAdminPass(DEFAULT_ADMIN_PASS_HASH);
           }
           try {
             sessionStorage.setItem('isAdminMode', 'true');

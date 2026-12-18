@@ -1,36 +1,174 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-  
-    // Selección de insignia visible para todos
-    match /selectedBadges/{doc} {
-      allow read: if true;
-      allow write: if (
-        request.resource.data.keys().hasAny(['name','badge']) &&
-        request.resource.data.name is string &&
-        request.resource.data.get('badge', '') is string &&
-        doc == request.resource.data.name
-      );
+
+    // ===============================================================
+    // Assumed Data Model (Zero FM - Canciones & Gamificación)
+    // ===============================================================
+    // - Autenticación: Tanto la web (lista.js) como el bot (tiktok-bot/index.js)
+    //   llaman a signInAnonymously(auth), por lo que request.auth != null en escrituras.
+    // - Lecturas: Públicas (allow read: if true) para overlays en vivo, cola y tops.
+    // - selectedBadges/{doc}: { name: string (1..128, == doc), badge?: string (<=64) }
+    // - solicitudes/{doc}: { usuario, cancion, artista, day (YYYY-MM-DD), ts (request.time), ... }
+    // - userStats/{userId}: { totalPoints?: number (0..10M), totalSongs?: number (0..10M), totalCheckInPoints?: number (0..10M), ... }
+    // - rewards/{doc}: { name: string (1..120), cost: number (1..1M), description: string (<=500) }
+    // - rewardRequests/{doc}: { userId: string (1..128), rewardName: string (1..120), cost: number (1..1M), status: enum }
+    // - redeemedRewards/{doc}: { userId: string (1..128), rewardName: string (1..120), cost: number (1..1M) }
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions & Domain Validators
+    // ===============================================================
+
+    // Verificar si el cliente está autenticado (incluye Anonymous Auth de web y bot)
+    function isAuthenticated() {
+      return request.auth != null;
     }
-    // Función para verificar si un dispositivo está autorizadoq
+
+    // Función para verificar si un dispositivo está autorizado
     function isAuthorizedDevice() {
       // NOTA: En Firebase Rules no podemos acceder al fingerprint del dispositivo directamente
       // La validación específica del dispositivo autorizado se hace en el código del cliente
       // mediante la comparación del fingerprint local con el masterFingerprint en systemConfig/djConfig
       // Aquí solo validamos que el usuario esté autenticado como capa base de seguridad
-      return request.auth != null;
+      return isAuthenticated();
     }
 
-    // Solicitudes de canciones (colección principal)
+    // Validador para listas de usuarios con insignia (VIP, Z0-VIP, Donador, etc.)
+    function isValidBadgeUser(data) {
+      return data.keys().hasAll(['name']) &&
+             data.name is string &&
+             data.name.size() > 0 &&
+             data.name.size() <= 128;
+    }
+
+    // Validador para selección de insignia visible
+    function isValidSelectedBadge(docId, data) {
+      return data.keys().hasAny(['name', 'badge']) &&
+             data.name is string &&
+             data.name.size() > 0 &&
+             data.name.size() <= 128 &&
+             docId == data.name &&
+             (!('badge' in data) || (data.badge is string && data.badge.size() <= 64));
+    }
+
+    // Validador para usuarios registrados
+    function isValidUserDoc(data) {
+      return data.keys().hasAll(['name']) &&
+             data.name is string &&
+             data.name.size() > 0 &&
+             data.name.size() <= 100;
+    }
+
+    // Validador para estadísticas de usuario (gamificación y puntos)
+    function isValidUserStats(userId, data) {
+      return userId is string &&
+             userId.size() > 0 &&
+             userId.size() <= 128 &&
+             (!('totalPoints' in data) || (data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 10000000)) &&
+             (!('totalSongs' in data) || (data.totalSongs is number && data.totalSongs >= 0 && data.totalSongs <= 10000000)) &&
+             (!('totalCheckInPoints' in data) || (data.totalCheckInPoints is number && data.totalCheckInPoints >= 0 && data.totalCheckInPoints <= 10000000));
+    }
+
+    // Validador para índice de actividad diaria
+    function isValidDailyActivity(data) {
+      return data.keys().hasAll(['date', 'users']) &&
+             data.date is string &&
+             data.date.size() > 0 &&
+             data.date.size() <= 32 &&
+             data.users is map;
+    }
+
+    // Validador para calendario de racha por usuario
+    function isValidStreakCalendar(data) {
+      return data.keys().hasAll(['userId', 'lastUpdated']) &&
+             data.userId is string &&
+             data.userId.size() > 0 &&
+             data.userId.size() <= 128 &&
+             data.lastUpdated is timestamp;
+    }
+
+    // Validador para catálogo de recompensas
+    function isValidReward(data) {
+      return data.keys().hasAll(['name', 'cost', 'description']) &&
+             data.name is string &&
+             data.name.size() > 0 &&
+             data.name.size() <= 120 &&
+             data.cost is number &&
+             data.cost > 0 &&
+             data.cost <= 1000000 &&
+             data.description is string &&
+             data.description.size() <= 500;
+    }
+
+    // Validador para solicitudes de recompensas
+    function isValidRewardRequest(data) {
+      return data.keys().hasAll(['userId', 'rewardName', 'cost', 'status']) &&
+             data.userId is string &&
+             data.userId.size() > 0 &&
+             data.userId.size() <= 128 &&
+             data.rewardName is string &&
+             data.rewardName.size() > 0 &&
+             data.rewardName.size() <= 120 &&
+             data.cost is number &&
+             data.cost > 0 &&
+             data.cost <= 1000000 &&
+             data.status is string &&
+             data.status in ['pending', 'approved', 'rejected', 'cancelled', 'completed'];
+    }
+
+    // Validador para historial de recompensas canjeadas
+    function isValidRedeemedReward(data) {
+      return data.keys().hasAll(['userId', 'rewardName', 'cost']) &&
+             data.userId is string &&
+             data.userId.size() > 0 &&
+             data.userId.size() <= 128 &&
+             data.rewardName is string &&
+             data.rewardName.size() > 0 &&
+             data.rewardName.size() <= 120 &&
+             data.cost is number &&
+             data.cost > 0 &&
+             data.cost <= 1000000;
+    }
+
+    // Validador para canciones reproducidas (por día o agregador)
+    function isValidPlayedSongs(docId, data) {
+      return (
+        data.keys().hasAny(['songs', 'lastUpdated', 'day', 'rebuiltAt', 'rebuiltBy']) &&
+        (data.get('day', '') is string)
+      ) || (docId in ['__userTotals__', 'userTotals']);
+    }
+
+    // Helpers de estado LIVE para solicitudes
     function getSystemStatus() {
       return get(/databases/$(database)/documents/system/status);
     }
     function isLiveCodeEnforced() {
-      return getSystemStatus().exists && ('liveCode' in getSystemStatus().data) && (getSystemStatus().data.liveCode is string) && (getSystemStatus().data.liveCode.size() >= 4);
+      return getSystemStatus().exists &&
+             ('liveCode' in getSystemStatus().data) &&
+             (getSystemStatus().data.liveCode is string) &&
+             (getSystemStatus().data.liveCode.size() >= 4);
     }
     function isValidLiveCode() {
-      return !isLiveCodeEnforced() || (('liveCode' in request.resource.data) && (request.resource.data.liveCode is string) && (request.resource.data.liveCode == getSystemStatus().data.liveCode) && (request.resource.data.liveCode.size() <= 32));
+      return !isLiveCodeEnforced() ||
+             (('liveCode' in request.resource.data) &&
+              (request.resource.data.liveCode is string) &&
+              (request.resource.data.liveCode == getSystemStatus().data.liveCode) &&
+              (request.resource.data.liveCode.size() <= 32));
     }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Selección de insignia visible para todos
+    match /selectedBadges/{doc} {
+      allow read: if true;
+      allow create, update: if isAuthenticated() && isValidSelectedBadge(doc, request.resource.data);
+      allow delete: if isAuthenticated();
+    }
+
+    // Solicitudes de canciones (colección principal)
     match /solicitudes/{doc} {
       allow read: if true;
       allow create: if (
@@ -55,340 +193,254 @@ service cloud.firestore {
         (!('subsource' in request.resource.data) || request.resource.data.subsource is string) &&
         isValidLiveCode()
       );
-      allow update, delete: if request.auth != null;
+      allow update, delete: if isAuthenticated();
     }
 
     // Colección alternativa: requests (para compatibilidad)
     match /requests/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow delete: if true;
-      allow update: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Colección alternativa: songs (para compatibilidad)
     match /songs/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow delete: if true;
-      allow update: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Colección alternativa: canciones (para compatibilidad)
     match /canciones/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow delete: if true;
-      allow update: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Usuarios VIP (para el filtro y panel admin)
     match /vipUsers/{doc} {
       allow read: if true;
-      allow write: if request.auth != null && (resource == null ||
-        (request.resource.data.keys().hasAll(['name']) &&
-         request.resource.data.name is string &&
-         request.resource.data.name.size() > 0));
+      allow create, update: if isAuthenticated() && isValidBadgeUser(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Usuarios Z0-VIP (para el filtro y panel admin)
     match /z0VipUsers/{doc} {
       allow read: if true;
-      allow write: if request.auth != null && (resource == null ||
-        (request.resource.data.keys().hasAll(['name']) &&
-         request.resource.data.name is string &&
-         request.resource.data.name.size() > 0));
+      allow create, update: if isAuthenticated() && isValidBadgeUser(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Usuarios Donadores temporales (para el filtro y panel admin)
     match /donadorUsers/{doc} {
       allow read: if true;
-      allow write: if request.auth != null && (resource == null ||
-        (request.resource.data.keys().hasAll(['name']) &&
-         request.resource.data.name is string &&
-         request.resource.data.name.size() > 0));
+      allow create, update: if isAuthenticated() && isValidBadgeUser(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Usuarios z0-Fan (nuevo tipo de insignia)
     match /z0FanUsers/{doc} {
       allow read: if true;
-      allow write: if request.auth != null && (resource == null ||
-        (request.resource.data.keys().hasAll(['name']) &&
-         request.resource.data.name is string &&
-         request.resource.data.name.size() > 0));
+      allow create, update: if isAuthenticated() && isValidBadgeUser(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Usuarios z0-Platino (almacenados como z0PlatinumUsers)
     match /z0PlatinumUsers/{doc} {
       allow read: if true;
-      allow write: if request.auth != null && (resource == null ||
-        (request.resource.data.keys().hasAll(['name']) &&
-         request.resource.data.name is string &&
-         request.resource.data.name.size() > 0));
+      allow create, update: if isAuthenticated() && isValidBadgeUser(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Usuarios Superfan (TikTok) (nuevo tipo de insignia)
     match /superfanUsers/{doc} {
       allow read: if true;
-      allow write: if request.auth != null && (resource == null ||
-        (request.resource.data.keys().hasAll(['name']) &&
-         request.resource.data.name is string &&
-         request.resource.data.name.size() > 0));
+      allow create, update: if isAuthenticated() && isValidBadgeUser(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Usuarios registrados (para poblar select en Admin)
     match /users/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
-      
-      // Validar estructura de usuario
-      allow write: if resource == null ||
-        (request.resource.data.keys().hasAll(['name']) &&
-         request.resource.data.name is string &&
-         request.resource.data.name.size() > 0 &&
-         request.resource.data.name.size() <= 100);
+      allow create, update: if isAuthenticated() && isValidUserDoc(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Estadísticas de usuarios (para gamificación y stats)
     match /userStats/{userId} {
       allow read: if true;
-      allow create, update: if (!('totalPoints' in request.resource.data) || request.resource.data.totalPoints is number)
-                           && (!('totalSongs' in request.resource.data) || request.resource.data.totalSongs is number)
-                           && (!('totalCheckInPoints' in request.resource.data) || request.resource.data.totalCheckInPoints is number);
-      allow delete: if true;
+      allow create, update: if isAuthenticated() && isValidUserStats(userId, request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Logros de usuarios (para sistema de gamificación)
     match /userAchievements/{userId} {
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Actividad diaria de usuarios (para calendario de racha)
     match /userActivity/{userId} {
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
-      
+      allow create, update, delete: if isAuthenticated();
+
       // Subcolección para actividad por día
       match /days/{dayId} {
         allow read: if true;
-        allow create: if true;
-        allow update: if true;
-        allow delete: if true;
+        allow create, update, delete: if isAuthenticated();
       }
     }
 
     // Índice de actividad por día (para optimizar consultas del calendario)
     match /dailyActivity/{date} {
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
-      
-      // Validar formato de fecha
-      allow write: if resource == null || 
-        (request.resource.data.keys().hasAll(['date', 'users']) &&
-         request.resource.data.date is string &&
-         request.resource.data.users is map);
+      allow create, update: if isAuthenticated() && isValidDailyActivity(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Calendario de racha por usuario (cache optimizado)
     match /userStreakCalendar/{userId} {
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
-      
-      // Validar estructura del calendario
-      allow write: if resource == null ||
-        (request.resource.data.keys().hasAll(['userId', 'lastUpdated']) &&
-         request.resource.data.userId is string &&
-         request.resource.data.lastUpdated is timestamp);
+      allow create, update: if isAuthenticated() && isValidStreakCalendar(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Configuraciones de usuario (temas, preferencias)
     match /userSettings/{userId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Recompensas disponibles (catálogo de recompensas)
     match /rewards/{doc} {
       allow read: if true;
-      allow create, update, delete: if true;
-      
-      // Validar estructura de recompensa
-      allow write: if resource == null ||
-        (request.resource.data.keys().hasAll(['name', 'cost', 'description']) &&
-         request.resource.data.name is string &&
-         request.resource.data.cost is number &&
-         request.resource.data.description is string &&
-         request.resource.data.name.size() > 0 &&
-         request.resource.data.cost > 0);
+      allow create, update: if isAuthenticated() && isValidReward(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Solicitudes de recompensas de usuarios
     match /rewardRequests/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
-      
-      // Validar estructura de solicitud
-      allow write: if resource == null ||
-        (request.resource.data.keys().hasAll(['userId', 'rewardName', 'cost', 'status']) &&
-         request.resource.data.userId is string &&
-         request.resource.data.rewardName is string &&
-         request.resource.data.cost is number &&
-         request.resource.data.status is string &&
-         request.resource.data.userId.size() > 0 &&
-         request.resource.data.cost > 0);
+      allow create, update: if isAuthenticated() && isValidRewardRequest(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Historial de recompensas canjeadas
     match /redeemedRewards/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
-      
-      // Validar estructura de recompensa canjeada
-      allow write: if resource == null ||
-        (request.resource.data.keys().hasAll(['userId', 'rewardName', 'cost']) &&
-         request.resource.data.userId is string &&
-         request.resource.data.rewardName is string &&
-         request.resource.data.cost is number &&
-         request.resource.data.userId.size() > 0 &&
-         request.resource.data.cost > 0);
+      allow create, update: if isAuthenticated() && isValidRedeemedReward(request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Logs de actividad del sistema (opcional, para debugging)
     match /activityLogs/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow update, delete: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Datos de sesión temporal (para sincronización en tiempo real)
     match /sessionData/{userId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Datos de canciones reproducidas (por día) y agregados por usuario unificados en la misma colección
     match /playedSongs/{docId} {
       allow read: if true;
-      allow delete: if true;
-      // Permitir dos formatos:
-      // 1) Documento por día: { day, songs[], lastUpdated }
-      // 2) Documento agregador: { totals{usuario:number}, counts{YYYY-MM-DD:{usuario:number}}, lastUpdated }
-      allow write: if resource == null || (
-        (
-          request.resource.data.keys().hasAny(['songs', 'lastUpdated', 'day', 'rebuiltAt', 'rebuiltBy']) &&
-          (request.resource.data.get('day', '') is string)
-        ) || (docId == '__userTotals__')
-      );
+      allow create, update: if isAuthenticated() && isValidPlayedSongs(docId, request.resource.data);
+      allow delete: if isAuthenticated();
     }
 
     // Métricas y analytics del sistema
     match /analytics/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow update, delete: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Notificaciones globales del sistema (para alertas de puntos, likes, etc.)
     match /notifications/{doc} {
       allow read: if true;
-      allow create: if true; // Permite al bot crear notificaciones
-      allow delete: if true; // Permite limpieza
+      allow create, update, delete: if isAuthenticated(); // Permite al bot crear y limpiar notificaciones
     }
 
     // Notificaciones antiguas (compatibilidad)
     match /globalNotifications/{doc} {
       allow read: if true;
-      allow create, update, delete: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Eventos del sistema en tiempo real (para sincronización avanzada)
     match /systemEvents/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow update, delete: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Backup de datos del sistema
     match /backups/{doc} {
       allow read: if true;
-      allow create, update, delete: if true;
+      allow create, update: if isAuthenticated();
+      allow delete: if false;
     }
 
-    // Historial unificado en playedSongs, mantener compatibilidad: permitir lectura y escritura abierta
+    // Historial unificado en playedSongs, mantener compatibilidad
     match /playedSongsHistory/{doc} {
       allow read: if true;
-      allow create, update, delete: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Habilitar orden manual compartido por día
     match /manualOrders/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow update, delete: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Configuración global del sistema (Unificada)
     match /systemConfig/{doc} {
       allow read: if true;
-      // Permitimos escritura general para soportar admin panel y bot
-      // Idealmente esto debería restringirse por auth, pero mantenemos compatibilidad actual
-      allow write: if true; 
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Logs de diagnóstico y watchdog del player de YouTube
     match /youtubePlayerLogs/{doc} {
       allow read: if true;
-      allow create: if true;
-      allow update, delete: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Regla para permitir que el bot y el admin cambien el estado del sistema LIVE
     match /system/status {
       allow read: if true;
-      allow write: if true; // Permite cambiar el estado LIVE (bot/admin)
+      allow create, update, delete: if isAuthenticated(); // Permite cambiar el estado LIVE (bot/admin)
     }
 
     // Colección temporal para vinculación de cuentas TikTok
     match /pendingLinks/{doc} {
       allow read: if true;
-      allow create: if true; // Permite a usuarios web crear códigos
-      allow delete: if true; // Permite al bot borrar códigos usados
+      allow create: if isAuthenticated(); // Permite a usuarios web crear códigos
+      allow update: if false;
+      allow delete: if isAuthenticated(); // Permite al bot borrar códigos usados
     }
 
     // Vínculos de cuentas de usuario (TikTok Handle -> Web Username)
     match /userAliases/{doc} {
       allow read: if true;
-      allow write: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Registro de check-ins diarios (Anti-farming de dispositivos)
     match /dailyCheckIns/{doc} {
       allow read: if true;
-      allow create: if true; // Permite registrar el dispositivo
+      allow create: if isAuthenticated(); // Permite registrar el dispositivo
+      allow update, delete: if false;
     }
 
     // Estadísticas globales (Likes, Top Likers, etc.)
     match /globalStats/{doc} {
       allow read: if true;
-      allow write: if true; // Permite al bot actualizar contadores
+      allow create, update, delete: if isAuthenticated(); // Permite al bot actualizar contadores
     }
 
-    // Fallback: permitir lectura de cualquier documento para garantizar visibilidad
+    // Fallback: permitir lectura de cualquier documento para garantizar visibilidad,
+    // denegando escrituras no declaradas explícitamente.
     match /{document=**} {
       allow read: if true;
+      allow write: if false;
     }
   }
 }

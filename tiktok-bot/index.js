@@ -3558,6 +3558,22 @@ function startBot() {
         next();
     });
 
+    // Guard para acciones administrativas sensibles (solo localhost / loopback del equipo anfitrión)
+    const isLoopbackRequest = (req) => {
+        const ip = String(req.ip || (req.socket && req.socket.remoteAddress) || '').replace(/^::ffff:/, '').trim();
+        return ip === '127.0.0.1' || ip === '::1' || ip === 'localhost';
+    };
+    const requireLoopbackAdmin = (req, res, next) => {
+        if (isLoopbackRequest(req)) return next();
+        return res.status(403).json({ error: 'Acción administrativa restringida al equipo local (localhost).' });
+    };
+    const getMaskedPublicConfig = () => ({
+        ...config,
+        sessionId: config.sessionId ? maskSecret(config.sessionId) : '',
+        ttTargetIdc: config.ttTargetIdc ? maskSecret(config.ttTargetIdc) : '',
+        eulerApiKey: config.eulerApiKey ? maskSecret(config.eulerApiKey) : ''
+    });
+
     app.use(express.json());
 
     const DEFAULT_FALLBACK_FB_CONFIG = {
@@ -4043,7 +4059,7 @@ function startBot() {
         res.json({ logs: ttsLogs });
     });
 
-    app.post('/api/tiktok/session', async (req, res) => {
+    app.post('/api/tiktok/session', requireLoopbackAdmin, async (req, res) => {
         try {
             const body = req.body || {};
             if (!body.sessionId) {
@@ -4153,7 +4169,7 @@ function startBot() {
         }
     });
 
-    app.post('/api/server/shutdown', (req, res) => {
+    app.post('/api/server/shutdown', requireLoopbackAdmin, (req, res) => {
         try {
             res.json({ ok: true, message: 'Servidor apagándose...' });
             console.log('🔌 Apagando el servidor por solicitud del usuario...');
@@ -4169,7 +4185,7 @@ function startBot() {
         }
     });
 
-    app.post('/api/server/restart', (req, res) => {
+    app.post('/api/server/restart', requireLoopbackAdmin, (req, res) => {
         try {
             res.json({ ok: true, message: 'Servidor reiniciándose...' });
             console.log('🔄 Reiniciando el bot por solicitud del usuario...');
@@ -4185,7 +4201,7 @@ function startBot() {
     });
 
     // Endpoint para ejecutar ACTUALIZAR (actualización desde GitHub en Windows y macOS)
-    app.post('/api/server/update', (req, res) => {
+    app.post('/api/server/update', requireLoopbackAdmin, (req, res) => {
         try {
             const { spawn } = require('child_process');
             const fs = require('fs');
@@ -4460,9 +4476,9 @@ function startBot() {
         res.json({ ok: true, nowPlaying: liveCiderNowPlaying });
     });
 
-    // API para obtener configuración
+    // API para obtener configuración (credenciales sensibles siempre enmascaradas)
     app.get('/api/config', (req, res) => {
-        res.json(config);
+        res.json(getMaskedPublicConfig());
     });
 
     // API para guardar configuración
@@ -4475,9 +4491,17 @@ function startBot() {
             const oldEuler = config.eulerApiKey;
             const next = { ...config, ...newConfig };
             if (!next.tiktokUsername) next.tiktokUsername = oldUser;
+            if (next.sessionId !== undefined) {
+                const cleanedSess = String(next.sessionId || '').trim();
+                next.sessionId = cleanedSess.includes('*') ? (oldSession || '') : cleanedSess;
+            }
+            if (next.ttTargetIdc !== undefined) {
+                const cleanedIdc = String(next.ttTargetIdc || '').trim();
+                next.ttTargetIdc = cleanedIdc.includes('*') ? (oldIdc || '') : cleanedIdc;
+            }
             if (next.eulerApiKey !== undefined) {
                 const cleanedEuler = String(next.eulerApiKey || '').trim();
-                next.eulerApiKey = cleanedEuler.includes('***') ? (oldEuler || '') : cleanedEuler;
+                next.eulerApiKey = cleanedEuler.includes('*') ? (oldEuler || '') : cleanedEuler;
             }
             config = next;
 
@@ -4502,7 +4526,7 @@ function startBot() {
                     setTimeout(connectToLive, 1000);
                 }
             }
-            res.json({ success: true, config });
+            res.json({ success: true, config: getMaskedPublicConfig() });
         } catch (e) {
             console.error("Error guardando config:", e);
             res.status(500).json({ error: e.message });
@@ -4562,7 +4586,7 @@ function startBot() {
     });
 
     // API para actualizar la configuración Firebase del perfil activo y reiniciar el bot limpiamente
-    app.post('/api/profile/firebase-config', (req, res) => {
+    app.post('/api/profile/firebase-config', requireLoopbackAdmin, (req, res) => {
         try {
             const rawInput = (req.body && (req.body.firebaseConfig !== undefined ? req.body.firebaseConfig : req.body.rawConfig));
             const cleanFb = parseFirebaseConfigInput(rawInput);
@@ -4709,7 +4733,7 @@ function startBot() {
     });
 
     // API para eliminar un perfil inactivo (ej. duplicados antiguos)
-    app.post('/api/delete-profile', (req, res) => {
+    app.post('/api/delete-profile', requireLoopbackAdmin, (req, res) => {
         try {
             const rawName = (req.body && req.body.profile) ? String(req.body.profile) : '';
             const cleanName = rawName.toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
