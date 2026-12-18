@@ -10846,8 +10846,18 @@ function shouldShowStatsTicker() {
           });
           if (hasApprovedCustomBadge) {
             window.customBadgeUnlockedSet = window.customBadgeUnlockedSet || new Set();
-            userKeys.forEach(k => { if (k) window.customBadgeUnlockedSet.add(k); });
-            window.customBadgeUnlockedSet.add(norm(usuario));
+            window.customBadgeRedemptionUnlockedSet = window.customBadgeRedemptionUnlockedSet || new Set();
+            userKeys.forEach(k => {
+              if (k) {
+                window.customBadgeUnlockedSet.add(k);
+                window.customBadgeRedemptionUnlockedSet.add(k);
+              }
+            });
+            const normUserKey = norm(usuario);
+            if (normUserKey) {
+              window.customBadgeUnlockedSet.add(normUserKey);
+              window.customBadgeRedemptionUnlockedSet.add(normUserKey);
+            }
             try { if (typeof refreshBadgeSelectUI === 'function') refreshBadgeSelectUI(); } catch (_) { }
           }
         } catch (_) { }
@@ -14801,6 +14811,7 @@ function shouldShowStatsTicker() {
       // ===== ESTUDIO DE INSIGNIA PERSONALIZADA =====
       window.customBadgeMap = window.customBadgeMap || {};
       window.customBadgeUnlockedSet = window.customBadgeUnlockedSet || new Set();
+      window.customBadgeRedemptionUnlockedSet = window.customBadgeRedemptionUnlockedSet || new Set();
       try {
         const cachedCb = JSON.parse(localStorage.getItem('customBadgesMap') || '{}');
         if (cachedCb && typeof cachedCb === 'object') window.customBadgeMap = Object.assign(window.customBadgeMap, cachedCb);
@@ -15067,6 +15078,7 @@ function shouldShowStatsTicker() {
         db.collection('selectedBadges').onSnapshot((snap) => {
           const m = {};
           const cbMap = {};
+          const nextUnlocked = new Set(window.customBadgeRedemptionUnlockedSet || []);
           snap.forEach(doc => {
             const d = doc.data();
             const key = String((d && d.name) || doc.id || '').trim().replace(/^@/, '').toLowerCase();
@@ -15076,14 +15088,15 @@ function shouldShowStatsTicker() {
             }
             if (d && d.customBadge && typeof d.customBadge === 'object') {
               cbMap[key] = window.sanitizeCustomBadgeConfig(d.customBadge);
-              window.customBadgeUnlockedSet.add(key);
+              nextUnlocked.add(key);
             }
             if (d && d.hasCustomBadgeUnlocked === true) {
-              window.customBadgeUnlockedSet.add(key);
+              nextUnlocked.add(key);
             }
           });
           window.selectedBadgeMap = m;
           window.customBadgeMap = cbMap;
+          window.customBadgeUnlockedSet = nextUnlocked;
           try {
             localStorage.setItem('selectedBadges', JSON.stringify(m));
             localStorage.setItem('customBadgesMap', JSON.stringify(cbMap));
@@ -15141,6 +15154,7 @@ function shouldShowStatsTicker() {
       (function initCustomBadgeStudio() {
         const modal = document.getElementById('custom-badge-modal');
         if (!modal) return;
+        modal.hidden = true;
         // Mover el modal al root (document.body) para escapar el stacking context de .container
         // y garantizar que siempre quede por encima del botón flotante de bono diario y la barra superior.
         try {
@@ -15337,6 +15351,12 @@ function shouldShowStatsTicker() {
           if (!studioTargetUser) return;
           if (studioDemoMode) {
             showSuccessNotification('✨ Vista previa local (solo demostración).');
+            return;
+          }
+          const isAdminMode = localStorage.getItem('isAdminMode') === 'true' || localStorage.getItem('isAdminAuthenticated') === 'true';
+          if (!window.hasCustomBadgeUnlockedFor(studioTargetUser) && !isAdminMode) {
+            showErrorNotification('Primero canjea "Insignia Personalizada" en Puntos para desbloquear el estudio.');
+            closeModal();
             return;
           }
           const cfg = readFormCfg();
