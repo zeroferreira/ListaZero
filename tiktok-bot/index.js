@@ -2955,15 +2955,78 @@ async function refreshBadgeSets(force = false) {
     }
 }
 
+function invalidateUserEconomyCaches(...rawKeys) {
+    try {
+        for (const raw of rawKeys) {
+            const k = normalizeUserKeyText(raw).replace(/^@/, '');
+            const kRaw = String(raw || '').trim().replace(/^@/, '').toLowerCase();
+            const variants = new Set([k, kRaw].filter(Boolean));
+            for (const v of variants) {
+                userKeyCache.delete(v);
+                userLikeStatsCache.delete(v);
+                knownUserPointsCache.delete(v);
+                pointsCmdRamCache.delete(v);
+                if (global.giftCoinRemainder) global.giftCoinRemainder.delete(v);
+            }
+        }
+    } catch (_) {}
+}
+
 async function refreshUserAliases() {
     const econDb = getEconomyDb();
     if (!econDb) return;
     try {
+        const merged = {};
         const docSnap = await getDoc(doc(econDb, 'systemConfig', 'userAliases'));
         if (docSnap.exists()) {
-            USER_ALIASES_MAP = docSnap.data() || {};
-            console.log(`🔗 Alias de vinculación cargados: ${Object.keys(USER_ALIASES_MAP).length}`);
+            const legacyData = docSnap.data() || {};
+            for (const [k, v] of Object.entries(legacyData)) {
+                const nk = normalizeUserKeyText(k).replace(/^@/, '');
+                const nv = normalizeUserKeyText(v).replace(/^@/, '');
+                if (nk && nv && nk !== nv) merged[nk] = nv;
+            }
         }
+        // Fusionar también la colección userAliases (fuente real-time de la Web y !link)
+        try {
+            if (badgeSets && badgeSets.aliases && badgeSets.aliases.size > 0) {
+                badgeSets.aliases.forEach((toVal, fromKey) => {
+                    const nk = normalizeUserKeyText(fromKey).replace(/^@/, '');
+                    const nv = normalizeUserKeyText(toVal).replace(/^@/, '');
+                    if (nk && nv && nk !== nv) merged[nk] = nv;
+                });
+            } else {
+                const aliasSnap = await getDocs(collection(econDb, 'userAliases'));
+                aliasSnap.forEach((dSnap) => {
+                    const d = dSnap.data ? (dSnap.data() || {}) : {};
+                    const nk = normalizeUserKeyText(dSnap.id || '').replace(/^@/, '');
+                    const nv = normalizeUserKeyText(d.aliasedTo || '').replace(/^@/, '');
+                    if (nk && nv && nk !== nv) merged[nk] = nv;
+                });
+            }
+        } catch (_) {}
+
+        // Si cambió algún alias respecto al mapa previo, invalidar userKeyCache para esos handles
+        const prevMap = USER_ALIASES_MAP || {};
+        const changedKeys = new Set();
+        for (const [k, v] of Object.entries(merged)) {
+            if (prevMap[k] !== v) {
+                changedKeys.add(k);
+                changedKeys.add(v);
+                if (prevMap[k]) changedKeys.add(prevMap[k]);
+            }
+        }
+        for (const [k, v] of Object.entries(prevMap)) {
+            if (!(k in merged)) {
+                changedKeys.add(k);
+                if (v) changedKeys.add(v);
+            }
+        }
+
+        USER_ALIASES_MAP = merged;
+        if (changedKeys.size > 0) {
+            invalidateUserEconomyCaches(...Array.from(changedKeys));
+        }
+        console.log(`🔗 Alias de vinculación cargados (unificados): ${Object.keys(USER_ALIASES_MAP).length}`);
     } catch (e) {
         console.warn('⚠️ Error cargando userAliases:', e.message);
     }
@@ -5953,7 +6016,8 @@ function startBot() {
 
         // ── Otorgar puntos al solicitante ──
         if (u) {
-          const uKey = u.replace(/^@/, '').toLowerCase();
+          const resolvedPlay = await getCanonicalUserKey(u, u);
+          const uKey = normalizeUserKeyText(resolvedPlay.userKey || u).replace(/^@/, '');
           const totalsRef = docFn(db, 'playedSongs', 'userTotals');
           await setDocFn(totalsRef, {
             lastUpdated: serverTimestampFn(),
@@ -5962,11 +6026,13 @@ function startBot() {
           }, { merge: true });
 
           const econDb = getEconomyDb();
-        const statsRef = docFn(econDb, 'userStats', uKey);
+          const statsRef = docFn(econDb, 'userStats', uKey);
           await setDoc(statsRef, {
             totalPoints: increment(25),
             lastUpdated: serverTimestampFn()
           }, { merge: true });
+          pointsCmdRamCache.delete(uKey);
+          knownUserPointsCache.delete(uKey);
 
           console.log(`💰 [Cider Backend] +25 pts para @${uKey} por "${matchedData.cancion}"`);
         }
@@ -6455,12 +6521,19 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
 async function mergeTwoUsers(sourceKey, targetKey) {
     const econDb = getEconomyDb();
     if (!econDb) return;
+    const cleanSource = normalizeUserKeyText(sourceKey).replace(/^@/, '');
+    const cleanTarget = normalizeUserKeyText(targetKey).replace(/^@/, '');
+    // SEGURIDAD CRÍTICA: nunca fusionar ni borrar un documento consigo mismo
+    if (!cleanSource || !cleanTarget || cleanSource === cleanTarget) return;
     try {
-        const srcRef = doc(econDb, 'userStats', sourceKey);
-        const tgtRef = doc(econDb, 'userStats', targetKey);
+        const srcRef = doc(econDb, 'userStats', cleanSource);
+        const tgtRef = doc(econDb, 'userStats', cleanTarget);
         
         const srcSnap = await getDoc(srcRef);
-        if (!srcSnap.exists()) return;
+        if (!srcSnap.exists()) {
+            invalidateUserEconomyCaches(cleanSource, cleanTarget);
+            return;
+        }
         
         const srcData = srcSnap.data() || {};
         const tgtSnap = await getDoc(tgtRef);
@@ -6470,6 +6543,9 @@ async function mergeTwoUsers(sourceKey, targetKey) {
         const srcCoins = Number(srcData.totalCoinsDonated || 0);
         const srcGiftPts = Number(srcData.totalGiftPoints || 0);
         const srcPoints = Number(srcData.totalPoints || 0);
+        const srcCheckInPts = Number(srcData.totalCheckInPoints || 0);
+        const srcManualAdj = Number(srcData.totalManualAdjustment || 0);
+        const srcTtsSpent = Number(srcData.totalTtsSpent || 0);
         const srcQuiereCount = Number(srcData.quiereCount || 0);
         const srcQuiereCoins = Number(srcData.totalQuiereCoins || 0);
         const srcSessionLikes = Number(srcData.sessionLikes || 0);
@@ -6478,6 +6554,12 @@ async function mergeTwoUsers(sourceKey, targetKey) {
         const srcLudoPayout = Number(srcData.totalLudoPayout || 0);
         const srcLudoNet = Number(srcData.totalLudoNet || 0);
         const srcRecentLudo = Array.isArray(srcData.recentLudoSpins) ? srcData.recentLudoSpins : [];
+        const srcCardPlays = Number(srcData.totalCardPlays || 0);
+        const srcCardSpent = Number(srcData.totalCardSpent || 0);
+        const srcCardWon = Number(srcData.totalCardWon || 0);
+        const srcCardNet = Number(srcData.totalCardNet || 0);
+        const srcCardWins = Number(srcData.totalCardWins || 0);
+        const srcRecentCard = Array.isArray(srcData.recentCardPlays) ? srcData.recentCardPlays : [];
         
         if (tgtSnap.exists()) {
             const tgtData = tgtSnap.data() || {};
@@ -6485,8 +6567,8 @@ async function mergeTwoUsers(sourceKey, targetKey) {
             // Combinar todos los campos del destino con el origen
             const updateData = {
                 ...tgtData,
-                tiktokId: srcData.tiktokId || tgtData.tiktokId || sourceKey,
-                displayName: tgtData.displayName || srcData.displayName || targetKey,
+                tiktokId: srcData.tiktokId || tgtData.tiktokId || cleanSource,
+                displayName: tgtData.displayName || srcData.displayName || cleanTarget,
                 lastSeen: serverTimestamp()
             };
             
@@ -6510,6 +6592,33 @@ async function mergeTwoUsers(sourceKey, targetKey) {
             
             updateData.memberLevel = Math.max(Number(srcData.memberLevel || 0), Number(tgtData.memberLevel || 0));
             updateData.gifterLevel = Math.max(Number(srcData.gifterLevel || 0), Number(tgtData.gifterLevel || 0));
+            updateData.bestStreak = Math.max(Number(srcData.bestStreak || 0), Number(tgtData.bestStreak || 0));
+            
+            // Conservar lista de aliases conocidos en el documento principal
+            const mergedAliases = new Set([
+                ...(Array.isArray(tgtData.aliases) ? tgtData.aliases : []),
+                ...(Array.isArray(srcData.aliases) ? srcData.aliases : []),
+                cleanSource
+            ].map(a => normalizeUserKeyText(a).replace(/^@/, '')).filter(a => a && a !== cleanTarget));
+            if (mergedAliases.size > 0) {
+                updateData.aliases = Array.from(mergedAliases);
+            }
+
+            // Fusionar cooldowns de recompensas (conservar fecha más reciente por recompensa)
+            const mergedRedeemedAt = { ...(tgtData.lastRedeemedAt || {}) };
+            if (srcData.lastRedeemedAt && typeof srcData.lastRedeemedAt === 'object') {
+                for (const [rid, tsStr] of Object.entries(srcData.lastRedeemedAt)) {
+                    if (!tsStr) continue;
+                    const prevMs = mergedRedeemedAt[rid] ? new Date(mergedRedeemedAt[rid]).getTime() : 0;
+                    const nextMs = new Date(tsStr).getTime();
+                    if (!prevMs || (Number.isFinite(nextMs) && nextMs > prevMs)) {
+                        mergedRedeemedAt[rid] = tsStr;
+                    }
+                }
+            }
+            if (Object.keys(mergedRedeemedAt).length > 0) updateData.lastRedeemedAt = mergedRedeemedAt;
+            const mergedRedeemedSess = { ...(srcData.lastRedeemedSessionId || {}), ...(tgtData.lastRedeemedSessionId || {}) };
+            if (Object.keys(mergedRedeemedSess).length > 0) updateData.lastRedeemedSessionId = mergedRedeemedSess;
             
             // Fusión aditiva: Sumar los valores acumulados en lugar de tomar el máximo,
             // respetando los valores manuales en la cuenta destino y agregando los nuevos automáticos.
@@ -6519,7 +6628,10 @@ async function mergeTwoUsers(sourceKey, targetKey) {
             updateData.totalGiftPoints = Number(tgtData.totalGiftPoints || 0) + srcGiftPts;
             updateData.totalLikes = Number(tgtData.totalLikes || 0) + srcLikes;
             updateData.totalLikesPoints = Number(tgtData.totalLikesPoints || 0) + srcLikesPts;
-            updateData.totalPoints = Number(tgtData.totalPoints || 0) + srcPoints;
+            updateData.totalCheckInPoints = Number(tgtData.totalCheckInPoints || 0) + srcCheckInPts;
+            updateData.totalManualAdjustment = Number(tgtData.totalManualAdjustment || 0) + srcManualAdj;
+            updateData.totalTtsSpent = Number(tgtData.totalTtsSpent || 0) + srcTtsSpent;
+            updateData.totalPoints = Math.max(0, Number(tgtData.totalPoints || 0) + srcPoints);
             updateData.sessionLikes = Number(tgtData.sessionLikes || 0) + srcSessionLikes;
             updateData.totalLudoSpins = Number(tgtData.totalLudoSpins || 0) + srcLudoSpins;
             updateData.totalLudoBet = Number(tgtData.totalLudoBet || 0) + srcLudoBet;
@@ -6534,6 +6646,25 @@ async function mergeTwoUsers(sourceKey, targetKey) {
                         const k = item.id || `${item.ts || 0}_${item.bet || 0}_${item.payout || 0}`;
                         if (seenSpinIds.has(k)) return false;
                         seenSpinIds.add(k);
+                        return true;
+                    })
+                    .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0))
+                    .slice(0, 30);
+            }
+            updateData.totalCardPlays = Number(tgtData.totalCardPlays || 0) + srcCardPlays;
+            updateData.totalCardSpent = Number(tgtData.totalCardSpent || 0) + srcCardSpent;
+            updateData.totalCardWon = Number(tgtData.totalCardWon || 0) + srcCardWon;
+            updateData.totalCardNet = Number(tgtData.totalCardNet || 0) + srcCardNet;
+            updateData.totalCardWins = Number(tgtData.totalCardWins || 0) + srcCardWins;
+            const tgtRecentCard = Array.isArray(tgtData.recentCardPlays) ? tgtData.recentCardPlays : [];
+            if (srcRecentCard.length > 0 || tgtRecentCard.length > 0) {
+                const seenCardIds = new Set();
+                updateData.recentCardPlays = [...tgtRecentCard, ...srcRecentCard]
+                    .filter(item => {
+                        if (!item || typeof item !== 'object') return false;
+                        const k = item.id || `${item.ts || 0}_${item.guess || 0}_${item.cost || 0}`;
+                        if (seenCardIds.has(k)) return false;
+                        seenCardIds.add(k);
                         return true;
                     })
                     .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0))
@@ -6562,24 +6693,26 @@ async function mergeTwoUsers(sourceKey, targetKey) {
                 };
             }
             
-            console.log(`[AUTO-MERGE] Fusionando estadísticas: @${sourceKey} -> @${targetKey} (Puntos: +${srcPoints}, Quiéreme: +${srcQuiereCount})`);
+            console.log(`[AUTO-MERGE] Fusionando estadísticas: @${cleanSource} -> @${cleanTarget} (Puntos: +${srcPoints}, CardNet: +${srcCardNet}, LudoNet: +${srcLudoNet}, Quiéreme: +${srcQuiereCount})`);
             await setDoc(tgtRef, updateData, { merge: true });
         } else {
             // Si el destino no existe, renombramos/movemos
             const updateData = {
                 ...srcData,
-                tiktokId: srcData.tiktokId || sourceKey,
-                displayName: srcData.displayName || targetKey,
+                tiktokId: srcData.tiktokId || cleanSource,
+                displayName: srcData.displayName || cleanTarget,
+                aliases: Array.from(new Set([...(Array.isArray(srcData.aliases) ? srcData.aliases : []), cleanSource].filter(a => a && a !== cleanTarget))),
                 lastSeen: serverTimestamp()
             };
-            console.log(`[AUTO-MERGE] Creando y migrando a destino: @${sourceKey} -> @${targetKey}`);
+            console.log(`[AUTO-MERGE] Creando y migrando a destino: @${cleanSource} -> @${cleanTarget}`);
             await setDoc(tgtRef, updateData);
         }
         
         await deleteDoc(srcRef);
-        console.log(`[AUTO-MERGE] Documento temporal @${sourceKey} eliminado.`);
+        invalidateUserEconomyCaches(cleanSource, cleanTarget);
+        console.log(`[AUTO-MERGE] Documento temporal @${cleanSource} eliminado y cachés refrescadas.`);
     } catch (e) {
-        console.error(`[AUTO-MERGE] Error fusionando @${sourceKey} -> @${targetKey}:`, e);
+        console.error(`[AUTO-MERGE] Error fusionando @${cleanSource} -> @${cleanTarget}:`, e);
     }
 }
 
@@ -7437,11 +7570,13 @@ function setupListeners() {
                                     console.log(`🗣️ [TTS] @${displayName} no tiene suficientes puntos (${points} < ${cost})`);
                                     canRead = false;
                                 } else {
-                                    // Descontar puntos
+                                    // Descontar puntos y registrar gasto acumulado en TTS (para mantener coherencia con lista.js)
                                     await setDoc(userRef, {
                                         totalPoints: increment(-cost),
+                                        totalTtsSpent: increment(cost),
                                         lastActiveAt: serverTimestamp()
                                     }, { merge: true });
+                                    rememberUserPoints(userKey, Math.max(0, points - cost));
                                     console.log(`🗣️ [TTS] Descontados ${cost} puntos a @${displayName}`);
                                     
                                     await addDoc(collection(db, 'notifications'), {
@@ -7744,36 +7879,54 @@ function setupListeners() {
                     }
 
                     const rawWebUser = linkData.webUser;
-                    // FIX: Normalizar webUser a minúsculas y sin arroba para evitar Ghost Documents
-                    const webUser = String(rawWebUser || '').trim().replace(/^@/, '').toLowerCase();
+                    // Normalización canónica (sin @, minúsculas, sin acentos) alineada con lista.js y getCanonicalUserKey
+                    const webUser = normalizeUserKeyText(String(rawWebUser || '').replace(/^@/, ''));
 
                     if (!webUser || webUser === 'usuario') {
                         console.log(`❌ Intento de vincular con cuenta inválida ("${webUser}"). Abortando.`);
                         return;
                     }
                     
-                    // FIX: Usar userId (uniqueId/handle) en lugar de nickname
-                    const tiktokHandle = userId.replace(/^@/, '').toLowerCase(); 
+                    // Usar userId (uniqueId/handle) normalizado en lugar de nickname
+                    const tiktokHandle = normalizeUserKeyText(String(userId || '').replace(/^@/, ''));
+                    if (!tiktokHandle) {
+                        console.log(`❌ Handle de TikTok vacío al vincular con "${webUser}". Abortando.`);
+                        return;
+                    }
 
-                    const econDb = getEconomyDb();
-                    // 1. Crear el vínculo en systemConfig/userAliases (Compatibilidad Legacy)
-                    await setDoc(doc(econDb, 'systemConfig', 'userAliases'), {
-                        [tiktokHandle]: webUser
-                    }, { merge: true });
+                    // Si el handle de TikTok y el usuario web son distintos, registrar alias y fusionar documentos.
+                    // Si son idénticos (ej. @pepe <-> pepe), NO crear auto-alias ni fusionar/borrar su propio doc.
+                    if (tiktokHandle !== webUser) {
+                        // 1. Crear el vínculo en systemConfig/userAliases (Compatibilidad Legacy)
+                        await setDoc(doc(econDb, 'systemConfig', 'userAliases'), {
+                            [tiktokHandle]: webUser
+                        }, { merge: true });
 
-                    // 1.1 Crear el vínculo en la colección userAliases (Real-time para la Web)
-                    await setDoc(doc(econDb, 'userAliases', tiktokHandle), {
-                        aliasedTo: webUser,
-                        updatedAt: serverTimestamp()
-                    });
-                    
-                    // Actualizar mapa en memoria inmediatamente
-                    USER_ALIASES_MAP[tiktokHandle] = webUser;
+                        // 1.1 Crear el vínculo en la colección userAliases (Real-time para la Web)
+                        await setDoc(doc(econDb, 'userAliases', tiktokHandle), {
+                            aliasedTo: webUser,
+                            updatedAt: serverTimestamp()
+                        });
+                        
+                        // Actualizar mapas en memoria inmediatamente
+                        USER_ALIASES_MAP[tiktokHandle] = webUser;
+                        if (badgeSets && badgeSets.aliases) {
+                            badgeSets.aliases.set(tiktokHandle, webUser);
+                        }
 
-                    // 1.2 MIGRACIÓN AUTOMÁTICA DE DATOS
-                    // Al vincular exitosamente, fusionamos el documento temporal del TikTok handle
-                    // con el documento principal del usuario web.
-                    await mergeTwoUsers(tiktokHandle, webUser);
+                        // Invalidar cachés antes y después de la fusión para evitar escrituras a la cuenta vieja
+                        invalidateUserEconomyCaches(tiktokHandle, webUser, userId, rawWebUser);
+
+                        // 1.2 MIGRACIÓN AUTOMÁTICA DE DATOS
+                        await mergeTwoUsers(tiktokHandle, webUser);
+                    } else {
+                        // Asegurar que la colección userAliases dispare confirmación si la web escucha vínculos
+                        await setDoc(doc(econDb, 'userAliases', tiktokHandle), {
+                            aliasedTo: webUser,
+                            updatedAt: serverTimestamp()
+                        });
+                        invalidateUserEconomyCaches(tiktokHandle, webUser, userId, rawWebUser);
+                    }
 
                     // 2. Marcar en userStats del usuario web para búsqueda reversa rápida
                     try {
@@ -7794,13 +7947,16 @@ function setupListeners() {
                     // 4. Notificar éxito
                     console.log(`✅ ¡VINCULACIÓN EXITOSA! @${tiktokHandle} -> ${webUser}`);
                     
+                    const linkNotif = {
+                        type: 'success',
+                        user: displayName,
+                        message: `✅ Cuenta vinculada con ${webUser}`,
+                        timestamp: serverTimestamp()
+                    };
                     if (db && typeof addDoc === 'function' && typeof collection === 'function') {
-                        await addDoc(collection(db, 'notifications'), {
-                            type: 'success',
-                            user: displayName,
-                            message: `✅ Cuenta vinculada con ${webUser}`,
-                            timestamp: serverTimestamp()
-                        });
+                        await addDoc(collection(db, 'notifications'), linkNotif);
+                    } else if (rtdb) {
+                        mirrorNotificationToRtdb(`link_${Date.now()}`, { type: 'success', user: displayName, message: linkNotif.message });
                     }
                 }
             } catch (e) {

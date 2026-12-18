@@ -730,10 +730,13 @@
 
           firstSync = false;
 
-          // Si el modal de gamificación está abierto, re-suscribir para incluir los nuevos alias
+          // Si el modal de gamificación está abierto, actualizar botón de vínculo y re-suscribir para incluir los nuevos alias
           const modal = document.getElementById('gamification-modal');
           if (modal && !modal.hidden) {
             const u = typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : null;
+            if (u && typeof updateLinkTikTokButtonState === 'function') {
+              try { updateLinkTikTokButtonState(u); } catch (_) { }
+            }
             if (u && typeof subscribeUserStatsPointsForUser === 'function') {
               console.log('Re-subscribing points due to alias update for:', u);
               subscribeUserStatsPointsForUser(u);
@@ -9059,6 +9062,41 @@ function shouldShowStatsTicker() {
         });
       });
 
+      // Helper: obtener handle de TikTok vinculado para un usuario web y actualizar el botón de vínculo
+      function getLinkedTikTokHandleForUser(username) {
+        if (!username) return '';
+        const stripAcc = (s) => String(s || '').trim().replace(/^@/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const normU = stripAcc(username);
+        if (!normU) return '';
+        const map = typeof getUserAliasesCombinedMap === 'function' ? getUserAliasesCombinedMap() : (window.userAliasesMap || {});
+        for (const [tk, wb] of Object.entries(map)) {
+          if (stripAcc(wb) === normU && stripAcc(tk)) {
+            return String(tk).trim().replace(/^@/, '');
+          }
+        }
+        return '';
+      }
+
+      function updateLinkTikTokButtonState(viewedUser) {
+        const btn = linkTikTokBtn || document.getElementById('link-tiktok-btn');
+        if (!btn) return;
+        const me = getCurrentUser();
+        const target = viewedUser || currentSelectedUser || me;
+        const stripAcc = (s) => String(s || '').trim().replace(/^@/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const isMe = Boolean(me && stripAcc(me) !== 'usuario' && (!target || stripAcc(target) === stripAcc(me)));
+        btn.style.display = isMe ? 'inline-block' : 'none';
+        if (isMe) {
+          const linkedHandle = getLinkedTikTokHandleForUser(me);
+          if (linkedHandle) {
+            btn.textContent = `✅ TikTok: @${linkedHandle}`;
+            btn.title = 'Cuenta vinculada. Haz clic si necesitas volver a vincular otra cuenta de TikTok.';
+          } else {
+            btn.textContent = '🔗 Vincular TikTok';
+            btn.title = 'Vincula tu cuenta de TikTok para sumar tus likes, regalos y juegos en un solo saldo.';
+          }
+        }
+      }
+
       // Event listeners para modal de gamificación
       let linkTikTokBtn = null; // Variable global para el botón
 
@@ -9077,11 +9115,8 @@ function shouldShowStatsTicker() {
           }
         }
 
-        // Mostrar botón solo si es MI perfil (no viendo a otro usuario)
-        if (linkTikTokBtn) {
-          const isMe = !currentSelectedUser || currentSelectedUser === getCurrentUser();
-          linkTikTokBtn.style.display = isMe ? 'inline-block' : 'none';
-        }
+        // Mostrar botón solo si es MI perfil (y reflejar si ya está vinculado)
+        updateLinkTikTokButtonState(currentSelectedUser);
 
         // Poblar selector de usuarios
         if (typeof populateUserSelector === 'function') {
@@ -9119,13 +9154,21 @@ function shouldShowStatsTicker() {
         }
 
         try {
+          // Garantizar sesión anónima antes de escribir en pendingLinks (reglas de seguridad Firestore)
+          if (typeof window.ensureAuth === 'function') {
+            await window.ensureAuth();
+          } else if (window.firebase && firebase.auth && !firebase.auth().currentUser) {
+            await firebase.auth().signInAnonymously();
+          }
+
           // Generar código simple: ZR-XXXX
           const code = 'ZR-' + Math.floor(1000 + Math.random() * 9000);
+          const cleanWebUser = String(user).trim().replace(/^@/, '');
 
-          // Guardar en Firestore con expiración (ej. 10 minutos)
+          // Guardar en Firestore con expiración (10 minutos)
           if (window.db) {
             await window.db.collection('pendingLinks').doc(code).set({
-              webUser: user,
+              webUser: cleanWebUser,
               createdAt: firebase.firestore.FieldValue.serverTimestamp(),
               expiresAt: new Date(Date.now() + 10 * 60 * 1000) // 10 min
             });
@@ -9133,7 +9176,7 @@ function shouldShowStatsTicker() {
             // Mostrar instrucciones con estilo
             showMessageModal({
               title: '🔗 Vincular con TikTok',
-              message: `Para unificar tus puntos, ve al chat del Live en TikTok y escribe:\n\n!link ${code}\n\n⚠️ Este código expira en 10 minutos.`
+              message: `Para unificar tus puntos con "${cleanWebUser}", ve al chat del Live en TikTok y escribe:\n\n!link ${code}\n(o !vincular ${code})\n\n⚠️ Este código expira en 10 minutos.`
             });
           } else {
             alert('Error de conexión con base de datos.');
@@ -9513,6 +9556,7 @@ function shouldShowStatsTicker() {
         }
 
         try { renderEarnedBadgesForUser(username); } catch (_) { }
+        try { if (typeof updateLinkTikTokButtonState === 'function') updateLinkTikTokButtonState(username); } catch (_) { }
       }
 
       // Inicializar sistema de gamificación
@@ -10632,6 +10676,7 @@ function shouldShowStatsTicker() {
         let likesPerPoint = 1;
         let giftPoints = 0;
         let totalCoinsDonated = 0;
+        let ttsSpent = 0;
         let ludoSpins = 0;
         let ludoBet = 0;
         let ludoPayout = 0;
@@ -10668,6 +10713,7 @@ function shouldShowStatsTicker() {
             likesCount += lCount;
             giftPoints += Number(statsDoc.totalGiftPoints || 0);
             totalCoinsDonated += Number(statsDoc.totalCoinsDonated || 0);
+            ttsSpent += Math.max(0, Number(statsDoc.totalTtsSpent || 0));
 
             // Acumular estadísticas de Tragamonedas (!zr ludo)
             const docLudoSpins = Math.max(0, Math.floor(Number(statsDoc.totalLudoSpins || 0)));
@@ -10864,9 +10910,9 @@ function shouldShowStatsTicker() {
 
         const earnedTotal = (playedCount * 25) + (isVip ? (playedCount * 40) : 0) + (activeDaysValid * 5) + achievements + streakBonus + top1Bonus + manualBonus + checkInPoints + likesPoints + giftPoints;
 
-        // --- LOGICA DE CANJES + RULETA + TRAGAMONEDAS + CARTA MISTERIOSA ---
-        // Incluye el balance neto real de !zr ludo y !card para compartir la misma verdad matemática con el bot.
-        const predictedNet = earnedTotal + ludoNet + cardNet - redemptionsSpent;
+        // --- LOGICA DE CANJES + RULETA + TRAGAMONEDAS + CARTA MISTERIOSA + TTS ---
+        // Incluye el balance neto real de !zr ludo, !card y gasto TTS para compartir la misma verdad matemática con el bot.
+        const predictedNet = earnedTotal + ludoNet + cardNet - redemptionsSpent - ttsSpent;
 
         // --- COHERENCIA GLOBAL: Usar siempre el cálculo reconstruido como verdad ---
         // Si el historial (playedSongs + requests) dice X, entonces es X.
@@ -10895,7 +10941,8 @@ function shouldShowStatsTicker() {
             const diff = Math.abs(Number(cloudTotal || 0) - displayTotal);
             const isHigher = displayTotal >= Number(cloudTotal || 0);
             if ((diff > 0.1 || !cloudTotal) && isHigher) {
-              const docRef = db.collection('userStats').doc(norm(usuario));
+              const canonicalTarget = (typeof normalizeUserKey === 'function' ? normalizeUserKey(usuario) : norm(usuario)) || norm(usuario);
+              const docRef = db.collection('userStats').doc(canonicalTarget);
               await docRef.set({
                 totalPoints: displayTotal,
                 breakdown: {
@@ -10958,6 +11005,7 @@ function shouldShowStatsTicker() {
           cloudTotal: Math.max(0, Number(cloudTotal || 0)),
           earnedTotal: Math.max(0, Number(earnedTotal || 0)),
           redemptionsSpent: Math.max(0, Number(redemptionsSpent || 0)),
+          ttsSpent: Math.max(0, Number(ttsSpent || 0)),
           rouletteSpent: Math.max(0, Number(rouletteSpent || 0)),
           rouletteSpacesCount: Math.max(0, Number(rouletteSpacesCount || 0)),
           rouletteRedemptions: rouletteRedemptions || [],
@@ -11010,9 +11058,16 @@ function shouldShowStatsTicker() {
           console.error('❌ Error rendering points breakdown (main load):', err);
         }
 
-        const activePanel = document.getElementById('gamification-breakdown');
         const currentUserAtPaint = getCurrentProfileUser();
-        if (!activePanel || !activePanel.classList.contains('active') || String(currentUserAtPaint || '').toLowerCase() !== key) {
+        const sameSelectedUser = String(currentUserAtPaint || '').trim().replace(/^@/, '').toLowerCase() === key.replace(/^@/, '');
+        if (bd && typeof bd.total === 'number' && sameSelectedUser) {
+          const headerPointsEarly = document.getElementById('user-points');
+          if (headerPointsEarly) headerPointsEarly.textContent = String(Number(bd.total || 0));
+          const rewardsPointsEarly = document.getElementById('rewards-user-points');
+          if (rewardsPointsEarly) rewardsPointsEarly.textContent = String(Number(bd.total || 0));
+        }
+        const activePanel = document.getElementById('gamification-breakdown');
+        if (!activePanel || !activePanel.classList.contains('active') || !sameSelectedUser) {
           return;
         }
         const setNum = (id, val) => {
@@ -11044,7 +11099,8 @@ function shouldShowStatsTicker() {
         const cardNetVal = Number(bd.cardNet || 0);
         const achPlus = Number(bd.achievements || 0) + Number(bd.streakBonus || 0) + Number(bd.top1Bonus || 0) + Number(bd.manualBonus || 0) + Number(bd.checkInPoints || 0) + Number(bd.likesPoints || 0) + Number(bd.giftPoints || 0) + Number(bd.adjustment || 0) + (ludoNetVal > 0 ? ludoNetVal : 0) + (cardNetVal > 0 ? cardNetVal : 0);
         setNum('breakdown-achievements', Number(achPlus || 0));
-        const red = -(Math.max(0, Number(bd.redemptionsSpent || 0)) + (ludoNetVal < 0 ? Math.abs(ludoNetVal) : 0) + (cardNetVal < 0 ? Math.abs(cardNetVal) : 0));
+        const ttsSpentVal = Math.max(0, Number(bd.ttsSpent || 0));
+        const red = -(Math.max(0, Number(bd.redemptionsSpent || 0)) + ttsSpentVal + (ludoNetVal < 0 ? Math.abs(ludoNetVal) : 0) + (cardNetVal < 0 ? Math.abs(cardNetVal) : 0));
         setNum('breakdown-streak-residual', String(red));
         setNum('breakdown-total', Number(bd.total || 0));
         bd.playedCount = Number(bd.playedCount || Math.floor(Number(bd.base || 0) / 25));
@@ -11366,6 +11422,10 @@ function shouldShowStatsTicker() {
                 ${rHtml}
               </div>
             `);
+          }
+
+          if (Number(bd.ttsSpent || 0) > 0) {
+            lines.push(`<div class="genre-chip"><span>🗣️ Mensajes con Voz (TTS)</span><span class="pts-val-red">-${Number(bd.ttsSpent || 0)} pts</span></div>`);
           }
 
           if (Number(bd.adjustment || 0) !== 0) {
@@ -12774,22 +12834,21 @@ function shouldShowStatsTicker() {
                 cloudTotalSum = Math.max(cloudTotalSum, Number(accountDocs[0].totalPoints || 0));
               });
 
-              // 3. Actualizar memoria y UI con el total consolidado
+              // 3. Actualizar memoria y UI con la verdad consolidada (evitar parpadeo entre cloudTotal y breakdown)
               const local = getGamificationDataForUser(u) || {};
-              local.points = cloudTotalSum;
               local._cloudSyncedPoints = cloudTotalSum;
+              local.cloudTotal = cloudTotalSum;
 
-              saveGamificationDataForUser(local, u);
-
-              const ptsEl = document.getElementById('user-points');
-              if (ptsEl) ptsEl.textContent = String(cloudTotalSum);
-
-              const rewardsPtsEl = document.getElementById('rewards-user-points');
-              if (rewardsPtsEl) rewardsPtsEl.textContent = String(cloudTotalSum);
-
-              if (window.renderPointsBreakdownForUser) {
-                local.cloudTotal = cloudTotalSum;
+              if (typeof renderPointsBreakdownForUser === 'function') {
+                saveGamificationDataForUser(local, u);
                 renderPointsBreakdownForUser(u, true);
+              } else {
+                local.points = cloudTotalSum;
+                saveGamificationDataForUser(local, u);
+                const ptsEl = document.getElementById('user-points');
+                if (ptsEl) ptsEl.textContent = String(cloudTotalSum);
+                const rewardsPtsEl = document.getElementById('rewards-user-points');
+                if (rewardsPtsEl) rewardsPtsEl.textContent = String(cloudTotalSum);
               }
 
             } catch (e) { console.error('Error en applyBest (suma):', e); }
@@ -15121,6 +15180,7 @@ function shouldShowStatsTicker() {
           select.value = earned.includes(currentSelected) ? currentSelected : (earned.includes(fallback) ? fallback : '');
         }
         try { renderEarnedBadgesForUser(username); } catch (_) { }
+        try { if (typeof updateLinkTikTokButtonState === 'function') updateLinkTikTokButtonState(username); } catch (_) { }
       }
       window.refreshBadgeSelectUI = refreshBadgeSelectUI;
 
@@ -17700,15 +17760,15 @@ function shouldShowStatsTicker() {
         const aliasInput = document.getElementById('alias-input-alias');
         const realInput = document.getElementById('alias-input-real');
 
-        const alias = aliasInput.value.trim().replace(/^@/, '').toLowerCase();
-        const real = realInput.value.trim();
+        const alias = aliasInput.value.trim().replace(/^@/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const real = realInput.value.trim().replace(/^@/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
         if (!alias || !real) {
           alert('Por favor ingresa ambos nombres.');
           return;
         }
 
-        if (alias === real.toLowerCase()) {
+        if (alias === real) {
           alert('El alias y el usuario principal no pueden ser iguales.');
           return;
         }
@@ -17716,13 +17776,20 @@ function shouldShowStatsTicker() {
         if (!confirm(`¿Vincular "${alias}" -> "${real}"? \nLos puntos de "${alias}" se sumarán a "${real}".`)) return;
 
         try {
-          // Actualizar mapa local
+          if (typeof window.ensureAuth === 'function') await window.ensureAuth();
+          // Actualizar ambos mapas locales
           USER_ALIASES_MAP[alias] = real;
+          window.userAliasesMap = window.userAliasesMap || {};
+          window.userAliasesMap[alias] = real;
 
-          // Guardar en Firestore (solo el campo nuevo)
+          // Guardar en AMBAS colecciones de Firestore para mantener 100% sincronizados Web y Bot
           if (window.db) {
             await window.db.collection('systemConfig').doc('userAliases').set({
               [alias]: real
+            }, { merge: true });
+            await window.db.collection('userAliases').doc(alias).set({
+              aliasedTo: real,
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             }, { merge: true });
 
             alert('✅ Usuario vinculado correctamente.');
@@ -17740,11 +17807,14 @@ function shouldShowStatsTicker() {
         if (!confirm(`¿Eliminar vinculación para "${aliasKey}"?`)) return;
 
         try {
+          if (typeof window.ensureAuth === 'function') await window.ensureAuth();
           delete USER_ALIASES_MAP[aliasKey];
+          if (window.userAliasesMap) delete window.userAliasesMap[aliasKey];
           if (window.db) {
             await window.db.collection('systemConfig').doc('userAliases').update({
               [aliasKey]: firebase.firestore.FieldValue.delete()
-            });
+            }).catch(() => { });
+            await window.db.collection('userAliases').doc(aliasKey).delete().catch(() => { });
             renderAdminAliasList();
           }
         } catch (e) {
@@ -17757,7 +17827,8 @@ function shouldShowStatsTicker() {
         const container = document.getElementById('admin-alias-list-container');
         if (!container) return;
 
-        const aliases = Object.keys(USER_ALIASES_MAP).sort();
+        const combinedMap = typeof getUserAliasesCombinedMap === 'function' ? getUserAliasesCombinedMap() : USER_ALIASES_MAP;
+        const aliases = Object.keys(combinedMap).sort();
 
         if (aliases.length === 0) {
           container.innerHTML = '<p style="text-align: center; color: #666; font-size: 12px;">No hay usuarios vinculados.</p>';
@@ -17768,7 +17839,7 @@ function shouldShowStatsTicker() {
         html += '<thead><tr style="text-align:left; color:#aaa; border-bottom:1px solid #444;"><th>Alias (TikTok/Otro)</th><th>Usuario Principal</th><th>Acción</th></tr></thead><tbody>';
 
         aliases.forEach(alias => {
-          const real = USER_ALIASES_MAP[alias];
+          const real = combinedMap[alias];
           html += `
                 <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
                   <td style="padding: 8px; color: #facc15;">@${alias}</td>
