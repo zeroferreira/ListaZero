@@ -5481,29 +5481,32 @@
                                                 type="button"
                                                 className="btn btn-primary"
                                                 style={{ padding: '5px 11px', fontSize: '0.74rem' }}
-                                                onClick={() => {
+                                                onClick={async () => {
                                                     try {
-                                                        if (typeof firebase !== 'undefined' && firebase.firestore) {
-                                                            firebase.firestore().collection('notifications').add({
+                                                        const res = await fetch('/api/overlays/test', {
+                                                            method: 'POST',
+                                                            headers: { 'Content-Type': 'application/json' },
+                                                            body: JSON.stringify({
                                                                 type: 'ludo_spin',
-                                                                isTest: true,
-                                                                user: 'Prueba Zero FM',
-                                                                uniqueId: 'zerofm_test',
                                                                 bet: 60,
-                                                                payout: 1500,
-                                                                netDelta: 1440,
                                                                 multiplier: 25,
+                                                                payout: 1500,
                                                                 tier: 'jackpot',
                                                                 reels: ['zerofm', 'zerofm', 'zerofm'],
-                                                                remainingPoints: 6440,
-                                                                timestamp: firebase.firestore.FieldValue.serverTimestamp()
-                                                            }).catch(() => {});
+                                                                remainingPoints: 6440
+                                                            })
+                                                        });
+                                                        if (res.ok) {
+                                                            triggerSaveBadge(`📡 Jackpot enviado a OBS y TikTok (${activeProfile})`);
+                                                        } else {
+                                                            triggerSaveBadge('❌ Error enviando prueba al bot');
                                                         }
-                                                    } catch (_) {}
-                                                    triggerSaveBadge('📡 Jackpot de prueba enviado a OBS');
+                                                    } catch (_) {
+                                                        triggerSaveBadge('❌ Error de conexión con el bot');
+                                                    }
                                                 }}
                                             >
-                                                📡 Probar en OBS
+                                                📡 Probar en OBS / TikTok
                                             </button>
                                         </div>
                                     </div>
@@ -6439,7 +6442,7 @@
                 });
             };
 
-            const waitForBotRestartAndReload = (expectedProfile, prevConfigHash) => {
+            const waitForBotRestartAndReload = (expectedProfile, prevConfigHash, waitForHashChange = false) => {
                 setIsSwitchingProfile(true);
                 const startedWait = Date.now();
                 const maxWaitMs = 30000;
@@ -6447,10 +6450,9 @@
                     fetch('/api/profile-watch', { cache: 'no-store' })
                         .then(r => (r && r.ok ? r.json() : null))
                         .then(data => {
-                            const profileReady = data && (
-                                (expectedProfile && data.activeProfile === expectedProfile) ||
-                                (prevConfigHash && data.configHash && data.configHash !== prevConfigHash)
-                            );
+                            const hashChanged = Boolean(prevConfigHash && data && data.configHash && data.configHash !== prevConfigHash);
+                            const profileChanged = Boolean(!waitForHashChange && expectedProfile && data && data.activeProfile === expectedProfile);
+                            const profileReady = Boolean(data && (hashChanged || profileChanged));
                             if (profileReady) {
                                 try {
                                     if (typeof BroadcastChannel !== 'undefined') {
@@ -6547,7 +6549,7 @@
                     const data = await res.json();
                     if (res.ok && data.success) {
                         setProfileFirebaseStatus(`✅ Firebase [${data.projectId}] guardado. Reiniciando bot y overlays...`);
-                        waitForBotRestartAndReload(activeProfile, profileConfigHash);
+                        waitForBotRestartAndReload(activeProfile, profileConfigHash, true);
                     } else {
                         setProfileFirebaseStatus(`❌ ${data.error || 'Error guardando configuración de Firebase.'}`);
                     }
@@ -6579,9 +6581,38 @@
                 }
             };
 
-            // Event simulation triggers (por defecto SOLO en vista previa local para NO activar modo prueba en TikTok Live)
+            const handleDeleteProfile = async (profileToDelete) => {
+                const target = String(profileToDelete || '').trim();
+                if (!target) return;
+                if (target === activeProfile) {
+                    alert("No puedes eliminar el perfil activo. Cambia primero a otro perfil.");
+                    return;
+                }
+                if (!confirm(`¿Eliminar el perfil "${target}"? Se borrará su carpeta local de configuración (no borra tus datos de Firebase).`)) {
+                    return;
+                }
+                try {
+                    const res = await fetch('/api/delete-profile', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ profile: target })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                        setProfiles(prev => prev.filter(p => p !== target));
+                        setProfileDetails(prev => prev.filter(d => d.name !== target));
+                        triggerSaveBadge(`🗑️ Perfil ${target} eliminado`);
+                    } else {
+                        alert(data.error || "Error al eliminar el perfil.");
+                    }
+                } catch (e) {
+                    alert("Error de red: " + e.message);
+                }
+            };
+
+            // Event simulation triggers (por defecto SOLO en vista previa local salvo forceLive o toggle 📡 activo)
             const triggerOverlayTest = async (type, customText, userData, opts = {}) => {
-                const shouldBroadcastLive = Boolean(testBroadcastToLive && !(opts && opts.localOnly));
+                const shouldBroadcastLive = Boolean((opts && opts.forceLive) || (testBroadcastToLive && !(opts && opts.localOnly)));
                 if (shouldBroadcastLive) {
                     try {
                         const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
@@ -6606,7 +6637,7 @@
                 let iframeId = 'iframe-alerts';
                 if (type === 'follow') iframeId = 'iframe-alerts-follow';
                 else if (type === 'like') iframeId = 'iframe-alerts-like';
-                else if (type === 'gift_rose' || type === 'gift_lion' || type === 'gift_quiereme' || type === 'gift_ticket') iframeId = 'iframe-alerts-gift';
+                else if (type === 'gift' || type === 'gift_rose' || type === 'gift_lion' || type === 'gift_quiereme' || type === 'gift_ticket') iframeId = 'iframe-alerts-gift';
                 else if (type === 'subscribe') iframeId = 'iframe-alerts-subscribe';
                 else if (type === 'reward') iframeId = 'iframe-alerts-reward';
                 else if (type === 'like_lock_blocked') iframeId = 'iframe-alerts-like';
@@ -6628,6 +6659,7 @@
                         const payloads = {
                             follow: { type: 'follow', user: 'PruebaSeguidor', message: overlays.followsAlertMsg || '¡gracias por seguir el canal! 👤', profilePic: 'https://i.pravatar.cc/100?img=21' },
                             like: { type: 'like', user: 'PruebaLikes', message: (overlays.likesAlertMsg || '¡Envió {likes} likes! ❤️').replace('{likes}', '150'), profilePic: 'https://i.pravatar.cc/100?img=47' },
+                            gift: { type: 'gift', user: 'PruebaRegalo', giftName: 'Rosa', coins: 1, repeatCount: 1, message: (overlays.giftsAlertMsg || '¡Gracias por {repeatCount}x {giftName}! 🎁').replace('{giftName}', 'Rosa').replace('{repeatCount}', '1'), profilePic: 'https://i.pravatar.cc/100?img=12' },
                             gift_rose: { type: 'gift', user: 'PruebaRegalo', giftName: 'Rosa', coins: 1, repeatCount: 1, message: (overlays.giftsAlertMsg || '¡Gracias por {repeatCount}x {giftName}! 🎁').replace('{giftName}', 'Rosa').replace('{repeatCount}', '1'), profilePic: 'https://i.pravatar.cc/100?img=12' },
                             gift_quiereme: { type: 'gift', user: 'PruebaRegalo', giftName: 'Quiéreme', coins: 1, repeatCount: 1, message: (overlays.giftsAlertMsg || '¡Gracias por {repeatCount}x {giftName}! 🎁').replace('{giftName}', 'Quiéreme').replace('{repeatCount}', '1'), profilePic: 'https://i.pravatar.cc/100?img=12' },
                             gift_lion: { type: 'gift', user: 'PruebaRegalo', giftName: 'León', coins: 2999, repeatCount: 1, message: (overlays.giftsAlertMsg || '¡Gracias por {repeatCount}x {giftName}! 🎁').replace('{giftName}', 'León').replace('{repeatCount}', '1'), profilePic: 'https://i.pravatar.cc/100?img=12' },
@@ -6741,7 +6773,11 @@
                     console.error("Dashboard local alert play error:", err);
                 }
 
-                triggerSaveBadge(`🧪 Test [${type}] simulado en vivo`);
+                triggerSaveBadge(
+                    shouldBroadcastLive
+                        ? `📡 Test [${type}] enviado a OBS y TikTok (${activeProfile})`
+                        : `🔒 Vista Previa [${type}] (activa 📡 arriba para enviar a OBS/TikTok)`
+                );
             };
 
             const triggerShareEvent = async () => {
@@ -7981,10 +8017,11 @@
                                                             const det = profileDetails.find(d => d.name === p);
                                                             const tk = det && det.tiktokUsername ? `@${det.tiktokUsername}` : `@${p}`;
                                                             const proj = det && det.projectId ? ` · DB: ${det.projectId}` : '';
-                                                            let label = `👤 ${p} (${tk})${proj}`;
-                                                            if (p === 'gamez' || p === 'videojuegos') label = `🎮 Videojuegos (${tk})${proj}`;
-                                                            else if (p === 'zeroferreira') label = `🎵 Música (${tk})${proj}`;
-                                                            else if (p === 'zer0ferreira') label = `🎵 Música (${tk})${proj}`;
+                                                            const isGamingDb = det && det.projectId === 'zer0-gaming';
+                                                            let label = `${isGamingDb ? '🎮' : '👤'} ${p} (${tk})${proj}`;
+                                                            if (p === 'gamez' || p === 'videojuegos') label = `🎮 Videojuegos [${p}] (${tk})${proj}`;
+                                                            else if (p === 'zer0ferreira') label = `🎵 Música [${p}] (${tk})${proj}`;
+                                                            else if (p === 'zeroferreira') label = `🎵 Música Legacy [${p}] (${tk})${proj}`;
                                                             return <option key={p} value={p}>{label}</option>;
                                                         })}
                                                     </select>
@@ -8007,6 +8044,23 @@
                                                     ➕ Crear Perfil
                                                 </button>
                                             </div>
+                                            {profiles.length > 1 && (
+                                                <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                                                    <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Perfiles inactivos:</span>
+                                                    {profiles.filter(p => p !== activeProfile).map(p => (
+                                                        <button
+                                                            key={`del-${p}`}
+                                                            type="button"
+                                                            disabled={isSwitchingProfile}
+                                                            onClick={() => handleDeleteProfile(p)}
+                                                            style={{ padding: '3px 8px', fontSize: '0.72rem', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.1)', color: '#fca5a5', cursor: 'pointer' }}
+                                                            title={`Eliminar perfil inactivo "${p}"`}
+                                                        >
+                                                            🗑️ {p}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
                                             {isSwitchingProfile && (
                                                 <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(124, 58, 237, 0.18)', border: '1px solid rgba(124, 58, 237, 0.45)', color: '#e9d5ff', fontSize: '0.84rem', fontWeight: '600' }}>
                                                     🔄 Cambiando perfil y reiniciando el bot... El Dashboard y todos los overlays abiertos en OBS/TikTok Live Studio se recargarán automáticamente en unos segundos.
@@ -9326,30 +9380,28 @@
                                                     key={t.mode}
                                                     type="button"
                                                     className="btn btn-secondary"
-                                                    onClick={() => {
+                                                    onClick={async () => {
                                                         const iframe = document.getElementById('iframe-ludo-widget');
                                                         if (iframe && iframe.contentWindow) {
                                                             iframe.contentWindow.postMessage({ action: 'triggerTestLudo', mode: t.mode, bet: t.bet }, '*');
                                                         }
+                                                        const payoutVal = Math.round(t.bet * t.mult);
                                                         try {
-                                                            if (typeof firebase !== 'undefined' && firebase.firestore) {
-                                                                firebase.firestore().collection('notifications').add({
+                                                            await fetch('/api/overlays/test', {
+                                                                method: 'POST',
+                                                                headers: { 'Content-Type': 'application/json' },
+                                                                body: JSON.stringify({
                                                                     type: 'ludo_spin',
-                                                                    isTest: true,
-                                                                    user: 'Prueba Zero FM',
-                                                                    uniqueId: 'zerofm_test',
                                                                     bet: t.bet,
-                                                                    payout: Math.round(t.bet * t.mult),
-                                                                    netDelta: Math.round(t.bet * t.mult) - t.bet,
                                                                     multiplier: t.mult,
+                                                                    payout: payoutVal,
                                                                     tier: t.tier,
                                                                     reels: t.reels,
-                                                                    remainingPoints: 5000 + Math.round(t.bet * t.mult) - t.bet,
-                                                                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
-                                                                }).catch(() => {});
-                                                            }
+                                                                    remainingPoints: 5000 + payoutVal - t.bet
+                                                                })
+                                                            });
                                                         } catch (_) {}
-                                                        triggerSaveBadge(`🎰 Test enviado a OBS (${t.mode})`);
+                                                        triggerSaveBadge(`🎰 Test enviado a OBS y TikTok (${t.mode})`);
                                                     }}
                                                 >
                                                     {t.label}
@@ -18186,7 +18238,7 @@
                                             <button className="btn btn-primary" onClick={() => handleSaveOverlaysConfigOnly('Candado')} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                                 💾 Guardar Cambios
                                             </button>
-                                            <button className="btn btn-red" onClick={() => triggerOverlayTest('like_lock_blocked')} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            <button className="btn btn-red" onClick={() => triggerOverlayTest('like_lock_blocked', undefined, undefined, { forceLive: true })} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                                 🔒 Simular Alerta en OBS
                                             </button>
                                         </div>
@@ -18281,19 +18333,19 @@
                                         </div>
 
                                         <div className="grid-2">
-                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('follow')} style={{ color: '#ec4899', borderColor: '#ec4899', background: 'rgba(236,72,153,0.05)' }}>
+                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('follow', undefined, undefined, { forceLive: true })} style={{ color: '#ec4899', borderColor: '#ec4899', background: 'rgba(236,72,153,0.05)' }}>
                                                 👥 Simular Seguidor
                                             </button>
-                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('like')} style={{ color: '#ff0050', borderColor: '#ff0050', background: 'rgba(255,0,80,0.05)' }}>
+                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('like', undefined, undefined, { forceLive: true })} style={{ color: '#ff0050', borderColor: '#ff0050', background: 'rgba(255,0,80,0.05)' }}>
                                                 ❤️ Simular Likes
                                             </button>
-                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('gift')} style={{ color: '#eab308', borderColor: '#eab308', background: 'rgba(234,179,8,0.05)' }}>
+                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('gift', undefined, undefined, { forceLive: true })} style={{ color: '#eab308', borderColor: '#eab308', background: 'rgba(234,179,8,0.05)' }}>
                                                 🪙 Simular Regalo
                                             </button>
-                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('subscribe')} style={{ color: '#a855f7', borderColor: '#a855f7', background: 'rgba(168,85,247,0.05)' }}>
+                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('subscribe', undefined, undefined, { forceLive: true })} style={{ color: '#a855f7', borderColor: '#a855f7', background: 'rgba(168,85,247,0.05)' }}>
                                                 ⭐ Simular Suscriptor
                                             </button>
-                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('share')} style={{ color: '#10b981', borderColor: '#10b981', background: 'rgba(16,185,129,0.05)', gridColumn: '1 / -1' }}>
+                                            <button className="btn btn-secondary" onClick={() => triggerOverlayTest('share', undefined, undefined, { forceLive: true })} style={{ color: '#10b981', borderColor: '#10b981', background: 'rgba(16,185,129,0.05)', gridColumn: '1 / -1' }}>
                                                 🔁 Simular Compartido
                                             </button>
                                         </div>
@@ -18443,7 +18495,7 @@
                                                 type="button"
                                                 className="btn btn-primary"
                                                 style={{ flex: 1 }}
-                                                onClick={() => triggerOverlayTest('join')}
+                                                onClick={() => triggerOverlayTest('join', undefined, undefined, { forceLive: true })}
                                             >
                                                 🧪 Simular Bienvenida de Prueba
                                             </button>

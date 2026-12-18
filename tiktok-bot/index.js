@@ -889,14 +889,15 @@ if (typeof module !== 'undefined' && module.exports) {
         };
 
         const profilesToEnsure = [
-            { name: 'zer0ferreira', username: 'zer0ferreira', fb: defaultMusicFb, isGaming: false },
-            { name: 'zeroferreira', username: 'zeroferreira', fb: defaultMusicFb, isGaming: false },
-            { name: 'gamez', username: 'game.zer0', fb: defaultGamingFb, isGaming: true }
+            { name: 'zer0ferreira', username: 'zer0ferreira', fb: defaultMusicFb, isGaming: false, createIfMissing: true },
+            { name: 'zeroferreira', username: 'zeroferreira', fb: defaultMusicFb, isGaming: false, createIfMissing: false },
+            { name: 'gamez', username: 'game.zer0', fb: defaultGamingFb, isGaming: true, createIfMissing: true }
         ];
 
         for (const p of profilesToEnsure) {
             const pDir = path.join(PROFILES_DIR, p.name);
             if (!fs.existsSync(pDir)) {
+                if (!p.createIfMissing) continue;
                 fs.mkdirSync(pDir, { recursive: true });
             }
             const pCfg = path.join(pDir, 'config.json');
@@ -915,7 +916,8 @@ if (typeof module !== 'undefined' && module.exports) {
                     const existingFbText = fs.readFileSync(pFb, 'utf8');
                     const missingDbUrl = !/databaseURL\s*:/i.test(existingFbText);
                     const wrongGamingProject = p.isGaming && /zero-strom-web/i.test(existingFbText) && !/zer0-gaming/i.test(existingFbText);
-                    if (wrongGamingProject || missingDbUrl) {
+                    const wrongMusicProject = !p.isGaming && /zer0-gaming/i.test(existingFbText) && !/zero-strom-web/i.test(existingFbText);
+                    if (wrongGamingProject || wrongMusicProject || missingDbUrl) {
                         fs.writeFileSync(pFb, p.fb);
                         console.log(`🔧 [Perfiles] firebase-config.js de [${p.name}] auto-reparado (${p.isGaming ? 'zer0-gaming' : 'zero-strom-web'} + databaseURL).`);
                     }
@@ -4706,6 +4708,33 @@ function startBot() {
         }
     });
 
+    // API para eliminar un perfil inactivo (ej. duplicados antiguos)
+    app.post('/api/delete-profile', (req, res) => {
+        try {
+            const rawName = (req.body && req.body.profile) ? String(req.body.profile) : '';
+            const cleanName = rawName.toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
+            if (!cleanName) {
+                return res.status(400).json({ error: "Debe especificar un perfil válido." });
+            }
+            if (cleanName === activeProfile) {
+                return res.status(400).json({ error: "No puedes eliminar el perfil que está activo en este momento. Cambia primero a otro perfil." });
+            }
+            const dirs = fs.readdirSync(PROFILES_DIR, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+            if (dirs.length <= 1) {
+                return res.status(400).json({ error: "No puedes eliminar el único perfil existente." });
+            }
+            const targetDir = path.join(PROFILES_DIR, cleanName);
+            if (!fs.existsSync(targetDir)) {
+                return res.status(404).json({ error: `El perfil ${cleanName} no existe.` });
+            }
+            fs.rmSync(targetDir, { recursive: true, force: true });
+            console.log(`🗑️ Perfil eliminado: ${cleanName}`);
+            res.json({ success: true, deletedProfile: cleanName });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+
     app.post('/api/test/sr', async (req, res) => {
         try {
             const body = req.body || {};
@@ -5303,19 +5332,25 @@ function startBot() {
 
     // Simular evento de share/follow/gift para tests
     app.post('/api/overlays/test/share', async (req, res) => {
+        const sharePayload = {
+            type: 'share',
+            user: 'TestUser_Share',
+            uniqueId: 'testuser_share',
+            profilePic: `https://i.pravatar.cc/100?img=${Math.floor(Math.random() * 70) + 1}`,
+            message: '¡TestUser_Share compartió el live! 📤',
+            isTest: true,
+            timestamp: serverTimestampFn()
+        };
         try {
-            const randomId = Math.floor(Math.random() * 70) + 1;
-            await addDoc(collectionFn(db, 'notifications'), {
-                type: 'share',
-                user: 'TestUser_Share',
-                uniqueId: 'testuser_share',
-                profilePic: `https://i.pravatar.cc/100?img=${randomId}`,
-                message: '¡TestUser_Share compartió el live! 📤',
-                timestamp: serverTimestampFn()
-            });
+            await addDocFn(collectionFn(db, 'notifications'), sharePayload);
             res.json({ success: true });
         } catch (e) {
-            res.status(500).json({ error: e.message });
+            if (rtdb) {
+                mirrorNotificationToRtdb(`share_test_${Date.now()}`, sharePayload);
+                res.json({ success: true, rtdbOnly: true });
+            } else {
+                res.status(500).json({ error: e.message });
+            }
         }
     });
 
@@ -5361,11 +5396,15 @@ function startBot() {
                 // Ordenar por monto descendente
                 mockList.sort((a, b) => b.totalAmount - a.totalAmount);
 
-                await setDoc(docFn(db, 'globalStats', 'topGifters'), {
+                const topGiftersTestPayload = {
                     list: mockList,
                     testAudit: false,
                     lastUpdate: serverTimestampFn()
-                }, { merge: true });
+                };
+                mirrorOverlayDocToRtdb('globalStats/topGifters', topGiftersTestPayload, false);
+                try {
+                    await setDoc(docFn(db, 'globalStats', 'topGifters'), topGiftersTestPayload, { merge: true });
+                } catch (_) {}
                 // Si hay donadores reales en la sesión en vivo, restaurar automáticamente en 12s para nunca dejar datos falsos en TikTok
                 if (sessionDonations.size > 0) {
                     if (global._topGiftersTestRestoreTimer) clearTimeout(global._topGiftersTestRestoreTimer);
@@ -5400,11 +5439,15 @@ function startBot() {
                 // Ordenar por monto descendente
                 mockList.sort((a, b) => b.totalAmount - a.totalAmount);
 
-                await setDoc(docFn(db, 'globalStats', 'topLikers'), {
+                const topLikersTestPayload = {
                     list: mockList,
                     testAudit: false,
                     lastUpdate: serverTimestampFn()
-                }, { merge: true });
+                };
+                mirrorOverlayDocToRtdb('globalStats/topLikers', topLikersTestPayload, false);
+                try {
+                    await setDoc(docFn(db, 'globalStats', 'topLikers'), topLikersTestPayload, { merge: true });
+                } catch (_) {}
                 // Si hay likers reales en la sesión en vivo, restaurar automáticamente en 12s para nunca dejar datos falsos en TikTok
                 if (sessionLikes.size > 0) {
                     if (global._topLikersTestRestoreTimer) clearTimeout(global._topLikersTestRestoreTimer);
@@ -5577,12 +5620,33 @@ function startBot() {
                 
                 mockData = {
                     type: 'join',
-                    user: (customUser && customUser.user) || roleNames[role] || 'Seguidor Pro 🔥',
+                    user: (customUser && (customUser.user || customUser.nickname)) || roleNames[role] || 'Seguidor Pro 🔥',
                     uniqueId: (customUser && customUser.uniqueId) || (role === 'default' ? 'seguidorpro' : `test_${role}`),
                     profilePic: (customUser && customUser.profilePic) || `https://i.pravatar.cc/100?img=${Math.floor(Math.random() * 70) + 1}`,
                     message: '¡Acaba de entrar al Live! 👋',
                     roles: (customUser && Array.isArray(customUser.roles)) ? customUser.roles : roles,
                     isTest: true,
+                    timestamp: serverTimestampFn()
+                };
+            } else if (type === 'ludo_spin') {
+                const body = req.body || {};
+                const bet = Math.max(10, Math.floor(Number(body.bet) || 60));
+                const mult = Number(body.multiplier !== undefined ? body.multiplier : 25);
+                const payout = body.payout !== undefined ? Math.max(0, Math.floor(Number(body.payout))) : Math.round(bet * mult);
+                const reels = Array.isArray(body.reels) && body.reels.length === 3 ? body.reels : ['zerofm', 'zerofm', 'zerofm'];
+                const tier = String(body.tier || (payout >= bet * 10 ? 'jackpot' : (payout > 0 ? 'pair' : 'lose')));
+                mockData = {
+                    type: 'ludo_spin',
+                    isTest: true,
+                    user: String(body.user || 'Prueba Zero FM'),
+                    uniqueId: 'zerofm_test',
+                    bet,
+                    payout,
+                    netDelta: payout - bet,
+                    multiplier: mult,
+                    tier,
+                    reels,
+                    remainingPoints: Number(body.remainingPoints || 6440),
                     timestamp: serverTimestampFn()
                 };
             } else {
@@ -5591,10 +5655,14 @@ function startBot() {
             }
 
             try {
-                await addDocFn(collectionFn(db, 'notifications'), mockData);
+                const docRef = await addDocFn(collectionFn(db, 'notifications'), mockData);
+                if (type === 'ludo_spin') {
+                    mirrorNotificationToRtdb(docRef && docRef.id, mockData);
+                }
                 res.json({ success: true, message: `Alerta ${type} enviada!` });
             } catch (fsErr) {
                 if (rtdb) {
+                    mirrorNotificationToRtdb(`test_${type}_${Date.now()}`, mockData);
                     console.warn(`⚠️ Firestore falló en alerta de prueba (${fsErr.message}), enviada por RTDB.`);
                     res.json({ success: true, rtdbOnly: true, message: `Alerta ${type} enviada por RTDB!` });
                 } else {
