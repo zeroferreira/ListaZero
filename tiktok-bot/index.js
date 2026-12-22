@@ -502,9 +502,457 @@ const DEFAULT_ECONOMY_REWARDS = [
     { id: 'become_fan', name: 'CONVIÉRTETE EN VIP', description: 'Obtén el estado VIP permanente', cost: 21000, icon: '👑' },
     { id: 'weekly_priority', name: 'PRIORIDAD SEMANAL', description: 'Tus canciones tendrán prioridad por una semana (1 canción)', cost: 6000, icon: '🌟' },
     { id: 'custom_badge', name: 'INSIGNIA PERSONALIZADA', description: 'Crea una insignia personalizada para tu perfil', cost: 12000, icon: '🏆' },
+    { id: 'points_shield_vault', name: 'BÓVEDA DE PROTECCIÓN (180 DÍAS)', description: 'Blinda tus puntos contra inactividad por 180 días y te permite conservar hasta el 65% (máx. 6,000 pts) al cerrar la temporada anual.', cost: 8000, icon: '🛡️', cooldownType: 'none', durationDays: 180 },
     { id: 'roulette_spin_1', name: 'ESPACIO EN RULETA', description: 'Compra 1 espacio extra en la ruleta actual. Válido solo para 1 ruleta (máx. 10 espacios por ruleta).', cost: 75, icon: '🎡', cooldownType: 'none' },
     { id: 'roulette_spin_3', name: '3 ESPACIOS EN RULETA', description: 'Compra 3 espacios extra en la ruleta actual. Válido solo para 1 ruleta (máx. 10 espacios por ruleta).', cost: 200, icon: '🎡', cooldownType: 'none' }
 ];
+
+// --- MOTOR DE TEMPORADAS ANUALES, ESCUDO DE ACTIVIDAD Y BÓVEDA DE PROTECCIÓN ---
+const DEFAULT_SEASON_ECONOMY_CONFIG = {
+    enabled: true,
+    dryRunOnly: true, // Modo Aviso por defecto hasta que el streamer lo active en Enero 2027
+    currentSeasonId: '2027',
+    seasonName: 'Temporada 2027',
+    seasonStart: '2027-01-01',
+    seasonEnd: '2027-12-31',
+    shieldActivationDate: '2027-01-01',
+    inactivityGraceDays: 45,
+    vipInactivityGraceDays: 90,
+    decayPercent: 15,
+    decayIntervalDays: 15,
+    protectedFloorPoints: 100,
+    carryoverNormalPct: 20,
+    carryoverNormalCap: 1500,
+    carryoverVipPct: 35,
+    carryoverVipCap: 3000,
+    vaultCarryoverPct: 65,
+    vaultCarryoverCap: 6000,
+    vaultDurationDays: 180
+};
+let seasonEconomyConfig = { ...DEFAULT_SEASON_ECONOMY_CONFIG };
+
+function normalizeSeasonEconomyConfig(raw = {}) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const clampNum = (v, def, min, max) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return def;
+        return Math.max(min, Math.min(max, Math.round(n)));
+    };
+    const safeDateStr = (v, def) => {
+        const s = String(v || '').trim();
+        return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : def;
+    };
+    const seasonId = String(src.currentSeasonId || DEFAULT_SEASON_ECONOMY_CONFIG.currentSeasonId).trim() || '2027';
+    return {
+        enabled: src.enabled !== false,
+        dryRunOnly: src.dryRunOnly !== undefined ? Boolean(src.dryRunOnly) : true,
+        currentSeasonId: seasonId,
+        seasonName: String(src.seasonName || `Temporada ${seasonId}`).trim(),
+        seasonStart: safeDateStr(src.seasonStart, `${seasonId}-01-01`),
+        seasonEnd: safeDateStr(src.seasonEnd, `${seasonId}-12-31`),
+        shieldActivationDate: safeDateStr(src.shieldActivationDate, '2027-01-01'),
+        inactivityGraceDays: clampNum(src.inactivityGraceDays, 45, 7, 365),
+        vipInactivityGraceDays: clampNum(src.vipInactivityGraceDays, 90, 14, 365),
+        decayPercent: clampNum(src.decayPercent, 15, 1, 90),
+        decayIntervalDays: clampNum(src.decayIntervalDays, 15, 1, 90),
+        protectedFloorPoints: clampNum(src.protectedFloorPoints, 100, 0, 5000),
+        carryoverNormalPct: clampNum(src.carryoverNormalPct, 20, 0, 100),
+        carryoverNormalCap: clampNum(src.carryoverNormalCap, 1500, 0, 50000),
+        carryoverVipPct: clampNum(src.carryoverVipPct, 35, 0, 100),
+        carryoverVipCap: clampNum(src.carryoverVipCap, 3000, 0, 100000),
+        vaultCarryoverPct: clampNum(src.vaultCarryoverPct, 65, 0, 100),
+        vaultCarryoverCap: clampNum(src.vaultCarryoverCap, 6000, 0, 200000),
+        vaultDurationDays: clampNum(src.vaultDurationDays, 180, 15, 730)
+    };
+}
+
+function parseAnyTimestampMs(val) {
+    if (!val) return 0;
+    if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+    if (val instanceof Date) return val.getTime();
+    if (typeof val.toMillis === 'function') {
+        try { return val.toMillis(); } catch (_) { return 0; }
+    }
+    if (typeof val.seconds === 'number') return val.seconds * 1000;
+    if (typeof val === 'string') {
+        const ms = Date.parse(val);
+        return Number.isFinite(ms) ? ms : 0;
+    }
+    return 0;
+}
+
+async function loadSeasonEconomyConfig() {
+    const econDb = getEconomyDb();
+    if (!econDb) return seasonEconomyConfig;
+    try {
+        const snap = await getDocFn(docFn(econDb, 'systemConfig', 'seasonEconomyConfig'));
+        if (snap && snap.exists()) {
+            seasonEconomyConfig = normalizeSeasonEconomyConfig(snap.data() || {});
+        }
+    } catch (e) {
+        console.warn('⚠️ [SeasonEconomy] Error leyendo seasonEconomyConfig:', e && e.message ? e.message : e);
+    }
+    return seasonEconomyConfig;
+}
+
+async function saveSeasonEconomyConfig(patch = {}) {
+    const econDb = getEconomyDb();
+    const next = normalizeSeasonEconomyConfig({ ...seasonEconomyConfig, ...(patch || {}) });
+    seasonEconomyConfig = next;
+    if (econDb) {
+        await setDocFn(docFn(econDb, 'systemConfig', 'seasonEconomyConfig'), {
+            ...next,
+            updatedAt: new Date().toISOString()
+        }, { merge: true });
+    }
+    return next;
+}
+
+function isUserVipOrSuperFanDoc(userData) {
+    if (!userData || typeof userData !== 'object') return false;
+    return Boolean(
+        userData.isVip === true ||
+        userData.isPaidSubscriber === true ||
+        userData.isSuperFan === true ||
+        userData.isSubscriber === true ||
+        (userData.gamification && userData.gamification.stats && userData.gamification.stats.isVip === true)
+    );
+}
+
+function computeUserDecayStatus(userData, cfg, nowMs = Date.now()) {
+    const DAY_MS = 86400000;
+    const totalPoints = Math.max(0, Math.floor(Number((userData && userData.totalPoints) || 0)));
+    const isVip = isUserVipOrSuperFanDoc(userData);
+    const graceDays = isVip ? cfg.vipInactivityGraceDays : cfg.inactivityGraceDays;
+    const activationMs = Date.parse(`${cfg.shieldActivationDate}T00:00:00Z`) || Date.parse('2027-01-01T00:00:00Z');
+    const vaultUntilMs = parseAnyTimestampMs(userData && userData.pointsProtectedUntil);
+    const hasActiveVault = vaultUntilMs > nowMs;
+
+    const latestActivityRaw = Math.max(
+        parseAnyTimestampMs(userData && userData.lastEconomyActivityAt),
+        parseAnyTimestampMs(userData && userData.lastLikeActivity),
+        parseAnyTimestampMs(userData && userData.lastActiveAt),
+        parseAnyTimestampMs(userData && userData.lastCheckIn),
+        parseAnyTimestampMs(userData && userData.lastUpdated),
+        parseAnyTimestampMs(userData && userData.updatedAt)
+    );
+    const effectiveBaseMs = Math.max(activationMs, latestActivityRaw || activationMs);
+
+    if (hasActiveVault) {
+        return {
+            status: 'vault',
+            isVip,
+            hasActiveVault: true,
+            totalPoints,
+            inactiveDays: 0,
+            daysRemaining: Math.ceil((vaultUntilMs - nowMs) / DAY_MS),
+            protectedUntilIso: new Date(vaultUntilMs).toISOString(),
+            pointsToDeduct: 0
+        };
+    }
+
+    if (nowMs < activationMs) {
+        return {
+            status: 'preseason',
+            isVip,
+            hasActiveVault: false,
+            totalPoints,
+            inactiveDays: 0,
+            daysRemaining: Math.ceil((activationMs + graceDays * DAY_MS - nowMs) / DAY_MS),
+            protectedUntilIso: new Date(activationMs + graceDays * DAY_MS).toISOString(),
+            pointsToDeduct: 0
+        };
+    }
+
+    const inactiveDays = Math.max(0, Math.floor((nowMs - effectiveBaseMs) / DAY_MS));
+    const protectedUntilMs = effectiveBaseMs + graceDays * DAY_MS;
+
+    if (totalPoints <= cfg.protectedFloorPoints || inactiveDays <= graceDays) {
+        return {
+            status: totalPoints <= cfg.protectedFloorPoints ? 'floor_protected' : 'active',
+            isVip,
+            hasActiveVault: false,
+            totalPoints,
+            inactiveDays,
+            daysRemaining: Math.max(0, Math.ceil((protectedUntilMs - nowMs) / DAY_MS)),
+            protectedUntilIso: new Date(protectedUntilMs).toISOString(),
+            pointsToDeduct: 0
+        };
+    }
+
+    const lastDecayMs = parseAnyTimestampMs(userData && userData.lastDecayAppliedAt);
+    const intervalMs = cfg.decayIntervalDays * DAY_MS;
+    const eligibleSinceMs = Math.max(protectedUntilMs, lastDecayMs);
+    if (lastDecayMs > effectiveBaseMs && (nowMs - lastDecayMs) < intervalMs) {
+        return {
+            status: 'decay_cooldown',
+            isVip,
+            hasActiveVault: false,
+            totalPoints,
+            inactiveDays,
+            daysRemaining: 0,
+            protectedUntilIso: new Date(protectedUntilMs).toISOString(),
+            pointsToDeduct: 0
+        };
+    }
+
+    const maxDeductible = Math.max(0, totalPoints - cfg.protectedFloorPoints);
+    const rawDeduct = Math.max(1, Math.round(totalPoints * (cfg.decayPercent / 100)));
+    const pointsToDeduct = Math.min(maxDeductible, rawDeduct);
+
+    return {
+        status: 'decay_due',
+        isVip,
+        hasActiveVault: false,
+        totalPoints,
+        inactiveDays,
+        daysRemaining: 0,
+        protectedUntilIso: new Date(protectedUntilMs).toISOString(),
+        eligibleSinceIso: new Date(eligibleSinceMs).toISOString(),
+        pointsToDeduct
+    };
+}
+
+async function runInactivityDecaySweep({ apply = false } = {}) {
+    const econDb = getEconomyDb();
+    if (!econDb) throw new Error('Cartera compartida no inicializada.');
+    const cfg = await loadSeasonEconomyConfig();
+    const nowMs = Date.now();
+    const snap = await getDocs(collection(econDb, 'userStats'));
+    const affected = [];
+    let totalPointsWouldDeduct = 0;
+    let vaultProtectedCount = 0;
+    let activeCount = 0;
+
+    snap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        const st = computeUserDecayStatus(d, cfg, nowMs);
+        if (st.hasActiveVault) vaultProtectedCount++;
+        else if (st.status === 'active' || st.status === 'preseason' || st.status === 'floor_protected') activeCount++;
+        if (st.pointsToDeduct > 0) {
+            totalPointsWouldDeduct += st.pointsToDeduct;
+            affected.push({
+                id: docSnap.id,
+                displayName: String(d.displayName || docSnap.id),
+                isVip: st.isVip,
+                inactiveDays: st.inactiveDays,
+                currentPoints: st.totalPoints,
+                pointsToDeduct: st.pointsToDeduct,
+                newPoints: Math.max(cfg.protectedFloorPoints, st.totalPoints - st.pointsToDeduct)
+            });
+        }
+    });
+
+    affected.sort((a, b) => b.pointsToDeduct - a.pointsToDeduct);
+
+    const canActuallyApply = Boolean(apply && cfg.enabled && !cfg.dryRunOnly && nowMs >= (Date.parse(`${cfg.shieldActivationDate}T00:00:00Z`) || 0));
+    let appliedCount = 0;
+    if (canActuallyApply && affected.length > 0) {
+        const CHUNK = 400;
+        for (let i = 0; i < affected.length; i += CHUNK) {
+            const slice = affected.slice(i, i + CHUNK);
+            const batch = writeBatch(econDb);
+            slice.forEach((item) => {
+                batch.set(docFn(econDb, 'userStats', item.id), {
+                    totalPoints: increment(-item.pointsToDeduct),
+                    totalInactivityDecay: increment(item.pointsToDeduct),
+                    lastDecayAppliedAt: serverTimestampFn()
+                }, { merge: true });
+            });
+            await batch.commit();
+            appliedCount += slice.length;
+        }
+        console.log(`⏳ [SeasonEconomy] Barrido de inactividad aplicado: ${appliedCount} usuarios (-${totalPointsWouldDeduct} pts totales).`);
+    }
+
+    return {
+        ok: true,
+        applied: canActuallyApply,
+        dryRunOnly: cfg.dryRunOnly,
+        config: cfg,
+        totalUsersScanned: snap.size,
+        activeCount,
+        vaultProtectedCount,
+        affectedCount: affected.length,
+        appliedCount,
+        totalPointsWouldDeduct,
+        preview: affected.slice(0, 50)
+    };
+}
+
+function computeSeasonTierBadge(seasonId, points, rank) {
+    if (rank > 0 && rank <= 3) return { id: `season_${seasonId}_legend`, label: `🏆 Leyenda T${seasonId}`, tier: 'legend' };
+    if (points >= 3000 || (rank > 0 && rank <= 10)) return { id: `season_${seasonId}_gold`, label: `🥇 Oro T${seasonId}`, tier: 'gold' };
+    if (points >= 500) return { id: `season_${seasonId}_silver`, label: `🥈 Plata T${seasonId}`, tier: 'silver' };
+    return { id: `season_${seasonId}_bronze`, label: `🥉 Bronce T${seasonId}`, tier: 'bronze' };
+}
+
+async function computeSeasonRolloverPlan(cfgOverride = null) {
+    const econDb = getEconomyDb();
+    if (!econDb) throw new Error('Cartera compartida no inicializada.');
+    const cfg = cfgOverride ? normalizeSeasonEconomyConfig(cfgOverride) : await loadSeasonEconomyConfig();
+    const nowMs = Date.now();
+    const archiveRef = docFn(econDb, 'seasonArchives', cfg.currentSeasonId);
+    const archiveSnap = await getDocFn(archiveRef);
+    const alreadyClosed = Boolean(archiveSnap && archiveSnap.exists());
+
+    const snap = await getDocs(collection(econDb, 'userStats'));
+    const allUsers = [];
+    snap.forEach((docSnap) => {
+        const d = docSnap.data() || {};
+        const pts = Math.max(0, Math.floor(Number(d.totalPoints || 0)));
+        if (pts <= 0) return;
+        const isVip = isUserVipOrSuperFanDoc(d);
+        const vaultUntilMs = parseAnyTimestampMs(d.pointsProtectedUntil);
+        const hasVault = vaultUntilMs > nowMs || String(d.seasonShieldId || '') === cfg.currentSeasonId;
+
+        let carryover = pts;
+        let rule = 'floor';
+        if (pts > cfg.protectedFloorPoints) {
+            if (hasVault) {
+                carryover = Math.min(cfg.vaultCarryoverCap, Math.max(cfg.protectedFloorPoints, Math.round(pts * (cfg.vaultCarryoverPct / 100))));
+                rule = 'vault';
+            } else if (isVip) {
+                carryover = Math.min(cfg.carryoverVipCap, Math.max(cfg.protectedFloorPoints, Math.round(pts * (cfg.carryoverVipPct / 100))));
+                rule = 'vip';
+            } else {
+                carryover = Math.min(cfg.carryoverNormalCap, Math.max(cfg.protectedFloorPoints, Math.round(pts * (cfg.carryoverNormalPct / 100))));
+                rule = 'normal';
+            }
+        }
+        carryover = Math.min(pts, carryover);
+        allUsers.push({
+            id: docSnap.id,
+            displayName: String(d.displayName || docSnap.id),
+            isVip,
+            hasVault,
+            rule,
+            currentPoints: pts,
+            carryoverPoints: carryover,
+            pointsBurned: Math.max(0, pts - carryover),
+            existingBadges: Array.isArray(d.seasonBadges) ? d.seasonBadges : []
+        });
+    });
+
+    allUsers.sort((a, b) => b.currentPoints - a.currentPoints);
+    allUsers.forEach((u, idx) => {
+        u.rank = idx + 1;
+        u.badge = computeSeasonTierBadge(cfg.currentSeasonId, u.currentPoints, u.rank);
+    });
+
+    const totalCurrentPoints = allUsers.reduce((s, u) => s + u.currentPoints, 0);
+    const totalCarryoverPoints = allUsers.reduce((s, u) => s + u.carryoverPoints, 0);
+    const nextYearNum = (parseInt(cfg.currentSeasonId, 10) || 2027) + 1;
+
+    return {
+        ok: true,
+        alreadyClosed,
+        seasonId: cfg.currentSeasonId,
+        seasonName: cfg.seasonName,
+        nextSeasonId: String(nextYearNum),
+        config: cfg,
+        usersAffected: allUsers.length,
+        vaultUsersCount: allUsers.filter(u => u.hasVault).length,
+        vipUsersCount: allUsers.filter(u => u.isVip && !u.hasVault).length,
+        totalCurrentPoints,
+        totalCarryoverPoints,
+        totalPointsCleared: Math.max(0, totalCurrentPoints - totalCarryoverPoints),
+        hallOfFame: allUsers.slice(0, 10).map(u => ({
+            rank: u.rank,
+            id: u.id,
+            displayName: u.displayName,
+            finalPoints: u.currentPoints,
+            carryoverPoints: u.carryoverPoints,
+            rule: u.rule,
+            badge: u.badge
+        })),
+        users: allUsers
+    };
+}
+
+async function executeSeasonRollover() {
+    const econDb = getEconomyDb();
+    if (!econDb) throw new Error('Cartera compartida no inicializada.');
+    const plan = await computeSeasonRolloverPlan();
+    if (plan.alreadyClosed) {
+        throw new Error(`La ${plan.seasonName} (${plan.seasonId}) ya fue cerrada anteriormente.`);
+    }
+
+    const closedAtIso = new Date().toISOString();
+    const CHUNK = 400;
+    for (let i = 0; i < plan.users.length; i += CHUNK) {
+        const slice = plan.users.slice(i, i + CHUNK);
+        const batch = writeBatch(econDb);
+        slice.forEach((u) => {
+            const nextBadges = Array.from(new Set([...(u.existingBadges || []), u.badge.id]));
+            batch.set(docFn(econDb, 'userStats', u.id), {
+                totalPoints: u.carryoverPoints,
+                totalInactivityDecay: 0,
+                seasonShieldId: '',
+                seasonBadges: nextBadges,
+                lastEconomyActivityAt: serverTimestampFn(),
+                [`seasonHistory.${plan.seasonId}`]: {
+                    seasonId: plan.seasonId,
+                    seasonName: plan.seasonName,
+                    finalPoints: u.currentPoints,
+                    carryoverPoints: u.carryoverPoints,
+                    rank: u.rank,
+                    rule: u.rule,
+                    badgeId: u.badge.id,
+                    badgeLabel: u.badge.label,
+                    closedAt: closedAtIso
+                }
+            }, { merge: true });
+        });
+        await batch.commit();
+    }
+
+    await setDocFn(docFn(econDb, 'seasonArchives', plan.seasonId), {
+        seasonId: plan.seasonId,
+        seasonName: plan.seasonName,
+        closedAt: closedAtIso,
+        usersAffected: plan.usersAffected,
+        totalCurrentPoints: plan.totalCurrentPoints,
+        totalCarryoverPoints: plan.totalCarryoverPoints,
+        totalPointsCleared: plan.totalPointsCleared,
+        hallOfFame: plan.hallOfFame
+    }, { merge: true });
+
+    const nextCfg = await saveSeasonEconomyConfig({
+        currentSeasonId: plan.nextSeasonId,
+        seasonName: `Temporada ${plan.nextSeasonId}`,
+        seasonStart: `${plan.nextSeasonId}-01-01`,
+        seasonEnd: `${plan.nextSeasonId}-12-31`,
+        shieldActivationDate: `${plan.nextSeasonId}-01-01`
+    });
+
+    console.log(`🏆 [SeasonEconomy] ${plan.seasonName} cerrada con éxito (${plan.usersAffected} usuarios). Nueva temporada activa: ${nextCfg.seasonName}.`);
+    return {
+        ok: true,
+        closedSeasonId: plan.seasonId,
+        usersAffected: plan.usersAffected,
+        hallOfFame: plan.hallOfFame,
+        nextConfig: nextCfg
+    };
+}
+
+let seasonDecayDailyTimer = null;
+function startSeasonEconomyScheduler() {
+    if (seasonDecayDailyTimer) clearInterval(seasonDecayDailyTimer);
+    loadSeasonEconomyConfig().catch(() => {});
+    // Revisión diaria segura (solo actúa si enabled=true, dryRunOnly=false y fecha >= shieldActivationDate)
+    seasonDecayDailyTimer = setInterval(async () => {
+        try {
+            const cfg = await loadSeasonEconomyConfig();
+            if (!cfg.enabled || cfg.dryRunOnly) return;
+            const actMs = Date.parse(`${cfg.shieldActivationDate}T00:00:00Z`) || 0;
+            if (Date.now() < actMs) return;
+            await runInactivityDecaySweep({ apply: true });
+        } catch (e) {
+            console.warn('⚠️ [SeasonEconomy] Error en barrido diario:', e && e.message ? e.message : e);
+        }
+    }, 24 * 60 * 60 * 1000);
+}
 
 async function ensureProfileEconomyDocsOnBoot() {
     if (!db) return;
@@ -2128,6 +2576,7 @@ async function handleMysteryCardGuess({ userId, displayName, profilePic, rawGues
             totalCardWon: increment(prize),
             totalCardNet: increment(netDelta),
             recentCardPlays: nextRecent,
+            lastEconomyActivityAt: serverTimestamp(),
             lastActiveAt: serverTimestamp(),
             updatedAt: serverTimestamp()
         };
@@ -3697,6 +4146,7 @@ function startBot() {
             console.log("⏰ Firebase autenticado. Cargando temporizador de Firestore...");
             await loadTimerFromFirestore();
             await ensureProfileEconomyDocsOnBoot();
+            startSeasonEconomyScheduler();
             await updateBotActiveHeartbeat();
             await seedOverlaysToRtdbOnBoot();
         }).catch((err) => {
@@ -4785,6 +5235,59 @@ function startBot() {
         } catch (e) {
             console.error("Error guardando config:", e);
             res.status(500).json({ error: e.message });
+        }
+    });
+
+    // --- API TEMPORADAS ANUALES Y ESCUDO DE ACTIVIDAD ---
+    app.get('/api/economy/season-config', async (req, res) => {
+        try {
+            const cfg = await loadSeasonEconomyConfig();
+            res.json({ ok: true, config: cfg });
+        } catch (e) {
+            res.status(500).json({ ok: false, error: e.message });
+        }
+    });
+
+    app.post('/api/economy/season-config', async (req, res) => {
+        try {
+            const saved = await saveSeasonEconomyConfig(req.body || {});
+            res.json({ ok: true, config: saved });
+        } catch (e) {
+            res.status(500).json({ ok: false, error: e.message });
+        }
+    });
+
+    app.post('/api/economy/decay-preview', async (req, res) => {
+        try {
+            const shouldApply = Boolean(req.body && req.body.apply === true);
+            const result = await runInactivityDecaySweep({ apply: shouldApply });
+            res.json(result);
+        } catch (e) {
+            res.status(500).json({ ok: false, error: e.message });
+        }
+    });
+
+    app.post('/api/economy/season-close-preview', async (req, res) => {
+        try {
+            const plan = await computeSeasonRolloverPlan(req.body && req.body.config ? req.body.config : null);
+            res.json({
+                ...plan,
+                users: plan.users.slice(0, 50)
+            });
+        } catch (e) {
+            res.status(500).json({ ok: false, error: e.message });
+        }
+    });
+
+    app.post('/api/economy/season-close', async (req, res) => {
+        try {
+            if (!req.body || req.body.confirmSeasonId !== seasonEconomyConfig.currentSeasonId) {
+                return res.status(400).json({ ok: false, error: `Confirmación inválida. Envía confirmSeasonId="${seasonEconomyConfig.currentSeasonId}".` });
+            }
+            const result = await executeSeasonRollover();
+            res.json(result);
+        } catch (e) {
+            res.status(500).json({ ok: false, error: e.message });
         }
     });
 
@@ -6222,6 +6725,7 @@ function startBot() {
           const statsRef = docFn(econDb, 'userStats', uKey);
           await setDoc(statsRef, {
             totalPoints: increment(25),
+            lastEconomyActivityAt: serverTimestampFn(),
             lastUpdated: serverTimestampFn()
           }, { merge: true });
           pointsCmdRamCache.delete(uKey);
@@ -7768,6 +8272,7 @@ function setupListeners() {
                                     const ttsPayload = {
                                         totalPoints: increment(-cost),
                                         totalTtsSpent: increment(cost),
+                                        lastEconomyActivityAt: serverTimestamp(),
                                         lastActiveAt: serverTimestamp()
                                     };
                                     if (isGamingEconomyOrigin()) {
@@ -8477,6 +8982,7 @@ function setupListeners() {
                     // b) Descuento atómico con increment() en userStats/<userKey> (no pisa likes/regalos concurrentes)
                     const ticketUserPayload = {
                         totalPoints: increment(-nextCost),
+                        lastEconomyActivityAt: serverTimestamp(),
                         lastActiveAt: serverTimestamp(),
                         updatedAt: serverTimestamp()
                     };
@@ -8702,6 +9208,7 @@ function setupListeners() {
                             totalLudoPayout: increment(result.payout),
                             totalLudoNet: increment(result.netDelta),
                             recentLudoSpins: nextRecentSpins,
+                            lastEconomyActivityAt: serverTimestamp(),
                             lastActiveAt: serverTimestamp(),
                             updatedAt: serverTimestamp()
                         };
@@ -9228,6 +9735,7 @@ function setupListeners() {
                 
                 const giftUpdateData = {
                     totalCoinsDonated: increment(totalCoinsFromDelta),
+                    lastEconomyActivityAt: serverTimestamp(),
                     lastActiveAt: serverTimestamp(),
                     displayName: displayName
                 };
@@ -10028,6 +10536,7 @@ likeFlushInterval = setInterval(async () => {
             const updateData = {
                 totalLikes: increment(totalLikesInBatch),
                 likePointsRemainder: nextLikeRemainder,
+                lastEconomyActivityAt: serverTimestamp(),
                 lastLikeActivity: serverTimestamp(),
                 displayName: finalName,
                 likesPerPoint: LIKES_PER_POINT 

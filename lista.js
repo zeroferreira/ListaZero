@@ -7841,6 +7841,7 @@ function shouldShowStatsTicker() {
                   batch.set(userRef, {
                     totalCheckInPoints: firebase.firestore.FieldValue.increment(points),
                     lastCheckIn: firebase.firestore.FieldValue.serverTimestamp(),
+                    lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
                     totalPoints: firebase.firestore.FieldValue.increment(points)
                   }, { merge: true });
 
@@ -9708,6 +9709,76 @@ function shouldShowStatsTicker() {
         try { renderEarnedBadgesForUser(username); } catch (_) { }
         try { if (typeof updateLinkTikTokButtonState === 'function') updateLinkTikTokButtonState(username); } catch (_) { }
         try { if (typeof renderMergedAccountsNote === 'function') renderMergedAccountsNote(username, data); } catch (_) { }
+        try { if (typeof renderSeasonShieldNote === 'function') renderSeasonShieldNote(username, data); } catch (_) { }
+      }
+
+      function parseSeasonTsMs(val) {
+        if (!val) return 0;
+        if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+        if (val instanceof Date) return val.getTime();
+        if (typeof val.toMillis === 'function') { try { return val.toMillis(); } catch (_) { return 0; } }
+        if (typeof val.seconds === 'number') return val.seconds * 1000;
+        if (typeof val === 'string') { const ms = Date.parse(val); return Number.isFinite(ms) ? ms : 0; }
+        return 0;
+      }
+
+      function renderSeasonShieldNote(username, profileOrBd = null) {
+        const el = document.getElementById('user-season-shield-note');
+        if (!el) return;
+        if (!username) { el.hidden = true; return; }
+        const nowMs = Date.now();
+        const DAY_MS = 86400000;
+        const seasonStartMs = Date.parse('2027-01-01T00:00:00Z');
+        const d = (profileOrBd && typeof profileOrBd === 'object') ? profileOrBd : {};
+        const isVip = Boolean(d.isVip || d.isPaidSubscriber || d.isSuperFan || (d.stats && d.stats.isVip));
+        const graceDays = isVip ? 90 : 45;
+        const vaultUntilMs = parseSeasonTsMs(d.pointsProtectedUntil);
+        const lastActMs = Math.max(
+          parseSeasonTsMs(d.lastEconomyActivityAt),
+          parseSeasonTsMs(d.lastLikeActivity),
+          parseSeasonTsMs(d.lastActiveAt),
+          parseSeasonTsMs(d.lastCheckIn),
+          parseSeasonTsMs(d.lastUpdated)
+        );
+        const badges = Array.isArray(d.seasonBadges) ? d.seasonBadges : [];
+        const fmtDate = (ms) => {
+          try { return new Date(ms).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }); }
+          catch (_) { return ''; }
+        };
+
+        el.classList.remove('is-vault', 'is-warn');
+        let html = '';
+        if (vaultUntilMs > nowMs) {
+          el.classList.add('is-vault');
+          html = `🛡️ Bóveda Activa · Blindado hasta ${fmtDate(vaultUntilMs)}`;
+        } else if (nowMs < seasonStartMs) {
+          html = `🗓️ Temporada 2027 · 🛡️ Escudo ${graceDays}d ${isVip ? '(VIP)' : ''} inicia 1 ene`;
+        } else {
+          const baseMs = Math.max(seasonStartMs, lastActMs || seasonStartMs);
+          const untilMs = baseMs + graceDays * DAY_MS;
+          const daysLeft = Math.max(0, Math.ceil((untilMs - nowMs) / DAY_MS));
+          if (daysLeft <= 10) {
+            el.classList.add('is-warn');
+            html = daysLeft > 0
+              ? `⏳ Escudo: ${daysLeft}d restantes · Pásate antes del ${fmtDate(untilMs)}`
+              : `⏳ Cuenta inactiva · Haz 1 like o check-in para reactivar tu Escudo`;
+          } else {
+            html = `🗓️ Temporada 2027 · 🛡️ Escudo activo (${daysLeft}d${isVip ? ' VIP' : ''})`;
+          }
+        }
+
+        if (badges.length > 0) {
+          const badgeHtml = badges.slice(0, 3).map(b => {
+            const label = String(b).replace(/^season_(\d+)_/, '🏆 T$1 ').replace(/legend/i, 'Leyenda').replace(/gold/i, 'Oro').replace(/silver/i, 'Plata').replace(/bronze/i, 'Bronce');
+            return `<span class="season-badge-chip">${label}</span>`;
+          }).join('');
+          html += ` ${badgeHtml}`;
+        }
+
+        el.innerHTML = html;
+        el.title = 'Clic para ver las reglas de Temporada 2027 y Escudo de Actividad';
+        el.onclick = () => { if (typeof window.openSeason2027Notice === 'function') window.openSeason2027Notice(); };
+        el.hidden = false;
       }
 
       // Inicializar sistema de gamificación
@@ -10853,6 +10924,11 @@ function shouldShowStatsTicker() {
         let gamezRouletteSpent = 0;
         let gamezTtsSpent = 0;
         let gamezPointsNet = 0;
+        let pointsProtectedUntilMs = 0;
+        let seasonShieldId = '';
+        let lastEconomyActivityMs = 0;
+        let totalInactivityDecay = 0;
+        const seasonBadgesSet = new Set();
         const fusedDetails = {};
         const discoveredTiktokIds = new Set();
         const seenStatsDocKeys = new Set();
@@ -10892,6 +10968,22 @@ function shouldShowStatsTicker() {
             gamezRouletteSpent += Math.max(0, Math.floor(Number(statsDoc.gamezRouletteSpent || 0)));
             gamezTtsSpent += Math.max(0, Math.floor(Number(statsDoc.gamezTtsSpent || 0)));
             gamezPointsNet += Number.isFinite(Number(statsDoc.gamezPointsNet)) ? Math.round(Number(statsDoc.gamezPointsNet)) : 0;
+
+            const docVaultMs = parseSeasonTsMs(statsDoc.pointsProtectedUntil);
+            if (docVaultMs > pointsProtectedUntilMs) pointsProtectedUntilMs = docVaultMs;
+            if (statsDoc.seasonShieldId && !seasonShieldId) seasonShieldId = String(statsDoc.seasonShieldId);
+            const docActMs = Math.max(
+              parseSeasonTsMs(statsDoc.lastEconomyActivityAt),
+              parseSeasonTsMs(statsDoc.lastLikeActivity),
+              parseSeasonTsMs(statsDoc.lastActiveAt),
+              parseSeasonTsMs(statsDoc.lastCheckIn),
+              parseSeasonTsMs(statsDoc.lastUpdated)
+            );
+            if (docActMs > lastEconomyActivityMs) lastEconomyActivityMs = docActMs;
+            totalInactivityDecay += Math.max(0, Math.floor(Number(statsDoc.totalInactivityDecay || 0)));
+            if (Array.isArray(statsDoc.seasonBadges)) {
+              statsDoc.seasonBadges.forEach(b => { if (b) seasonBadgesSet.add(String(b)); });
+            }
 
             // Acumular estadísticas de Tragamonedas (!zr ludo)
             const docLudoSpins = Math.max(0, Math.floor(Number(statsDoc.totalLudoSpins || 0)));
@@ -11221,6 +11313,11 @@ function shouldShowStatsTicker() {
             ttsSpent: gamezTtsSpent,
             pointsNet: gamezPointsNet
           },
+          pointsProtectedUntil: pointsProtectedUntilMs > 0 ? new Date(pointsProtectedUntilMs).toISOString() : '',
+          seasonShieldId,
+          lastEconomyActivityAt: lastEconomyActivityMs > 0 ? new Date(lastEconomyActivityMs).toISOString() : '',
+          totalInactivityDecay,
+          seasonBadges: Array.from(seasonBadgesSet),
           tiktokId,
           fusedIds,
           fusedDetails,
@@ -11262,6 +11359,7 @@ function shouldShowStatsTicker() {
           if (headerPointsEarly) headerPointsEarly.textContent = String(Number(bd.total || 0));
           const rewardsPointsEarly = document.getElementById('rewards-user-points');
           if (rewardsPointsEarly) rewardsPointsEarly.textContent = String(Number(bd.total || 0));
+          try { renderSeasonShieldNote(u, bd); } catch (_) { }
         }
         const activePanel = document.getElementById('gamification-breakdown');
         if (!activePanel || !activePanel.classList.contains('active') || !sameSelectedUser) {
@@ -11466,6 +11564,11 @@ function shouldShowStatsTicker() {
           if (bd.manualBonus && bd.manualBonus !== 0) {
             const mSign = bd.manualBonus > 0 ? '+' : '';
             lines.push(`<div class="genre-chip"><span>🧩 Compensación Admin</span><span class="pts-val-green">${mSign}${bd.manualBonus} pts</span></div>`);
+          }
+
+          // Ajuste por inactividad (si existió alguna vez)
+          if (Number(bd.totalInactivityDecay || 0) > 0) {
+            lines.push(`<div class="genre-chip"><span>⏳ Ajuste por Inactividad</span><span class="pts-val-red">-${Number(bd.totalInactivityDecay)} pts</span></div>`);
           }
 
           // Formateador compacto de fecha y escape seguro HTML para el ticket
@@ -17147,6 +17250,7 @@ function shouldShowStatsTicker() {
           const MAX_ROULETTE_TICKETS = 10;
           const ROULETTE_STEP_PCT = 0.06;
           const isRouletteReward = (rewardId === 'roulette_spin_1' || rewardId === 'roulette_spin_3');
+          const isVaultReward = (rewardId === 'points_shield_vault');
           const spinsToAdd = rewardId === 'roulette_spin_3' ? 3 : 1;
           let rouletteBoughtInRound = 0;
           let rouletteRoundIdAtStart = '';
@@ -17187,7 +17291,7 @@ function shouldShowStatsTicker() {
           cost = actualCost;
 
           // Validación de Cooldown dinámico en el momento del canje (espacios de ruleta siempre usan límite 10 por ruleta, nunca cooldown global)
-          const cooldownType = isRouletteReward ? 'none' : (reward.cooldownType || window.rewardsCooldownType || '36_hours');
+          const cooldownType = (isRouletteReward || isVaultReward) ? 'none' : (reward.cooldownType || window.rewardsCooldownType || '36_hours');
           if (cooldownType !== 'disabled' && cooldownType !== 'none') {
             if (cooldownType === 'once_per_live') {
               const sessionId = window.currentLiveSessionId || new Date().toISOString().slice(0, 10);
@@ -17263,6 +17367,31 @@ function shouldShowStatsTicker() {
               priceStepPct: Math.round(ROULETTE_STEP_PCT * rouletteBoughtInRound * 100),
               autoApproved: true,
               processedAt: new Date().toISOString(),
+              source: 'web'
+            };
+          } else if (isVaultReward) {
+            const vaultDays = Math.max(30, Math.floor(Number(reward.durationDays || 180)));
+            const prevVaultMs = parseSeasonTsMs(userDocData && userDocData.pointsProtectedUntil);
+            const baseStartMs = Math.max(Date.now(), prevVaultMs);
+            const nextVaultUntilIso = new Date(baseStartMs + vaultDays * 86400000).toISOString();
+            const niceDate = new Date(nextVaultUntilIso).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+            const confirmed = await showConfirmation({
+              icon: reward.icon || '🛡️',
+              title: `Activar ${reward.name}`,
+              message: `¿Confirmas activar tu Bóveda de Protección por ${cost.toLocaleString('es-MX')} puntos?\n\n🛡️ Blinda tus puntos contra inactividad durante +${vaultDays} días (hasta ${niceDate}).\n🏆 En el cierre de Temporada 2027 te permite conservar hasta el 65% (máx. 6,000 pts).\nSaldo restante: ${(currentPoints - cost).toLocaleString('es-MX')} pts`,
+              confirmText: 'Sí, Blindar Mis Puntos',
+              cancelText: 'Cancelar'
+            });
+            if (!confirmed) {
+              shouldReenableBtn = true;
+              return;
+            }
+            extraFields = {
+              autoApproved: true,
+              processedAt: new Date().toISOString(),
+              vaultDurationDays: vaultDays,
+              pointsProtectedUntil: nextVaultUntilIso,
+              seasonShieldId: '2027',
               source: 'web'
             };
           } else {
@@ -17351,7 +17480,7 @@ function shouldShowStatsTicker() {
             rewardId: rewardId,
             rewardName: reward.name,
             cost: cost,
-            status: isRouletteReward ? 'approved' : 'pending',
+            status: (isRouletteReward || isVaultReward) ? 'approved' : 'pending',
             timestamp: new Date().toISOString(),
             description: reward.description,
             ...extraFields
@@ -17376,8 +17505,13 @@ function shouldShowStatsTicker() {
             totalPoints: newTotalPoints,
             lastRedeemedAt: updatedLastRedeemed,
             lastRedeemedSessionId: updatedLastRedeemedSession,
+            lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
           };
+          if (isVaultReward && extraFields.pointsProtectedUntil) {
+            updatePayload.pointsProtectedUntil = extraFields.pointsProtectedUntil;
+            updatePayload.seasonShieldId = extraFields.seasonShieldId || '2027';
+          }
 
           const targetKeys = new Set([normUser]);
           if (bestStats && bestStats.key) targetKeys.add(normalizeUserKey(bestStats.key));
@@ -17399,7 +17533,7 @@ function shouldShowStatsTicker() {
           const notificationRef = window.db.collection('notifications').doc();
           const notificationData = {
             type: 'reward',
-            subtype: isRouletteReward ? 'roulette_ticket' : 'general',
+            subtype: isRouletteReward ? 'roulette_ticket' : (isVaultReward ? 'points_vault' : 'general'),
             rewardId: rewardId,
             cost: cost,
             spinsAdded: isRouletteReward ? (extraFields.rouletteSpinsTotal || 1) : 0,
@@ -17411,7 +17545,9 @@ function shouldShowStatsTicker() {
             profilePic: profilePic || '',
             message: isRouletteReward
               ? `🎡 ¡Compró ${extraFields.rouletteSpinsTotal === 1 ? '1 espacio' : `${extraFields.rouletteSpinsTotal} espacios`} en esta ruleta (${extraFields.ticketNumber}/${MAX_ROULETTE_TICKETS})! (-${cost} pts)`
-              : `¡Canjeó ${reward.name}! 🎁`,
+              : (isVaultReward
+                ? `🛡️ ¡Activó su Bóveda de Protección de Puntos por ${extraFields.vaultDurationDays || 180} días! (-${cost} pts)`
+                : `¡Canjeó ${reward.name}! 🎁`),
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
           };
           batch.set(notificationRef, notificationData);
@@ -17443,6 +17579,14 @@ function shouldShowStatsTicker() {
             showMessageModal({
               title: '🎡 ¡Espacio agregado a la ruleta!',
               message: `¡Canje aprobado automáticamente!\n\nSe ${sp === 1 ? 'agregó 1 espacio extra' : `agregaron ${sp} espacios extra`} con tu nombre (${username}) a la ruleta.\nPuntos descontados: -${cost} pts\nSaldo actual: ${newTotalPoints} pts`
+            });
+          } else if (isVaultReward) {
+            const untilTxt = extraFields.pointsProtectedUntil
+              ? new Date(extraFields.pointsProtectedUntil).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
+              : '+180 días';
+            showMessageModal({
+              title: '🛡️ ¡Bóveda de Protección Activada!',
+              message: `¡Tus puntos quedaron blindados automáticamente!\n\n🛡️ Protección activa hasta: ${untilTxt}\n🏆 Arrastre asegurado al cierre de Temporada 2027: hasta 65% (máx. 6,000 pts)\nPuntos descontados: -${cost.toLocaleString('es-MX')} pts\nSaldo actual: ${newTotalPoints.toLocaleString('es-MX')} pts`
             });
           } else {
             showMessageModal({

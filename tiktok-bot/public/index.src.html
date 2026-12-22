@@ -1522,6 +1522,137 @@
             const [overlayMenuQuery, setOverlayMenuQuery] = React.useState('');
             const [activeAlertTab, setActiveAlertTab] = React.useState('follow');
             const [activeConfigSub, setActiveConfigSub] = React.useState('commands');
+            const [seasonCfg, setSeasonCfg] = React.useState({
+                enabled: true,
+                dryRunOnly: true,
+                currentSeasonId: '2027',
+                seasonName: 'Temporada 2027',
+                seasonStart: '2027-01-01',
+                seasonEnd: '2027-12-31',
+                shieldActivationDate: '2027-01-01',
+                inactivityGraceDays: 45,
+                vipInactivityGraceDays: 90,
+                decayPercent: 15,
+                decayIntervalDays: 15,
+                protectedFloorPoints: 100,
+                carryoverNormalPct: 20,
+                carryoverNormalCap: 1500,
+                carryoverVipPct: 35,
+                carryoverVipCap: 3000,
+                vaultCarryoverPct: 65,
+                vaultCarryoverCap: 6000,
+                vaultDurationDays: 180
+            });
+            const [seasonStatusMsg, setSeasonStatusMsg] = React.useState('');
+            const [seasonBusy, setSeasonBusy] = React.useState(false);
+            const [decayPreviewData, setDecayPreviewData] = React.useState(null);
+            const [seasonClosePreview, setSeasonClosePreview] = React.useState(null);
+
+            React.useEffect(() => {
+                if (activeConfigSub !== 'seasons') return;
+                fetch('/api/economy/season-config', { cache: 'no-store' })
+                    .then(r => r.json())
+                    .then(d => { if (d && d.ok && d.config) setSeasonCfg(d.config); })
+                    .catch(() => {});
+            }, [activeConfigSub]);
+
+            const handleSaveSeasonConfig = async () => {
+                setSeasonBusy(true);
+                setSeasonStatusMsg('');
+                try {
+                    const r = await fetch('/api/economy/season-config', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(seasonCfg)
+                    });
+                    const d = await r.json();
+                    if (d && d.ok && d.config) {
+                        setSeasonCfg(d.config);
+                        setSeasonStatusMsg('✅ Configuración de Temporada y Escudo guardada en Firebase.');
+                    } else {
+                        setSeasonStatusMsg('❌ Error: ' + ((d && d.error) || 'No se pudo guardar'));
+                    }
+                } catch (e) {
+                    setSeasonStatusMsg('❌ Error de red: ' + e.message);
+                } finally {
+                    setSeasonBusy(false);
+                }
+            };
+
+            const handlePreviewInactivity = async (apply = false) => {
+                if (apply && !window.confirm('¿Aplicar el ajuste de inactividad ahora a los usuarios elegibles? (Solo afecta a cuentas fuera del plazo de gracia y nunca baja de 100 pts ni toca Bóvedas activas).')) return;
+                setSeasonBusy(true);
+                setSeasonStatusMsg('');
+                try {
+                    const r = await fetch('/api/economy/decay-preview', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ apply })
+                    });
+                    const d = await r.json();
+                    if (d && d.ok) {
+                        setDecayPreviewData(d);
+                        setSeasonStatusMsg(d.applied
+                            ? `✅ Barrido aplicado a ${d.appliedCount} usuarios (-${d.totalPointsWouldDeduct} pts).`
+                            : `🔍 Simulación lista: ${d.affectedCount} usuarios fuera de gracia (${d.vaultProtectedCount} con Bóveda activa).`);
+                    } else {
+                        setSeasonStatusMsg('❌ Error: ' + ((d && d.error) || 'No se pudo simular'));
+                    }
+                } catch (e) {
+                    setSeasonStatusMsg('❌ Error de red: ' + e.message);
+                } finally {
+                    setSeasonBusy(false);
+                }
+            };
+
+            const handlePreviewSeasonClose = async () => {
+                setSeasonBusy(true);
+                setSeasonStatusMsg('');
+                try {
+                    const r = await fetch('/api/economy/season-close-preview', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ config: seasonCfg })
+                    });
+                    const d = await r.json();
+                    if (d && d.ok) {
+                        setSeasonClosePreview(d);
+                        setSeasonStatusMsg(`🏆 Vista previa de cierre lista para ${d.seasonName} (${d.usersAffected} usuarios).`);
+                    } else {
+                        setSeasonStatusMsg('❌ Error: ' + ((d && d.error) || 'No se pudo generar vista previa'));
+                    }
+                } catch (e) {
+                    setSeasonStatusMsg('❌ Error de red: ' + e.message);
+                } finally {
+                    setSeasonBusy(false);
+                }
+            };
+
+            const handleExecuteSeasonClose = async () => {
+                const typed = window.prompt(`⚠️ ACCIÓN IRREVERSIBLE DE FIN DE AÑO\nEscribe "${seasonCfg.currentSeasonId}" para cerrar ${seasonCfg.seasonName}, entregar medallas permanentes y aplicar arrastres a la nueva temporada:`);
+                if (typed !== seasonCfg.currentSeasonId) return;
+                setSeasonBusy(true);
+                setSeasonStatusMsg('');
+                try {
+                    const r = await fetch('/api/economy/season-close', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ confirmSeasonId: typed })
+                    });
+                    const d = await r.json();
+                    if (d && d.ok) {
+                        if (d.nextConfig) setSeasonCfg(d.nextConfig);
+                        setSeasonClosePreview(null);
+                        setSeasonStatusMsg(`🎉 Temporada ${d.closedSeasonId} cerrada (${d.usersAffected} usuarios archivados). ¡Bienvenida ${d.nextConfig ? d.nextConfig.seasonName : ''}!`);
+                    } else {
+                        setSeasonStatusMsg('❌ Error: ' + ((d && d.error) || 'No se pudo cerrar'));
+                    }
+                } catch (e) {
+                    setSeasonStatusMsg('❌ Error de red: ' + e.message);
+                } finally {
+                    setSeasonBusy(false);
+                }
+            };
             const [saveStatus, setSaveStatus] = React.useState('');
             const [profiles, setProfiles] = React.useState(['zer0ferreira']);
             const [activeProfile, setActiveProfile] = React.useState('zer0ferreira');
@@ -8074,6 +8205,9 @@
                                 <button className={`config-menu-item ${activeConfigSub === 'likes' ? 'active' : ''}`} onClick={() => setActiveConfigSub('likes')}>
                                     <span>{renderIcon('heart')} {!sidebarCollapsed && " Economía de Likes"}</span>
                                 </button>
+                                <button className={`config-menu-item ${activeConfigSub === 'seasons' ? 'active' : ''}`} onClick={() => setActiveConfigSub('seasons')}>
+                                    <span>🛡️ {!sidebarCollapsed && " Temporadas & Escudo"}</span>
+                                </button>
                                 <button className={`config-menu-item ${activeConfigSub === 'system' ? 'active' : ''}`} onClick={() => setActiveConfigSub('system')}>
                                     <span>{renderIcon('power')} {!sidebarCollapsed && " Sistema & Servidor"}</span>
                                 </button>
@@ -8486,6 +8620,157 @@
                                             />
                                             <small>Si se define en 300 likes, enviar 1,500 likes otorgará 5 puntos al espectador.</small>
                                         </div>
+                                    </div>
+                                )}
+
+                                {/* SUBPANEL 3.5: TEMPORADAS ANUALES & ESCUDO DE ACTIVIDAD */}
+                                {activeConfigSub === 'seasons' && (
+                                    <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                                        <div>
+                                            <h3 style={{ marginBottom: '6px', fontSize: '1.2rem', fontWeight: '700' }}>🛡️ Temporadas Anuales, Escudo y Bóveda de Puntos</h3>
+                                            <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', margin: 0 }}>
+                                                Configura la Temporada Anual y el Escudo de Actividad (cartera compartida entre Música y Gamez). Mientras <strong>Modo Aviso</strong> esté encendido, no se descuenta ningún punto.
+                                            </p>
+                                        </div>
+
+                                        <div className="toggle-row" style={{ padding: '12px 14px', borderRadius: '10px', background: seasonCfg.dryRunOnly ? 'rgba(56, 189, 248, 0.1)' : 'rgba(16, 185, 129, 0.12)', border: `1px solid ${seasonCfg.dryRunOnly ? 'rgba(56, 189, 248, 0.35)' : 'rgba(16, 185, 129, 0.4)'}` }}>
+                                            <div className="toggle-label">
+                                                <span style={{ fontWeight: '700' }}>{seasonCfg.dryRunOnly ? '🧪 Modo Aviso (Solo muestra escudos · NO descuenta puntos)' : '⚡ Modo Activo (Aplica decaimiento tras la fecha de activación)'}</span>
+                                                <small>Déjalo en Modo Aviso hasta el 1 de enero de 2027 para avisar con calma a la comunidad.</small>
+                                            </div>
+                                            <label className="switch">
+                                                <input type="checkbox" checked={!seasonCfg.dryRunOnly} onChange={(e) => setSeasonCfg({ ...seasonCfg, dryRunOnly: !e.target.checked })} />
+                                                <span className="slider"></span>
+                                            </label>
+                                        </div>
+
+                                        <div className="grid-2" style={{ gap: '14px' }}>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>Nombre de Temporada</label>
+                                                <input type="text" value={seasonCfg.seasonName} onChange={(e) => setSeasonCfg({ ...seasonCfg, seasonName: e.target.value })} />
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>ID de Temporada (Año)</label>
+                                                <input type="text" value={seasonCfg.currentSeasonId} onChange={(e) => setSeasonCfg({ ...seasonCfg, currentSeasonId: e.target.value })} />
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>Fecha de inicio del Escudo (AAAA-MM-DD)</label>
+                                                <input type="date" value={seasonCfg.shieldActivationDate} onChange={(e) => setSeasonCfg({ ...seasonCfg, shieldActivationDate: e.target.value })} />
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>Fin de Temporada (AAAA-MM-DD)</label>
+                                                <input type="date" value={seasonCfg.seasonEnd} onChange={(e) => setSeasonCfg({ ...seasonCfg, seasonEnd: e.target.value })} />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid-2" style={{ gap: '14px', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '14px' }}>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>🛡️ Gracia Inactividad Normal (días)</label>
+                                                <input type="number" value={seasonCfg.inactivityGraceDays} onChange={(e) => setSeasonCfg({ ...seasonCfg, inactivityGraceDays: parseInt(e.target.value) || 45 })} />
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>👑 Gracia VIP / SuperFans (días)</label>
+                                                <input type="number" value={seasonCfg.vipInactivityGraceDays} onChange={(e) => setSeasonCfg({ ...seasonCfg, vipInactivityGraceDays: parseInt(e.target.value) || 90 })} />
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>⏳ Decaimiento por ciclo (%)</label>
+                                                <input type="number" value={seasonCfg.decayPercent} onChange={(e) => setSeasonCfg({ ...seasonCfg, decayPercent: parseInt(e.target.value) || 15 })} />
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>📆 Cada cuántos días decae</label>
+                                                <input type="number" value={seasonCfg.decayIntervalDays} onChange={(e) => setSeasonCfg({ ...seasonCfg, decayIntervalDays: parseInt(e.target.value) || 15 })} />
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>💚 Piso protegido (pts intocables)</label>
+                                                <input type="number" value={seasonCfg.protectedFloorPoints} onChange={(e) => setSeasonCfg({ ...seasonCfg, protectedFloorPoints: parseInt(e.target.value) || 100 })} />
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>🛡️ Duración canje Bóveda (días)</label>
+                                                <input type="number" value={seasonCfg.vaultDurationDays} onChange={(e) => setSeasonCfg({ ...seasonCfg, vaultDurationDays: parseInt(e.target.value) || 180 })} />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid-2" style={{ gap: '14px', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '14px' }}>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>Arrastre Normal (% / Máx pts)</label>
+                                                <div style={{ display: 'flex', gap: '8px' }}>
+                                                    <input type="number" value={seasonCfg.carryoverNormalPct} onChange={(e) => setSeasonCfg({ ...seasonCfg, carryoverNormalPct: parseInt(e.target.value) || 20 })} placeholder="%" />
+                                                    <input type="number" value={seasonCfg.carryoverNormalCap} onChange={(e) => setSeasonCfg({ ...seasonCfg, carryoverNormalCap: parseInt(e.target.value) || 1500 })} placeholder="Tope" />
+                                                </div>
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0 }}>
+                                                <label>Arrastre VIP / SuperFan (% / Máx pts)</label>
+                                                <div style={{ display: 'flex', gap: '8px' }}>
+                                                    <input type="number" value={seasonCfg.carryoverVipPct} onChange={(e) => setSeasonCfg({ ...seasonCfg, carryoverVipPct: parseInt(e.target.value) || 35 })} placeholder="%" />
+                                                    <input type="number" value={seasonCfg.carryoverVipCap} onChange={(e) => setSeasonCfg({ ...seasonCfg, carryoverVipCap: parseInt(e.target.value) || 3000 })} placeholder="Tope" />
+                                                </div>
+                                            </div>
+                                            <div className="form-group" style={{ marginBottom: 0, gridColumn: '1 / -1' }}>
+                                                <label>🛡️ Arrastre con Bóveda de Protección comprada (% / Máx pts)</label>
+                                                <div style={{ display: 'flex', gap: '8px' }}>
+                                                    <input type="number" value={seasonCfg.vaultCarryoverPct} onChange={(e) => setSeasonCfg({ ...seasonCfg, vaultCarryoverPct: parseInt(e.target.value) || 65 })} placeholder="%" />
+                                                    <input type="number" value={seasonCfg.vaultCarryoverCap} onChange={(e) => setSeasonCfg({ ...seasonCfg, vaultCarryoverCap: parseInt(e.target.value) || 6000 })} placeholder="Tope" />
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', paddingTop: '6px' }}>
+                                            <button type="button" className="btn btn-primary" disabled={seasonBusy} onClick={handleSaveSeasonConfig}>
+                                                💾 Guardar Reglas de Temporada
+                                            </button>
+                                            <button type="button" className="btn btn-secondary" disabled={seasonBusy} onClick={() => handlePreviewInactivity(false)}>
+                                                🔍 Simular Inactividad
+                                            </button>
+                                            <button type="button" className="btn btn-secondary" disabled={seasonBusy} onClick={handlePreviewSeasonClose}>
+                                                🏆 Vista Previa Cierre de Año
+                                            </button>
+                                        </div>
+
+                                        {seasonStatusMsg && (
+                                            <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.65)', border: '1px solid rgba(255,255,255,0.12)', fontSize: '0.84rem' }}>
+                                                {seasonStatusMsg}
+                                            </div>
+                                        )}
+
+                                        {decayPreviewData && (
+                                            <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(56,189,248,0.25)', fontSize: '0.82rem' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                                                    <strong>🔍 Resultado simulación ({decayPreviewData.totalUsersScanned} cuentas)</strong>
+                                                    <span>Activos: {decayPreviewData.activeCount} · 🛡️ Bóveda: {decayPreviewData.vaultProtectedCount} · Fuera de gracia: {decayPreviewData.affectedCount}</span>
+                                                </div>
+                                                {decayPreviewData.affectedCount > 0 && !seasonCfg.dryRunOnly && (
+                                                    <button type="button" className="btn btn-secondary" disabled={seasonBusy} onClick={() => handlePreviewInactivity(true)} style={{ marginTop: '6px', borderColor: '#f59e0b', color: '#fde047' }}>
+                                                        ⚡ Aplicar barrido ahora (-{decayPreviewData.totalPointsWouldDeduct} pts)
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {seasonClosePreview && (
+                                            <div style={{ padding: '14px', borderRadius: '10px', background: 'rgba(168,85,247,0.08)', border: '1px solid rgba(168,85,247,0.32)', fontSize: '0.82rem' }}>
+                                                <div style={{ fontWeight: '700', marginBottom: '6px' }}>
+                                                    🏆 Vista Previa Cierre {seasonClosePreview.seasonName} → {seasonClosePreview.nextSeasonId}
+                                                </div>
+                                                <div style={{ color: 'var(--text-secondary)', marginBottom: '10px' }}>
+                                                    Usuarios con puntos: <strong>{seasonClosePreview.usersAffected}</strong> · Con Bóveda: <strong>{seasonClosePreview.vaultUsersCount}</strong> · Saldo total actual: <strong>{Number(seasonClosePreview.totalCurrentPoints || 0).toLocaleString()}</strong> → Arrastre nuevo año: <strong>{Number(seasonClosePreview.totalCarryoverPoints || 0).toLocaleString()} pts</strong>
+                                                </div>
+                                                {Array.isArray(seasonClosePreview.hallOfFame) && seasonClosePreview.hallOfFame.length > 0 && (
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '12px', maxHeight: '180px', overflowY: 'auto' }}>
+                                                        {seasonClosePreview.hallOfFame.map((u) => (
+                                                            <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 8px', borderRadius: '6px', background: 'rgba(0,0,0,0.25)' }}>
+                                                                <span>#{u.rank} {u.displayName} ({u.rule === 'vault' ? '🛡️ Bóveda' : u.rule === 'vip' ? '👑 VIP' : 'Normal'})</span>
+                                                                <span>{u.finalPoints.toLocaleString()} → <strong>{u.carryoverPoints.toLocaleString()} pts</strong></span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                                {!seasonClosePreview.alreadyClosed && (
+                                                    <button type="button" className="btn btn-red" disabled={seasonBusy} onClick={handleExecuteSeasonClose}>
+                                                        🔒 Ejecutar Cierre de {seasonClosePreview.seasonName}
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 )}
 
