@@ -968,19 +968,101 @@
             background: rgba(255, 255, 255, 0.02);
             border: 1px solid var(--border-glass);
             color: var(--text-secondary);
-            padding: 14px 18px;
-            border-radius: 12px;
+            padding: 10px 13px;
+            border-radius: 11px;
             text-align: left;
             cursor: pointer;
             font-weight: 600;
-            font-size: 0.9rem;
+            font-size: 0.84rem;
             font-family: inherit;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 8px;
             transition: all 0.2s ease-in-out;
             outline: none;
             width: 100%;
+        }
+
+        .overlays-sidebar-search {
+            width: 100%;
+            padding: 9px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(0, 0, 0, 0.34);
+            color: #fff;
+            font-size: 0.8rem;
+            margin-bottom: 6px;
+            outline: none;
+        }
+        .overlays-sidebar-search:focus {
+            border-color: rgba(168, 85, 247, 0.7);
+            box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.18);
+        }
+        .overlays-sidebar-group-title {
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.44);
+            padding: 10px 6px 4px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .overlays-sidebar-group-title:first-of-type {
+            padding-top: 2px;
+        }
+        .menu-status-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            display: inline-block;
+            flex-shrink: 0;
+        }
+        .menu-status-dot.on  { background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.75); }
+        .menu-status-dot.off { background: rgba(255, 255, 255, 0.22); }
+
+        .alerts-subtabs-bar {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 8px;
+            padding: 6px;
+            border-radius: 14px;
+            background: rgba(0, 0, 0, 0.28);
+            border: 1px solid var(--border-glass);
+        }
+        @media (max-width: 760px) {
+            .alerts-subtabs-bar {
+                grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+            }
+        }
+        .alerts-subtab-btn {
+            appearance: none;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(255, 255, 255, 0.02);
+            color: var(--text-secondary);
+            padding: 10px 10px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 0.82rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            transition: all 0.18s ease;
+        }
+        .alerts-subtab-btn:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.06);
+        }
+        .alerts-subtab-btn.active {
+            color: #fff;
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.25), rgba(236, 72, 153, 0.2));
+            border-color: rgba(192, 132, 252, 0.7);
+            box-shadow: 0 4px 16px rgba(168, 85, 247, 0.22);
         }
 
         .overlays-menu-item:hover {
@@ -1437,6 +1519,8 @@
             const [streamerMode, setStreamerMode] = React.useState(false);
             const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
             const [activeSub, setActiveSub] = React.useState('cider');
+            const [overlayMenuQuery, setOverlayMenuQuery] = React.useState('');
+            const [activeAlertTab, setActiveAlertTab] = React.useState('follow');
             const [activeConfigSub, setActiveConfigSub] = React.useState('commands');
             const [saveStatus, setSaveStatus] = React.useState('');
             const [profiles, setProfiles] = React.useState(['zer0ferreira']);
@@ -8604,84 +8688,86 @@
                     {/* TAB PANEL 3: OVERLAYS split content view */}
                     {activeTab === 'overlays' && (
                         <div className="overlays-layout">
-                            {/* Left overlays subpanels sidebar selectors */}
+                            {/* Left overlays subpanels sidebar selectors (agrupado por categoría + buscador rápido) */}
                             <div className="overlays-sidebar">
-                                <button className={`overlays-menu-item ${activeSub === 'cider' ? 'active' : ''}`} onClick={() => setActiveSub('cider')}>
-                                    <span>🎵 Canción Cider</span>
-                                    <span className="menu-badge" style={{ color: '#ec4899' }}>3 Temas</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'artists' ? 'active' : ''}`} onClick={() => setActiveSub('artists')}>
-                                    <span>🎤 Artistas Pedidos</span>
-                                    <span className="menu-badge" style={{ color: '#38bdf8' }}>6 Formas</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'ads' ? 'active' : ''}`} onClick={() => setActiveSub('ads')}>
-                                    <span>📢 Anuncios Letras</span>
-                                    <span className="menu-badge" style={{ color: '#a855f7' }}>8 Efectos</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'player' ? 'active' : ''}`} onClick={() => setActiveSub('player')}>
-                                    <span>💿 Reproductor</span>
-                                    <span className="menu-badge">Activo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'queue' ? 'active' : ''}`} onClick={() => setActiveSub('queue')}>
-                                    <span>📋 Cola de Espera</span>
-                                    <span className="menu-badge">Activo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'roulette' ? 'active' : ''}`} onClick={() => setActiveSub('roulette')}>
-                                    <span>🎡 Ruleta Zero</span>
-                                    <span className="menu-badge">Activo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'ludo' ? 'active' : ''}`} onClick={() => setActiveSub('ludo')}>
-                                    <span>🎰 Tragamonedas</span>
-                                    <span className="menu-badge" style={{ color: '#facc15' }}>!zr ludo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'alerts' ? 'active' : ''}`} onClick={() => setActiveSub('alerts')}>
-                                    <span>🔔 Alertas Premium</span>
-                                    <span className="menu-badge">Activo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'topgifters' ? 'active' : ''}`} onClick={() => setActiveSub('topgifters')}>
-                                    <span>🏆 Top Ranking</span>
-                                    <span className="menu-badge">Activo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'toplikers' ? 'active' : ''}`} onClick={() => setActiveSub('toplikers')}>
-                                    <span>❤️ Top Likers</span>
-                                    <span className="menu-badge" style={{ color: '#06b6d4' }}>Nuevo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'likeslock' ? 'active' : ''}`} onClick={() => setActiveSub('likeslock')}>
-                                    <span>🔒 Candado de Links</span>
-                                    <span className="menu-badge">Activo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'ticker' ? 'active' : ''}`} onClick={() => setActiveSub('ticker')}>
-                                    <span>📈 Stats Scrolling</span>
-                                    <span className="menu-badge">Activo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'goals' ? 'active' : ''}`} onClick={() => setActiveSub('goals')}>
-                                    <span>🎯 Metas (Goals)</span>
-                                    <span className="menu-badge" style={{ color: '#06b6d4' }}>Nuevo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'timer' ? 'active' : ''}`} onClick={() => setActiveSub('timer')}>
-                                    <span>⏱️ Timer Countdown</span>
-                                    <span className="menu-badge" style={{ color: '#06b6d4' }}>Nuevo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'lastevents' ? 'active' : ''}`} onClick={() => setActiveSub('lastevents')}>
-                                    <span>📋 Últimos Eventos</span>
-                                    <span className="menu-badge" style={{ color: '#06b6d4' }}>Nuevo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'welcome' ? 'active' : ''}`} onClick={() => setActiveSub('welcome')}>
-                                    <span>👋 Alerta Bienvenida</span>
-                                    <span className="menu-badge" style={{ color: '#06b6d4' }}>Nuevo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'tts' ? 'active' : ''}`} onClick={() => setActiveSub('tts')}>
-                                    <span>🗣️ Lector de Voz (TTS)</span>
-                                    <span className="menu-badge" style={{ color: '#06b6d4' }}>Nuevo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'ytplayer' ? 'active' : ''}`} onClick={() => setActiveSub('ytplayer')}>
-                                    <span>🎥 Reproductor YouTube</span>
-                                    <span className="menu-badge" style={{ color: '#ec4899' }}>Nuevo</span>
-                                </button>
-                                <button className={`overlays-menu-item ${activeSub === 'chat' ? 'active' : ''}`} onClick={() => setActiveSub('chat')}>
-                                    <span>💬 Overlay de Chat</span>
-                                    <span className="menu-badge" style={{ color: '#ec4899' }}>Nuevo</span>
-                                </button>
+                                <input
+                                    type="search"
+                                    className="overlays-sidebar-search"
+                                    placeholder="🔍 Buscar overlay..."
+                                    value={overlayMenuQuery}
+                                    onChange={(e) => setOverlayMenuQuery(e.target.value)}
+                                />
+                                {(() => {
+                                    const q = String(overlayMenuQuery || '').trim().toLowerCase();
+                                    const groups = [
+                                        {
+                                            title: '🎵 Música y Cola',
+                                            items: [
+                                                { id: 'cider',    label: '🎵 Canción Cider',      badge: '3 Temas',  color: '#ec4899' },
+                                                { id: 'player',   label: '💿 Reproductor',        badge: 'Live' },
+                                                { id: 'queue',    label: '📋 Cola de Espera',     badge: 'Live' },
+                                                { id: 'artists',  label: '🎤 Artistas Pedidos',   badge: '6 Formas', color: '#38bdf8' },
+                                                { id: 'ytplayer', label: '🎥 Reproductor YT',     badge: 'Video',    color: '#f43f5e' }
+                                            ]
+                                        },
+                                        {
+                                            title: '🎮 Juegos y Cápsula',
+                                            items: [
+                                                { id: 'ads',       label: '📢 Cápsula / Anuncios', badge: '8 Efectos', color: '#a855f7' },
+                                                { id: 'ludo',      label: '🎰 Tragamonedas',       badge: overlays.ludoOverlayEnabled !== false ? 'ON' : 'OFF', isOn: overlays.ludoOverlayEnabled !== false },
+                                                { id: 'roulette',  label: '🎡 Ruleta Zero',        badge: overlays.rouletteOverlayEnabled ? 'ON' : 'OFF', isOn: Boolean(overlays.rouletteOverlayEnabled) },
+                                                { id: 'likeslock', label: '🔒 Candado de Links',   badge: overlays.likesLockEnabled ? 'ON' : 'OFF', isOn: Boolean(overlays.likesLockEnabled) }
+                                            ]
+                                        },
+                                        {
+                                            title: '🔔 Alertas y Chat',
+                                            items: [
+                                                { id: 'alerts',     label: '🔔 Alertas Premium',    badge: '5 Tipos', color: '#f472b6' },
+                                                { id: 'welcome',    label: '👋 Alerta Bienvenida',  badge: overlays.enableWelcomeAlert !== false ? 'ON' : 'OFF', isOn: overlays.enableWelcomeAlert !== false },
+                                                { id: 'lastevents', label: '📋 Últimos Eventos',    badge: 'Live' },
+                                                { id: 'tts',        label: '🗣️ Lector de Voz (TTS)', badge: overlays.chatTtsEnabled ? 'ON' : 'OFF', isOn: Boolean(overlays.chatTtsEnabled) },
+                                                { id: 'chat',       label: '💬 Overlay de Chat',    badge: 'Live', color: '#ec4899' }
+                                            ]
+                                        },
+                                        {
+                                            title: '🏆 Rankings y Metas',
+                                            items: [
+                                                { id: 'toplikers',  label: '❤️ Top Likers',        badge: '7 Estilos', color: '#ff4d6d' },
+                                                { id: 'topgifters', label: '🏆 Top Ranking',       badge: '6 Estilos', color: '#fbbf24' },
+                                                { id: 'goals',      label: '🎯 Metas (Goals)',     badge: '4 Metas',   color: '#06b6d4' },
+                                                { id: 'ticker',     label: '📈 Stats Scrolling',   badge: 'Ticker' },
+                                                { id: 'timer',      label: '⏱️ Timer Countdown',   badge: 'Reloj',     color: '#38bdf8' }
+                                            ]
+                                        }
+                                    ];
+                                    return groups.map((grp) => {
+                                        const visibleItems = q
+                                            ? grp.items.filter(it => (it.label + ' ' + it.id + ' ' + it.badge).toLowerCase().includes(q))
+                                            : grp.items;
+                                        if (visibleItems.length === 0) return null;
+                                        return (
+                                            <React.Fragment key={grp.title}>
+                                                <div className="overlays-sidebar-group-title">{grp.title}</div>
+                                                {visibleItems.map((it) => (
+                                                    <button
+                                                        key={it.id}
+                                                        type="button"
+                                                        className={`overlays-menu-item ${activeSub === it.id ? 'active' : ''}`}
+                                                        onClick={() => setActiveSub(it.id)}
+                                                    >
+                                                        <span style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                            {it.isOn !== undefined && (
+                                                                <span className={`menu-status-dot ${it.isOn ? 'on' : 'off'}`} />
+                                                            )}
+                                                            <span>{it.label}</span>
+                                                        </span>
+                                                        <span className="menu-badge" style={it.color ? { color: it.color } : undefined}>{it.badge}</span>
+                                                    </button>
+                                                ))}
+                                            </React.Fragment>
+                                        );
+                                    });
+                                })()}
                             </div>
 
                             {/* Right subpanels details configurations */}
@@ -10236,13 +10322,47 @@
 
                                 {/* SUBPANEL 4: ALERTS */}
                                 {activeSub === 'alerts' && (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '30px' }}>
-                                        {/* Intro Info Banner */}
-                                        <div className="glass-card" style={{ padding: '20px', borderLeft: '4px solid #a855f7' }}>
-                                            <h3 style={{ marginBottom: '5px' }}>🔔 Centro de Configuración de Alertas Premium</h3>
-                                            <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
-                                                Personaliza de manera independiente cada evento de interacción en tu stream de TikTok. Si prefieres unificar todas las alertas en una sola fuente (480 × 550 px), usa el enlace general:
-                                            </p>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                                        {/* Barra de 5 pestañas para editar 1 alerta a la vez (sin scroll infinito ni 5 iframes a la vez) */}
+                                        <div className="alerts-subtabs-bar" role="tablist" aria-label="Tipo de Alerta">
+                                            {[
+                                                { id: 'follow',    icon: '👤', label: 'Seguidores', on: Boolean(overlays.enableFollowAlert) },
+                                                { id: 'like',      icon: '❤️', label: 'Likes',      on: Boolean(overlays.enableLikeAlert) },
+                                                { id: 'gift',      icon: '🎁', label: 'Regalos',    on: Boolean(overlays.enableGiftAlert) },
+                                                { id: 'subscribe', icon: '⭐', label: 'Subs',       on: Boolean(overlays.enableSubscribeAlert) },
+                                                { id: 'reward',    icon: '🏆', label: 'Canjes',     on: overlays.enableRewardAlert !== false }
+                                            ].map((tab) => (
+                                                <button
+                                                    key={tab.id}
+                                                    type="button"
+                                                    role="tab"
+                                                    aria-selected={activeAlertTab === tab.id}
+                                                    className={`alerts-subtab-btn ${activeAlertTab === tab.id ? 'active' : ''}`}
+                                                    onClick={() => {
+                                                        setActiveAlertTab(tab.id);
+                                                        setShowFollowsPersonalize(false);
+                                                        setShowLikesPersonalize(false);
+                                                        setShowGiftsPersonalize(false);
+                                                        setShowSubsPersonalize(false);
+                                                        setShowRewardPersonalize(false);
+                                                    }}
+                                                >
+                                                    <span className={`menu-status-dot ${tab.on ? 'on' : 'off'}`} />
+                                                    <span>{tab.icon} {tab.label}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+
+                                        {/* Enlace General Unificado y Audio OBS (compactado en acordeón) */}
+                                        <details className="studio-acc" style={{ borderLeft: '4px solid #a855f7' }}>
+                                            <summary className="studio-acc-summary" style={{ color: '#c084fc' }}>
+                                                <span>🔔 Enlace General Unificado, Controlador y Audio OBS</span>
+                                                <span className="studio-acc-chevron">▾</span>
+                                            </summary>
+                                            <div className="studio-acc-body" style={{ paddingTop: '10px' }}>
+                                                <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginBottom: '8px' }}>
+                                                    Si prefieres unificar todas las alertas en una sola fuente (480 × 550 px), usa este enlace general:
+                                                </p>
                                             <div className="form-group" style={{ marginTop: '12px', marginBottom: 0 }}>
                                                 <label style={{ fontSize: '0.8rem', color: '#c084fc', fontWeight: '700' }}>🔗 Enlace General de Alertas (Todas unificadas)</label>
                                                 <div className="copy-url-row" style={{ display: 'flex', gap: '10px' }}>
@@ -10299,9 +10419,11 @@
                                                     </button>
                                                 </div>
                                             </div>
-                                        </div>
+                                            </div>
+                                        </details>
 
                                         {/* CARD 1: FOLLOWERS */}
+                                        {activeAlertTab === 'follow' && (
                                         <div className="glass-card" style={{ borderLeft: '4px solid #ec4899' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', paddingBottom: '15px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                                                 <div>
@@ -10614,8 +10736,10 @@
                                                 {renderIcon('save')} Guardar Configuración de Seguidores
                                             </button>
                                         </div>
+                                        )}
 
                                         {/* CARD 2: LIKES */}
+                                        {activeAlertTab === 'like' && (
                                         <div className="glass-card" style={{ borderLeft: '4px solid #ef4444' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', paddingBottom: '15px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                                                 <div>
@@ -11039,8 +11163,10 @@
                                             </button>
 
                                         </div>
+                                        )}
 
                                         {/* CARD 3: GIFTS */}
+                                        {activeAlertTab === 'gift' && (
                                         <div className="glass-card" style={{ borderLeft: '4px solid #f59e0b' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', paddingBottom: '15px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                                                 <div>
@@ -11506,8 +11632,10 @@
                                                 {renderIcon('save')} Guardar Configuración de Regalos
                                             </button>
                                         </div>
+                                        )}
 
                                         {/* CARD 4: SUBSCRIBERS */}
+                                        {activeAlertTab === 'subscribe' && (
                                         <div className="glass-card" style={{ borderLeft: '4px solid #06b6d4' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', paddingBottom: '15px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                                                 <div>
@@ -11820,8 +11948,10 @@
                                                 {renderIcon('save')} Guardar Configuración de Suscriptores
                                             </button>
                                         </div>
+                                        )}
 
                                         {/* CARD 5: REWARDS REDEMPTIONS */}
+                                        {activeAlertTab === 'reward' && (
                                         <div className="glass-card" style={{ borderLeft: '4px solid #a855f7' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', paddingBottom: '15px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                                                 <div>
@@ -11909,6 +12039,7 @@
                                                 {renderIcon('save')} Guardar Configuración de Canjes
                                             </button>
                                         </div>
+                                        )}
 
                                         {/* Draggable Personalization Modal (Rewards) */}
                                         {showRewardPersonalize && (
