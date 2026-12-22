@@ -9645,14 +9645,7 @@ function shouldShowStatsTicker() {
         // --- NUEVO: Actualizar Avatar ---
         const userAvatarEl = document.querySelector('.user-profile .user-avatar');
         if (userAvatarEl) {
-          if (data.profilePic) {
-            userAvatarEl.innerHTML = `<img src="${data.profilePic}" alt="${username}" style="width:100%; height:100%; border-radius:50%; object-fit:cover; display:block;">`;
-            // Resetear estilos del contenedor para que solo sea un marco
-            userAvatarEl.style.fontSize = '';
-            userAvatarEl.style.display = 'block';
-            userAvatarEl.style.background = 'transparent';
-            userAvatarEl.style.backdropFilter = 'none';
-          } else {
+          const applyFallbackAvatar = () => {
             userAvatarEl.innerHTML = '🎵';
             userAvatarEl.style.display = 'flex';
             userAvatarEl.style.alignItems = 'center';
@@ -9660,6 +9653,22 @@ function shouldShowStatsTicker() {
             userAvatarEl.style.fontSize = '24px';
             userAvatarEl.style.background = 'rgba(255, 255, 255, 0.2)';
             userAvatarEl.style.backdropFilter = 'blur(10px)';
+          };
+          if (data.profilePic) {
+            userAvatarEl.innerHTML = '';
+            const img = document.createElement('img');
+            img.src = data.profilePic;
+            img.alt = username;
+            img.style.cssText = 'width:100%; height:100%; border-radius:50%; object-fit:cover; display:block;';
+            img.onerror = applyFallbackAvatar;
+            userAvatarEl.appendChild(img);
+            // Resetear estilos del contenedor para que solo sea un marco
+            userAvatarEl.style.fontSize = '';
+            userAvatarEl.style.display = 'block';
+            userAvatarEl.style.background = 'transparent';
+            userAvatarEl.style.backdropFilter = 'none';
+          } else {
+            applyFallbackAvatar();
           }
         }
 
@@ -12734,7 +12743,15 @@ function shouldShowStatsTicker() {
           const doc = await window.db.collection('systemConfig').doc('userAliases').get();
           if (doc.exists) {
             USER_ALIASES_MAP = doc.data() || {};
+            window.__directoryUsersCache = null;
             console.log('🔗 Alias de usuarios cargados:', Object.keys(USER_ALIASES_MAP).length);
+            const modal = document.getElementById('gamification-modal');
+            if (modal && !modal.hidden) {
+              const u = typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : null;
+              if (u && typeof renderMergedAccountsNote === 'function') {
+                try { renderMergedAccountsNote(u); } catch (_) { }
+              }
+            }
           }
         } catch (e) {
           console.error('Error cargando alias:', e);
@@ -15322,7 +15339,7 @@ function shouldShowStatsTicker() {
         }
         try { renderEarnedBadgesForUser(username); } catch (_) { }
         try { if (typeof updateLinkTikTokButtonState === 'function') updateLinkTikTokButtonState(username); } catch (_) { }
-        try { if (typeof renderMergedAccountsNote === 'function') renderMergedAccountsNote(username, data); } catch (_) { }
+        try { if (typeof renderMergedAccountsNote === 'function') renderMergedAccountsNote(username); } catch (_) { }
       }
       window.refreshBadgeSelectUI = refreshBadgeSelectUI;
 

@@ -490,6 +490,8 @@
       justify-content: space-between;
       gap: 6px;
       padding: 16px 10px 14px;
+      min-width: 0;
+      max-width: 100%;
       border-radius: var(--r);
       /* Glassmorphism base */
       background: linear-gradient(135deg,
@@ -797,6 +799,8 @@
       align-items: center;
       gap: 2px;
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
     }
     .pname {
       font-family: var(--font-title);
@@ -808,7 +812,9 @@
       overflow: hidden;
       text-overflow: ellipsis;
       width: 100%;
-      padding: 0 4px;
+      max-width: 100%;
+      min-width: 0;
+      padding: 0 6px;
     }
     /* ❤️ Score pill badge */
     .pscore-compact {
@@ -1453,8 +1459,11 @@
     }
     @media (max-width: 600px) {
       .header {
-        padding: 0 12px;
+        padding: 10px 12px;
+        height: auto;
+        min-height: 60px;
         gap: 8px;
+        flex-wrap: wrap;
       }
       .header-left {
         gap: 8px;
@@ -1463,12 +1472,12 @@
       }
       .hc {
         min-width: 0;
+        flex: 1 1 auto;
       }
       .htitle {
-        font-size: 14px;
+        font-size: 15px;
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        overflow: visible;
       }
       .header-right {
         gap: 6px;
@@ -1479,17 +1488,30 @@
         display: none !important;
       }
       .live-badge {
-        padding: 5px 10px;
-        font-size: 11px;
+        padding: 4px 8px;
+        font-size: 10.5px;
+      }
+      .tabs-wrap {
+        padding: 10px 12px;
+        top: 60px;
       }
       .tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         max-width: 100%;
-        flex-wrap: wrap;
-        justify-content: center;
+        border-radius: 18px;
+        gap: 6px;
+        padding: 5px;
       }
       .tab {
-        padding: 8px 12px;
-        font-size: 12px;
+        padding: 8px 6px;
+        font-size: 11.5px;
+        border-radius: 12px;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .uline {
+        display: none;
       }
     }
   </style>
@@ -1881,9 +1903,11 @@
       const s = String(url || '').trim();
       if (!s) return '';
       if (/^https?:\/\//i.test(s) || /^data:image\//i.test(s)) return s;
-      // Rutas relativas locales (/avatars/...) solo existen en localhost del bot, no en GitHub Pages
-      const isLocalHost = typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '');
-      if (isLocalHost && s.startsWith('/')) return s;
+      // Rutas relativas locales (/avatars/...) solo existen en el servidor Express del bot (puerto 3000)
+      const isBotLocalServer = typeof window !== 'undefined'
+        && /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '')
+        && String(window.location.port || '') === '3000';
+      if (isBotLocalServer && s.startsWith('/')) return s;
       return '';
     }
 
