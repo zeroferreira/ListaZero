@@ -8611,7 +8611,13 @@ function shouldShowStatsTicker() {
         document.getElementById('user-name').textContent = getCurrentUser();
         document.getElementById('user-level-name').textContent = currentLevel.name;
         document.getElementById('user-level-number').textContent = `Nivel ${data.level}`;
-        document.getElementById('user-points').textContent = data.points;
+        const userLevelPillEl = document.getElementById('user-level-pill');
+        if (userLevelPillEl) userLevelPillEl.textContent = `Nv. ${data.level}`;
+        if (typeof setAnimatedProfilePoints === 'function') {
+          setAnimatedProfilePoints(document.getElementById('user-points'), data.points);
+        } else {
+          document.getElementById('user-points').textContent = data.points;
+        }
 
         // Actualizar barra de progreso
         const progressFillEl = document.getElementById('progress-fill');
@@ -9643,12 +9649,20 @@ function shouldShowStatsTicker() {
         const userNameEl = document.getElementById('user-name');
         const userLevelNameEl = document.getElementById('user-level-name');
         const userLevelNumberEl = document.getElementById('user-level-number');
+        const userLevelPillEl = document.getElementById('user-level-pill');
         const userPointsEl = document.getElementById('user-points');
 
         if (userNameEl) userNameEl.textContent = username;
         if (userLevelNameEl) userLevelNameEl.textContent = currentLevel.name;
         if (userLevelNumberEl) userLevelNumberEl.textContent = `Nivel ${data.level}`;
-        if (userPointsEl) userPointsEl.textContent = data.points;
+        if (userLevelPillEl) userLevelPillEl.textContent = `Nv. ${data.level}`;
+        if (userPointsEl) {
+          if (typeof setAnimatedProfilePoints === 'function') {
+            setAnimatedProfilePoints(userPointsEl, data.points);
+          } else {
+            userPointsEl.textContent = data.points;
+          }
+        }
 
         // --- NUEVO: Mostrar puntos de Likes en el header (Transparencia rápida) ---
         const userLikesPointsEl = document.getElementById('user-likes-points-display');
@@ -9747,6 +9761,10 @@ function shouldShowStatsTicker() {
         };
 
         el.classList.remove('is-vault', 'is-warn');
+        const auraEl = document.getElementById('user-avatar-aura');
+        if (auraEl) {
+          auraEl.dataset.status = (vaultUntilMs > nowMs) ? 'vault' : (isVip ? 'vip' : 'normal');
+        }
         let html = '';
         if (vaultUntilMs > nowMs) {
           el.classList.add('is-vault');
@@ -11356,7 +11374,7 @@ function shouldShowStatsTicker() {
         const sameSelectedUser = String(currentUserAtPaint || '').trim().replace(/^@/, '').toLowerCase() === key.replace(/^@/, '');
         if (bd && typeof bd.total === 'number' && sameSelectedUser) {
           const headerPointsEarly = document.getElementById('user-points');
-          if (headerPointsEarly) headerPointsEarly.textContent = String(Number(bd.total || 0));
+          if (headerPointsEarly) headerPointsEarly.textContent = Math.max(0, Math.round(Number(bd.total || 0))).toLocaleString('es-MX');
           const rewardsPointsEarly = document.getElementById('rewards-user-points');
           if (rewardsPointsEarly) rewardsPointsEarly.textContent = String(Number(bd.total || 0));
           try { renderSeasonShieldNote(u, bd); } catch (_) { }
@@ -11401,7 +11419,7 @@ function shouldShowStatsTicker() {
         setNum('breakdown-total', Number(bd.total || 0));
         bd.playedCount = Number(bd.playedCount || Math.floor(Number(bd.base || 0) / 25));
         const headerPoints = document.getElementById('user-points');
-        if (headerPoints) headerPoints.textContent = String(Number(bd.total || 0));
+        if (headerPoints) headerPoints.textContent = Math.max(0, Math.round(Number(bd.total || 0))).toLocaleString('es-MX');
         const rewardsPoints = document.getElementById('rewards-user-points');
         if (rewardsPoints) rewardsPoints.textContent = String(Number(bd.total || 0));
         const list = document.getElementById('breakdown-detail-list');
@@ -11849,21 +11867,130 @@ function shouldShowStatsTicker() {
         } catch (_) { }
         return '';
       }
+      let _profilePointsRaf = null;
+      function setAnimatedProfilePoints(el, rawTarget) {
+        if (!el) return;
+        const target = Math.max(0, Math.round(Number(rawTarget) || 0));
+        if (_profilePointsRaf) {
+          cancelAnimationFrame(_profilePointsRaf);
+          _profilePointsRaf = null;
+        }
+        const hasMotion = Boolean(document.body && document.body.getAttribute('data-motion'));
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!hasMotion || reduced || target < 10) {
+          el.textContent = target.toLocaleString('es-MX');
+          return;
+        }
+        const start = Math.max(0, Math.floor(target * 0.72));
+        const duration = 460;
+        const t0 = performance.now();
+        const step = (now) => {
+          const p = Math.min(1, (now - t0) / duration);
+          const eased = 1 - Math.pow(1 - p, 3);
+          el.textContent = Math.round(start + (target - start) * eased).toLocaleString('es-MX');
+          if (p < 1) {
+            _profilePointsRaf = requestAnimationFrame(step);
+          } else {
+            _profilePointsRaf = null;
+          }
+        };
+        _profilePointsRaf = requestAnimationFrame(step);
+      }
+
+      function triggerProfilePanelStagger(panelEl) {
+        if (!panelEl) return;
+        const cards = panelEl.querySelectorAll('.achievement-card, .stat-card, .streak-card, .likes-progress-container, .gamez-breakdown-card, .favorite-genres');
+        cards.forEach((card, idx) => {
+          card.classList.remove('zfm-bento-stagger');
+          card.style.animationDelay = `${Math.min(idx, 7) * 35}ms`;
+          void card.offsetWidth;
+          card.classList.add('zfm-bento-stagger');
+        });
+      }
+
+      (function setupProfileZeroPassControls() {
+        const searchBtn = document.getElementById('profile-toggle-search');
+        const badgeBtn = document.getElementById('profile-toggle-badge');
+        const searchDrawer = document.getElementById('profile-drawer-search');
+        const badgeDrawer = document.getElementById('profile-drawer-badge');
+        const badgeSelect = document.getElementById('badge-select');
+        const badgeLabel = document.getElementById('profile-badge-toggle-label');
+        const searchInput = document.getElementById('user-search-filter');
+        const searchDropdown = document.getElementById('user-search-dropdown');
+
+        const setDrawerState = (targetDrawer, targetBtn, open) => {
+          if (!targetDrawer || !targetBtn) return;
+          targetDrawer.hidden = !open;
+          targetBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+
+        if (searchBtn && searchDrawer) {
+          searchBtn.addEventListener('click', () => {
+            const willOpen = searchDrawer.hidden;
+            setDrawerState(searchDrawer, searchBtn, willOpen);
+            if (willOpen) {
+              setDrawerState(badgeDrawer, badgeBtn, false);
+              if (searchInput) setTimeout(() => searchInput.focus(), 40);
+            }
+          });
+        }
+
+        if (badgeBtn && badgeDrawer) {
+          badgeBtn.addEventListener('click', () => {
+            const willOpen = badgeDrawer.hidden;
+            setDrawerState(badgeDrawer, badgeBtn, willOpen);
+            if (willOpen) setDrawerState(searchDrawer, searchBtn, false);
+          });
+        }
+
+        const syncBadgeToggleText = () => {
+          if (!badgeSelect || !badgeLabel) return;
+          const opt = badgeSelect.options[badgeSelect.selectedIndex];
+          const text = opt && badgeSelect.value ? opt.textContent.trim() : '';
+          badgeLabel.textContent = text ? `🎖️ ${text}` : '🎖️ Insignia';
+        };
+        if (badgeSelect) {
+          badgeSelect.addEventListener('change', syncBadgeToggleText);
+          syncBadgeToggleText();
+        }
+
+        if (searchDropdown && searchDrawer && searchBtn) {
+          searchDropdown.addEventListener('click', () => {
+            setTimeout(() => setDrawerState(searchDrawer, searchBtn, false), 120);
+          });
+        }
+      })();
+
       (function setupBreakdownTab() {
+        const updateTabSlider = (btn) => {
+          const slider = document.getElementById('gamification-tab-slider');
+          if (!slider || !btn) return;
+          const idx = Number(btn.getAttribute('data-tab-index') || 0);
+          slider.style.setProperty('--tab-index', String(Number.isFinite(idx) ? idx : 0));
+        };
+
         document.addEventListener('click', async function (e) {
           const btn = e.target && e.target.closest('.gamification-tab');
           if (!btn) return;
           const tab = btn.getAttribute('data-tab') || '';
           
-          // Actualizar tabs activos
+          // Actualizar tabs activos y slider deslizante
           const tabs = document.querySelectorAll('.gamification-tab');
-          tabs.forEach(t => t.classList.remove('active'));
+          tabs.forEach(t => {
+            t.classList.remove('active');
+            t.setAttribute('aria-selected', 'false');
+          });
           btn.classList.add('active');
+          btn.setAttribute('aria-selected', 'true');
+          updateTabSlider(btn);
 
           const panels = document.querySelectorAll('.gamification-panel');
           panels.forEach(p => p.classList.remove('active'));
           const activePanel = document.getElementById('gamification-' + tab);
-          if (activePanel) activePanel.classList.add('active');
+          if (activePanel) {
+            activePanel.classList.add('active');
+            triggerProfilePanelStagger(activePanel);
+          }
 
           // Forzar repintado agresivo de títulos para modo oscuro y dispositivos táctiles
           setTimeout(() => {

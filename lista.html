@@ -22,9 +22,9 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Lista d'Canciones - Zero Radio</title>
-  <link rel="stylesheet" href="styles.css?v=2.14" />
+  <link rel="stylesheet" href="styles.css?v=2.15" />
   <link rel="stylesheet" href="lista.css?v=2.15" />
-  <link rel="stylesheet" href="motion.css?v=1.3" />
+  <link rel="stylesheet" href="motion.css?v=1.4" />
   
   
 
@@ -40,7 +40,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
   <script src="./firebase-config.js?v=2.0.9"></script>
-  <script src="lista.js?v=2.2.2" defer></script>
+  <script src="lista.js?v=2.2.3" defer></script>
   <script src="motion.js?v=1.1" defer></script>
   <!-- Detección de Nubia/iPhone ELIMINADA para uniformidad visual -->
 
@@ -1035,83 +1035,114 @@
 
       <!-- Modal de Gamificación -->
       <div id="gamification-modal" class="modal-overlay" hidden>
-        <div class="modal gamification-modal" role="dialog" aria-modal="true"
+        <div class="modal gamification-modal zfm-profile-modal" role="dialog" aria-modal="true"
           aria-labelledby="gamification-modal-title">
-          <button type="button" id="gamification-close-x" class="modal-close-btn" aria-label="Cerrar">×</button>
-          <h2 id="gamification-modal-title">🏆 Mi Perfil Musical</h2>
+          <div class="zfm-profile-broadcast-stripe" aria-hidden="true"></div>
+          <div class="zfm-profile-sheet-handle" aria-hidden="true"></div>
+          <div class="zfm-profile-topbar">
+            <h2 id="gamification-modal-title">🏆 Mi Perfil Musical</h2>
+            <button type="button" id="gamification-close-x" class="modal-close-btn" aria-label="Cerrar">×</button>
+          </div>
 
-          <!-- Información del Usuario -->
-          <div class="user-profile">
-            <div class="user-avatar">🎵</div>
-            <div class="user-info">
-              <h3 id="user-name">Usuario</h3>
-              <div class="user-level">
-                <span id="user-level-name">Novato</span>
-                <span id="user-level-number">Nivel 1</span>
+          <!-- Hero Card: Zero Pass (Perfil + Progreso XP integrados) -->
+          <div class="zfm-zero-pass" id="zfm-zero-pass">
+            <div class="user-profile">
+              <div class="user-avatar-wrap">
+                <div class="user-avatar-aura" id="user-avatar-aura" data-status="normal">
+                  <div class="user-avatar">🎵</div>
+                </div>
+                <span id="user-level-pill" class="user-level-pill">Nv. 1</span>
               </div>
-              <button type="button" id="link-tiktok-btn" class="btn btn-sm btn-outline-secondary"
-                style="margin-top: 5px; font-size: 11px; padding: 2px 8px; display: none;">
-                🔗 Vincular TikTok
-              </button>
-              <div id="user-merged-accounts-note" class="user-merged-accounts-note" hidden></div>
-              <div id="user-season-shield-note" class="user-season-shield-note" hidden></div>
+              <div class="user-info">
+                <h3 id="user-name">Usuario</h3>
+                <div class="user-level">
+                  <span id="user-level-name">Novato</span>
+                  <span class="user-level-sep" aria-hidden="true">·</span>
+                  <span id="user-level-number">Nivel 1</span>
+                </div>
+                <button type="button" id="link-tiktok-btn" class="btn btn-sm btn-outline-secondary"
+                  style="margin-top: 5px; font-size: 11px; padding: 2px 8px; display: none;">
+                  🔗 Vincular TikTok
+                </button>
+                <div id="user-merged-accounts-note" class="user-merged-accounts-note" hidden></div>
+                <div id="user-season-shield-note" class="user-season-shield-note" hidden></div>
+              </div>
+              <div class="user-points">
+                <div class="points-display">
+                  <span id="user-points">0</span>
+                  <span class="points-label">puntos</span>
+                </div>
+              </div>
             </div>
-            <div class="user-points">
-              <div class="points-display">
-                <span id="user-points">0</span>
-                <span class="points-label">puntos</span>
+
+            <!-- Barra de Progreso integrada en el Zero Pass -->
+            <div class="level-progress">
+              <div class="progress-bar">
+                <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+              </div>
+              <div class="progress-text">
+                <span id="current-xp">0</span> / <span id="next-level-xp">100</span> XP para el siguiente nivel
               </div>
             </div>
           </div>
 
-          <!-- Selector de Usuario -->
-          <div class="user-selector">
-            <label for="user-search-filter">👤 Ver perfil de usuario:</label>
-            <div class="user-autocomplete-container">
-              <input type="text" id="user-search-filter" class="user-search-input" placeholder="🔍 Selecciona o busca un usuario..." autocomplete="off">
-              <div id="user-search-dropdown" class="user-search-dropdown-list" hidden></div>
-              <select id="gamification-user-select" class="user-select" style="display: none;">
-                <option value="">Selecciona un usuario</option>
+          <!-- Barra de herramientas colapsable (ahorra espacio en móvil) -->
+          <div class="zfm-profile-toolbar">
+            <button type="button" id="profile-toggle-search" class="zfm-profile-tool-btn" aria-expanded="false" aria-controls="profile-drawer-search">
+              <span class="zfm-tool-label">🔍 Buscar usuario</span>
+              <span class="zfm-tool-chevron" aria-hidden="true">▾</span>
+            </button>
+            <button type="button" id="profile-toggle-badge" class="zfm-profile-tool-btn" aria-expanded="false" aria-controls="profile-drawer-badge">
+              <span class="zfm-tool-label" id="profile-badge-toggle-label">🎖️ Insignia</span>
+              <span class="zfm-tool-chevron" aria-hidden="true">▾</span>
+            </button>
+          </div>
+
+          <button type="button" id="back-to-my-profile" class="btn btn-primary zfm-back-profile-btn" style="display: none;">
+            👥 Cambiar Usuario
+          </button>
+
+          <!-- Drawer Colapsable: Selector de Usuario -->
+          <div id="profile-drawer-search" class="zfm-profile-drawer" hidden>
+            <div class="user-selector">
+              <label for="user-search-filter">👤 Ver perfil de usuario:</label>
+              <div class="user-autocomplete-container">
+                <input type="text" id="user-search-filter" class="user-search-input" placeholder="🔍 Selecciona o busca un usuario..." autocomplete="off">
+                <div id="user-search-dropdown" class="user-search-dropdown-list" hidden></div>
+                <select id="gamification-user-select" class="user-select" style="display: none;">
+                  <option value="">Selecciona un usuario</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Drawer Colapsable: Insignias -->
+          <div id="profile-drawer-badge" class="zfm-profile-drawer" hidden>
+            <div class="badge-display">
+              <label for="badge-select">🎖️ Insignia a mostrar:</label>
+              <select id="badge-select" class="user-select">
+                <option value="">Ninguna</option>
+                <option value="superfan">Superfan</option>
+                <option value="z0-fan">z0-Fan</option>
+                <option value="z0-vip">z0Vip</option>
+                <option value="z0-platino">VIP Platino</option>
+                <option value="vip">VIP</option>
+                <option value="donador">Donador</option>
               </select>
-            </div>
-            <button type="button" id="back-to-my-profile" class="btn btn-primary" style="display: none; margin-top: 10px;">
-              👥 Cambiar Usuario
-            </button>
-          </div>
-
-          <div class="badge-display">
-            <label for="badge-select">🎖️ Insignia a mostrar:</label>
-            <select id="badge-select" class="user-select">
-              <option value="">Ninguna</option>
-              <option value="superfan">Superfan</option>
-              <option value="z0-fan">z0-Fan</option>
-              <option value="z0-vip">z0Vip</option>
-              <option value="z0-platino">VIP Platino</option>
-              <option value="vip">VIP</option>
-              <option value="donador">Donador</option>
-            </select>
-            <div id="earned-badges" class="earned-badges"></div>
-            <button type="button" id="open-custom-badge-studio-btn" class="custom-badge-open-btn" hidden>
-              ✨ Personalizar mi Insignia
-            </button>
-          </div>
-
-          <!-- Barra de Progreso -->
-          <div class="level-progress">
-            <div class="progress-bar">
-              <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
-            </div>
-            <div class="progress-text">
-              <span id="current-xp">0</span> / <span id="next-level-xp">100</span> XP para el siguiente nivel
+              <div id="earned-badges" class="earned-badges"></div>
+              <button type="button" id="open-custom-badge-studio-btn" class="custom-badge-open-btn" hidden>
+                ✨ Personalizar mi Insignia
+              </button>
             </div>
           </div>
 
-          <!-- Tabs de Gamificación -->
-          <div class="gamification-tabs">
-            <button type="button" class="gamification-tab active" data-tab="achievements">🏅 Logros</button>
-            <button type="button" class="gamification-tab" data-tab="streaks">🔥 Rachas</button>
-            <button type="button" class="gamification-tab" data-tab="stats">📈 Estadísticas</button>
-            <button type="button" class="gamification-tab" data-tab="breakdown">🔎 Transparencia</button>
+          <!-- Tabs de Gamificación (Sticky + Indicador deslizante) -->
+          <div class="gamification-tabs" role="tablist" aria-label="Secciones del perfil">
+            <span class="gamification-tab-slider" id="gamification-tab-slider" aria-hidden="true"></span>
+            <button type="button" role="tab" aria-selected="true" class="gamification-tab active" data-tab="achievements" data-tab-index="0">🏅 <span class="tab-label-full">Logros</span><span class="tab-label-short">Logros</span></button>
+            <button type="button" role="tab" aria-selected="false" class="gamification-tab" data-tab="streaks" data-tab-index="1">🔥 <span class="tab-label-full">Rachas</span><span class="tab-label-short">Rachas</span></button>
+            <button type="button" role="tab" aria-selected="false" class="gamification-tab" data-tab="stats" data-tab-index="2">📈 <span class="tab-label-full">Estadísticas</span><span class="tab-label-short">Stats</span></button>
+            <button type="button" role="tab" aria-selected="false" class="gamification-tab" data-tab="breakdown" data-tab-index="3">🔎 <span class="tab-label-full">Transparencia</span><span class="tab-label-short">Desglose</span></button>
           </div>
 
           <div class="gamification-content">
