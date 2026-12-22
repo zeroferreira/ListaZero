@@ -7099,7 +7099,10 @@ function shouldShowStatsTicker() {
           const chgModal = document.getElementById('changelog-modal');
           if (chgModal && !chgModal.hidden) chgModal.hidden = true;
           const cbModal = document.getElementById('custom-badge-modal');
-          if (cbModal && !cbModal.hidden) cbModal.hidden = true;
+          if (cbModal && !cbModal.hidden) {
+            cbModal.hidden = true;
+            cbModal.style.display = 'none';
+          }
         }
       });
 
@@ -15250,6 +15253,7 @@ function shouldShowStatsTicker() {
         const modal = document.getElementById('custom-badge-modal');
         if (!modal) return;
         modal.hidden = true;
+        modal.style.display = 'none';
         // Mover el modal al root (document.body) para escapar el stacking context de .container
         // y garantizar que siempre quede por encima del botón flotante de bono diario y la barra superior.
         try {
@@ -15399,11 +15403,15 @@ function shouldShowStatsTicker() {
             anim: 'shimmer',
             glow: 1
           });
+          modal.style.display = '';
           modal.hidden = false;
         };
 
         openBtn?.addEventListener('click', () => window.openCustomBadgeStudio(getCurrentSelectedUser()));
-        const closeModal = () => { modal.hidden = true; };
+        const closeModal = () => {
+          modal.hidden = true;
+          modal.style.display = 'none';
+        };
         closeX?.addEventListener('click', closeModal);
         cancelBtn?.addEventListener('click', closeModal);
         modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
@@ -15521,6 +15529,7 @@ function shouldShowStatsTicker() {
               anim: 'shimmer',
               glow: 2
             });
+            modal.style.display = '';
             modal.hidden = false;
           }
         } catch (_) { }
