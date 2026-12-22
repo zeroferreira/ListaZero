@@ -502,7 +502,7 @@ const DEFAULT_ECONOMY_REWARDS = [
     { id: 'become_fan', name: 'CONVIÉRTETE EN VIP', description: 'Obtén el estado VIP permanente', cost: 21000, icon: '👑' },
     { id: 'weekly_priority', name: 'PRIORIDAD SEMANAL', description: 'Tus canciones tendrán prioridad por una semana (1 canción)', cost: 6000, icon: '🌟' },
     { id: 'custom_badge', name: 'INSIGNIA PERSONALIZADA', description: 'Crea una insignia personalizada para tu perfil', cost: 12000, icon: '🏆' },
-    { id: 'points_shield_vault', name: 'BÓVEDA DE PROTECCIÓN (180 DÍAS)', description: 'Blinda tus puntos contra inactividad por 180 días y te permite conservar hasta el 65% (máx. 6,000 pts) al cerrar la temporada anual.', cost: 8000, icon: '🛡️', cooldownType: 'none', durationDays: 180 },
+    { id: 'points_shield_vault', name: 'BÓVEDA DE PROTECCIÓN (180 DÍAS)', description: 'Blinda tus puntos contra inactividad por 180 días y te permite conservar hasta el 65% (máx. 6,000 pts) al cerrar la temporada anual.', cost: 33000, icon: '🛡️', cooldownType: 'none', durationDays: 180 },
     { id: 'roulette_spin_1', name: 'ESPACIO EN RULETA', description: 'Compra 1 espacio extra en la ruleta actual. Válido solo para 1 ruleta (máx. 10 espacios por ruleta).', cost: 75, icon: '🎡', cooldownType: 'none' },
     { id: 'roulette_spin_3', name: '3 ESPACIOS EN RULETA', description: 'Compra 3 espacios extra en la ruleta actual. Válido solo para 1 ruleta (máx. 10 espacios por ruleta).', cost: 200, icon: '🎡', cooldownType: 'none' }
 ];
