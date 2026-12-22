@@ -10699,6 +10699,7 @@ function shouldShowStatsTicker() {
           achievements = Math.max(0, achievements);
         } catch (_) { }
         let cloudTotal = 0;
+        let hasCloudPointsDoc = false;
         let bestStreakVal = 0;
         let lastManualAdjustment = null;
         let manualBonus = 0;
@@ -10716,7 +10717,10 @@ function shouldShowStatsTicker() {
               if (docKey) seenBonusDocKeys.add(docKey);
               
               // Quedarnos con el total acumulado mayor de la nube por si acaso
-              cloudTotal = Math.max(cloudTotal, Number(sDoc.totalPoints || 0));
+              if (typeof sDoc.totalPoints === 'number' && Number.isFinite(sDoc.totalPoints)) {
+                hasCloudPointsDoc = true;
+                cloudTotal = Math.max(cloudTotal, Math.floor(sDoc.totalPoints));
+              }
               
               // Quedarnos con la MEJOR racha de cualquiera de las cuentas
               if (typeof sDoc.bestStreak === 'number') {
@@ -10850,6 +10854,7 @@ function shouldShowStatsTicker() {
                 if (!ludoHistoryMap.has(spKey)) {
                   ludoHistoryMap.set(spKey, {
                     id: sp.id || spKey,
+                    isFree: Boolean(sp.isFree),
                     bet: Math.max(0, Math.floor(Number(sp.bet || 0))),
                     payout: Math.max(0, Math.floor(Number(sp.payout || 0))),
                     netDelta: Number.isFinite(Number(sp.netDelta)) ? Math.round(Number(sp.netDelta)) : (Math.floor(Number(sp.payout || 0)) - Math.floor(Number(sp.bet || 0))),
@@ -11042,11 +11047,16 @@ function shouldShowStatsTicker() {
         // debemos confiar en earnedTotal (el recalculado corregido) para sanear el dato inflado.
         // Antes usábamos 'cloudTotal' si era mayor, lo que perpetuaba el error.
 
-        // --- CALCULO FINAL ESTRICTO ---
-        // La Verdad es el cálculo reconstruido (predictedNet). 
-        // No protegemos contra la nube si la nube está inflada (puntos fantasma).
-        displayTotal = Math.max(0, predictedNet);
-        adjustment = 0; // Ya no usamos ajustes mágicos para inflar el display
+        // --- COHERENCIA CON EL BOT (!puntos / !zr ludo / !zr ticket) ---
+        // Cuando existe saldo autoritativo en userStats.totalPoints, usarlo como total real
+        // y transparentar la diferencia exacta (bonos del live, saldo previo o piso en 0 tras pérdidas en Ludo).
+        if (hasCloudPointsDoc) {
+          displayTotal = Math.max(0, Math.floor(Number(cloudTotal || 0)));
+          adjustment = Math.round(displayTotal - predictedNet);
+        } else {
+          displayTotal = Math.max(0, predictedNet);
+          adjustment = 0;
+        }
 
         try {
           // IMPORTANTE:
@@ -11216,10 +11226,11 @@ function shouldShowStatsTicker() {
         setNum('breakdown-daily-bonus', Number(bd.activeDaysValid || 0));
         const ludoNetVal = Number(bd.ludoNet || 0);
         const cardNetVal = Number(bd.cardNet || 0);
-        const achPlus = Number(bd.achievements || 0) + Number(bd.streakBonus || 0) + Number(bd.top1Bonus || 0) + Number(bd.manualBonus || 0) + Number(bd.checkInPoints || 0) + Number(bd.likesPoints || 0) + Number(bd.giftPoints || 0) + Number(bd.adjustment || 0) + (ludoNetVal > 0 ? ludoNetVal : 0) + (cardNetVal > 0 ? cardNetVal : 0);
+        const adjVal = Number(bd.adjustment || 0);
+        const achPlus = Number(bd.achievements || 0) + Number(bd.streakBonus || 0) + Number(bd.top1Bonus || 0) + Number(bd.manualBonus || 0) + Number(bd.checkInPoints || 0) + Number(bd.likesPoints || 0) + Number(bd.giftPoints || 0) + (adjVal > 0 ? adjVal : 0) + (ludoNetVal > 0 ? ludoNetVal : 0) + (cardNetVal > 0 ? cardNetVal : 0);
         setNum('breakdown-achievements', Number(achPlus || 0));
         const ttsSpentVal = Math.max(0, Number(bd.ttsSpent || 0));
-        const red = -(Math.max(0, Number(bd.redemptionsSpent || 0)) + ttsSpentVal + (ludoNetVal < 0 ? Math.abs(ludoNetVal) : 0) + (cardNetVal < 0 ? Math.abs(cardNetVal) : 0));
+        const red = -(Math.max(0, Number(bd.redemptionsSpent || 0)) + ttsSpentVal + (adjVal < 0 ? Math.abs(adjVal) : 0) + (ludoNetVal < 0 ? Math.abs(ludoNetVal) : 0) + (cardNetVal < 0 ? Math.abs(cardNetVal) : 0));
         setNum('breakdown-streak-residual', String(red));
         setNum('breakdown-total', Number(bd.total || 0));
         bd.playedCount = Number(bd.playedCount || Math.floor(Number(bd.base || 0) / 25));
@@ -11245,6 +11256,18 @@ function shouldShowStatsTicker() {
             
             for (const otherId of otherIds) {
               const details = (bd.fusedDetails && bd.fusedDetails[otherId]) ? bd.fusedDetails[otherId] : null;
+              // Omitir alias sin actividad propia (0 pts) para evitar ruido; ya se muestran en el encabezado del perfil
+              const hasAnyFusedActivity = Boolean(
+                details && (
+                  Number(details.total || 0) !== 0 ||
+                  Number(details.checkIn || 0) !== 0 ||
+                  Number(details.likes || 0) !== 0 ||
+                  Number(details.gifts || 0) !== 0 ||
+                  Number(details.ludoSpins || 0) > 0 ||
+                  Number(details.cardPlays || 0) > 0
+                )
+              );
+              if (!hasAnyFusedActivity) continue;
               const label = otherId.includes('@') || bd.tiktokId === otherId ? `Puntos TikTok (@${otherId.replace(/^@/, '')})` : `Puntos Cuenta Web (${otherId})`;
               const detailId = `fused-detail-${otherId.replace(/[^a-z0-9]/g, '')}`;
 
@@ -11374,11 +11397,12 @@ function shouldShowStatsTicker() {
                 : '';
               const dt = fmtTicketDate(sp.ts);
               const netColor = net > 0 ? '#34d399' : (net < 0 ? '#ff0050' : '#cbd5e1');
-              const netText = net > 0 ? `+${net} pts` : `${net} pts`;
+              const netText = sp.isFree && net === 0 ? '🎁 GRATIS' : (net > 0 ? `+${net} pts` : `${net} pts`);
+              const betSub = sp.isFree ? '🎁 Pase gratis' : `Apuesta ${sp.bet} pts`;
               return `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05);">
                   <span style="display:flex; flex-direction:column; gap:2px;">
-                    <span>${reelIcons} ${multBadge} <span style="opacity:0.7; font-size:0.82em;">(Apuesta ${sp.bet} pts)</span></span>
+                    <span>${reelIcons} ${multBadge} <span style="opacity:0.7; font-size:0.82em;">(${betSub})</span></span>
                     ${dt ? `<span style="opacity:0.55; font-size:0.78em;">${dt}</span>` : ''}
                   </span>
                   <span style="font-weight:bold; color:${netColor}; white-space:nowrap;">${netText}</span>
@@ -11475,10 +11499,14 @@ function shouldShowStatsTicker() {
                                 r.status === 'pending' ? '#eab308' : '#22c55e';
             const textDecoration = isRejectedOrCancelled ? 'line-through' : 'none';
             const opacity = isRejectedOrCancelled ? 0.6 : 1.0;
-            const costDisplay = isRejectedOrCancelled ? '0 pts' : `-${r.cost} pts`;
-            const sourceTag = r.source === 'tiktok_chat'
-              ? '<span style="opacity:0.65; font-size:0.8em; margin-left:4px;">· Chat</span>'
-              : (r.rewardId === 'roulette_spin_1' || r.rewardId === 'roulette_spin_3' ? '<span style="opacity:0.65; font-size:0.8em; margin-left:4px;">· Web</span>' : '');
+            const isFreeGift = !isRejectedOrCancelled && (r.source === 'top_liker_reward' || Number(r.cost || 0) === 0);
+            const costDisplay = isRejectedOrCancelled ? '0 pts' : (isFreeGift ? '🎁 GRATIS' : `-${r.cost} pts`);
+            const costColor = isRejectedOrCancelled ? '#9ca3af' : (isFreeGift ? '#34d399' : '#ff0050');
+            const sourceTag = r.source === 'top_liker_reward'
+              ? '<span style="opacity:0.75; font-size:0.8em; margin-left:4px; color:#f472b6;">· Regalo Top Likes</span>'
+              : (r.source === 'tiktok_chat'
+                ? '<span style="opacity:0.65; font-size:0.8em; margin-left:4px;">· Chat</span>'
+                : (r.rewardId === 'roulette_spin_1' || r.rewardId === 'roulette_spin_3' ? '<span style="opacity:0.65; font-size:0.8em; margin-left:4px;">· Web</span>' : ''));
             const dt = fmtTicketDate(r.timestamp);
             return `
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); opacity: ${opacity};">
@@ -11489,7 +11517,7 @@ function shouldShowStatsTicker() {
                   </span>
                   ${dt ? `<span style="opacity:0.55; font-size:0.78em;">${dt}</span>` : ''}
                 </span>
-                <span style="text-decoration: ${textDecoration}; font-weight: ${isRejectedOrCancelled ? 'normal' : 'bold'}; color: ${isRejectedOrCancelled ? '#9ca3af' : '#ff0050'}; white-space:nowrap;">
+                <span style="text-decoration: ${textDecoration}; font-weight: ${isRejectedOrCancelled ? 'normal' : 'bold'}; color: ${costColor}; white-space:nowrap;">
                   ${costDisplay}
                 </span>
               </div>
@@ -11550,8 +11578,9 @@ function shouldShowStatsTicker() {
           if (Number(bd.adjustment || 0) !== 0) {
             const adj = Number(bd.adjustment || 0);
             const sign = adj > 0 ? '+' : '';
-            // Usar una etiqueta única y clara para evitar duplicados visuales
-            lines.push(`<div class="genre-chip"><span>🛠️ Ajuste de Saldo (Cloud Sync)</span><span class="pts-val-white">${sign}${adj} pts</span></div>`);
+            const adjLabel = adj > 0 ? '⚡ Bonos del Live / Saldo Histórico' : '🛠️ Ajuste de Saldo en Vivo';
+            const adjCls = adj > 0 ? 'pts-val-green' : 'pts-val-red';
+            lines.push(`<div class="genre-chip"><span>${adjLabel}</span><span class="${adjCls}">${sign}${adj} pts</span></div>`);
           }
 
           // Total

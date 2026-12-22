@@ -10267,8 +10267,23 @@ async function maybeTriggerTopLikerAppreciation(list) {
                             const currentPoints = Math.max(0, Math.floor(Number(userData.totalPoints || 0)));
                             newTotalPoints = currentPoints + result.payout;
 
+                            const prevRecentSpins = Array.isArray(userData.recentLudoSpins) ? userData.recentLudoSpins : [];
+                            const freeSpinRecord = {
+                                id: `free_${spinTsMs}_${Math.random().toString(36).slice(2, 6)}`,
+                                isFree: true,
+                                bet: defaultBet,
+                                payout: result.payout,
+                                netDelta: result.payout,
+                                multiplier: result.multiplier,
+                                tier: result.tier,
+                                reels: result.reels,
+                                ts: spinTsMs
+                            };
+                            const nextRecentSpins = [freeSpinRecord, ...prevRecentSpins].slice(0, 30);
+
                             const updateFields = {
                                 totalLudoSpins: increment(1),
+                                recentLudoSpins: nextRecentSpins,
                                 lastActiveAt: serverTimestamp(),
                                 updatedAt: serverTimestamp()
                             };
