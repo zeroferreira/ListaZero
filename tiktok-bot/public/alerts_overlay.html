@@ -1400,6 +1400,135 @@
         let likeStormInterval = null;
         const HEART_COLORS = ['#ff3366', '#ff66b2', '#b366ff', '#33ccff', '#ffcc33', '#ff9933'];
 
+        function applyLikeHeartThemeLive(themeName) {
+            const activeHeartTheme = (new URLSearchParams(window.location.search).get('likeHeartTheme')) || themeName || 'classic';
+            const themeClass =
+                activeHeartTheme === 'kinetic-motion' ? 'like-theme-motion like-theme-kinetic' :
+                activeHeartTheme === 'cyber-pulse'    ? 'like-theme-motion like-theme-cyber' :
+                activeHeartTheme === 'liquid-glass'   ? 'like-theme-motion like-theme-liquid' :
+                activeHeartTheme === 'solar-flare'    ? 'like-theme-motion like-theme-solar' : '';
+            $("#alertWrapper")
+                .removeClass("like-theme-motion like-theme-kinetic like-theme-cyber like-theme-liquid like-theme-solar")
+                .addClass(themeClass);
+            return activeHeartTheme;
+        }
+
+        function buildLikeHeartInnerHtml(activeHeartTheme) {
+            const heartPath = "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
+            const glossPath = "M7.6 4.7c-2.05 0-3.6 1.45-3.6 3.55 0 1.25.55 2.42 1.45 3.55-.3-1.4-.1-2.85.85-3.95.95-1.08 2.25-1.45 3.45-1.3-.55-1.15-1.25-1.85-2.15-1.85z";
+            if (activeHeartTheme === 'kinetic-motion') {
+                return `
+                    <span class="kinetic-heart-ring r1" aria-hidden="true"></span>
+                    <span class="kinetic-heart-ring r2" aria-hidden="true"></span>
+                    <span class="kinetic-spark" style="--ang:0deg; animation-delay:0s" aria-hidden="true"></span>
+                    <span class="kinetic-spark" style="--ang:60deg; animation-delay:0.3s" aria-hidden="true"></span>
+                    <span class="kinetic-spark" style="--ang:120deg; animation-delay:0.6s" aria-hidden="true"></span>
+                    <span class="kinetic-spark" style="--ang:180deg; animation-delay:0.9s" aria-hidden="true"></span>
+                    <span class="kinetic-spark" style="--ang:240deg; animation-delay:1.2s" aria-hidden="true"></span>
+                    <span class="kinetic-spark" style="--ang:300deg; animation-delay:1.5s" aria-hidden="true"></span>
+                    <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <linearGradient id="heartGradKinetic" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="var(--like-heart-color-start, #ff0844)" />
+                                <stop offset="55%" stop-color="#ec4899" />
+                                <stop offset="100%" stop-color="var(--like-heart-color-end, #ffb199)" />
+                            </linearGradient>
+                            <linearGradient id="heartGlossKinetic" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" stop-color="rgba(255,255,255,0.68)" />
+                                <stop offset="100%" stop-color="rgba(255,255,255,0)" />
+                            </linearGradient>
+                        </defs>
+                        <path d="${heartPath}" fill="url(#heartGradKinetic)" stroke="rgba(255,255,255,0.55)" stroke-width="0.65" />
+                        <path d="${glossPath}" fill="url(#heartGlossKinetic)" />
+                    </svg>
+                `;
+            }
+            if (activeHeartTheme === 'cyber-pulse') {
+                return `
+                    <span class="cyber-hud-ring" aria-hidden="true"></span>
+                    <span class="cyber-hud-ring2" aria-hidden="true"></span>
+                    <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <linearGradient id="heartGradCyber" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#0a0f2c" stop-opacity="0.92" />
+                                <stop offset="50%" stop-color="#4c0519" stop-opacity="0.9" />
+                                <stop offset="100%" stop-color="#083344" stop-opacity="0.92" />
+                            </linearGradient>
+                            <linearGradient id="heartStrokeCyber" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#00f0ff" />
+                                <stop offset="50%" stop-color="#ff007f" />
+                                <stop offset="100%" stop-color="#00f0ff" />
+                            </linearGradient>
+                        </defs>
+                        <path d="${heartPath}" fill="url(#heartGradCyber)" stroke="url(#heartStrokeCyber)" stroke-width="1.25" />
+                        <path d="${heartPath}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="0.35" transform="translate(12,12) scale(0.84) translate(-12,-12)" />
+                    </svg>
+                `;
+            }
+            if (activeHeartTheme === 'liquid-glass') {
+                return `
+                    <span class="kinetic-heart-ring r1" aria-hidden="true"></span>
+                    <span class="kinetic-heart-ring r2" aria-hidden="true"></span>
+                    <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <linearGradient id="heartGradLiquid" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="rgba(244,114,182,0.72)" />
+                                <stop offset="50%" stop-color="rgba(168,85,247,0.65)" />
+                                <stop offset="100%" stop-color="rgba(56,189,248,0.72)" />
+                            </linearGradient>
+                            <linearGradient id="heartGlossLiquid" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="rgba(255,255,255,0.9)" />
+                                <stop offset="100%" stop-color="rgba(255,255,255,0.05)" />
+                            </linearGradient>
+                        </defs>
+                        <path d="${heartPath}" fill="url(#heartGradLiquid)" stroke="rgba(255,255,255,0.85)" stroke-width="0.8" />
+                        <path d="${glossPath}" fill="url(#heartGlossLiquid)" />
+                    </svg>
+                `;
+            }
+            if (activeHeartTheme === 'solar-flare') {
+                return `
+                    <span class="solar-rays" aria-hidden="true"></span>
+                    <span class="solar-ember" style="--dx:-52px; animation-delay:0s" aria-hidden="true"></span>
+                    <span class="solar-ember" style="--dx:-28px; animation-delay:0.24s" aria-hidden="true"></span>
+                    <span class="solar-ember" style="--dx:-8px; animation-delay:0.48s" aria-hidden="true"></span>
+                    <span class="solar-ember" style="--dx:14px; animation-delay:0.72s" aria-hidden="true"></span>
+                    <span class="solar-ember" style="--dx:34px; animation-delay:0.96s" aria-hidden="true"></span>
+                    <span class="solar-ember" style="--dx:54px; animation-delay:1.2s" aria-hidden="true"></span>
+                    <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <linearGradient id="heartGradSolar" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#fde047" />
+                                <stop offset="45%" stop-color="#f97316" />
+                                <stop offset="100%" stop-color="#be123c" />
+                            </linearGradient>
+                            <linearGradient id="heartGlossSolar" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" stop-color="rgba(255,255,255,0.82)" />
+                                <stop offset="100%" stop-color="rgba(255,255,255,0)" />
+                            </linearGradient>
+                        </defs>
+                        <path d="${heartPath}" fill="url(#heartGradSolar)" stroke="#fef08a" stroke-width="0.75" />
+                        <path d="${glossPath}" fill="url(#heartGlossSolar)" />
+                    </svg>
+                `;
+            }
+            return `
+                <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="heartGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="var(--like-heart-color-start, #ff0844)" />
+                            <stop offset="100%" stop-color="var(--like-heart-color-end, #ffb199)" />
+                        </linearGradient>
+                    </defs>
+                    <path d="${heartPath}" 
+                          fill="url(#heartGrad)" 
+                          stroke="var(--like-heart-border-color, transparent)" 
+                          stroke-width="var(--like-heart-border-width, 0px)"
+                          style="vector-effect: non-scaling-stroke;" />
+                </svg>
+            `;
+        }
+
         // Firestore Unsubscribe references
         let unsubConfig = null;
         let unsubAudio = null;
@@ -2219,6 +2348,14 @@
                     root.style.setProperty('--like-avatar-size', avatarSize + 'px');
                     root.style.setProperty('--like-avatar-border-color', avatarBorderColor);
                     root.style.setProperty('--like-avatar-border-width', avatarBorderWidth + 'px');
+
+                    // Actualizar tema del corazón de likes en vivo si está visible en pantalla / vista previa
+                    const liveThemeInit = applyLikeHeartThemeLive(data.likeHeartTheme);
+                    const $hcInit = $("#mediaContainer .main-heart-container");
+                    if ($hcInit.length > 0 && $hcInit.attr("data-heart-theme") !== liveThemeInit) {
+                        $hcInit.attr("data-heart-theme", liveThemeInit);
+                        $hcInit.html(buildLikeHeartInnerHtml(liveThemeInit));
+                    }
                 } else if (urlType === 'gift') {
                     opacity = data.giftOpacity !== undefined ? data.giftOpacity : 0.76;
                     radius = data.giftRadius !== undefined ? data.giftRadius : 28;
@@ -3064,129 +3201,9 @@
 
                 if (type === 'like') {
                     // 1. Inyectar corazón principal para tormenta de likes (soporta Clásico + 4 temas Motion Graphics)
-                    const activeHeartTheme = (new URLSearchParams(window.location.search).get('likeHeartTheme')) || (config && config.likeHeartTheme) || 'classic';
-                    const themeClass =
-                        activeHeartTheme === 'kinetic-motion' ? 'like-theme-motion like-theme-kinetic' :
-                        activeHeartTheme === 'cyber-pulse'    ? 'like-theme-motion like-theme-cyber' :
-                        activeHeartTheme === 'liquid-glass'   ? 'like-theme-motion like-theme-liquid' :
-                        activeHeartTheme === 'solar-flare'    ? 'like-theme-motion like-theme-solar' : '';
-                    $("#alertWrapper")
-                        .removeClass("like-theme-motion like-theme-kinetic like-theme-cyber like-theme-liquid like-theme-solar")
-                        .addClass(themeClass);
-
-                    const heartPath = "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
-                    const glossPath = "M7.6 4.7c-2.05 0-3.6 1.45-3.6 3.55 0 1.25.55 2.42 1.45 3.55-.3-1.4-.1-2.85.85-3.95.95-1.08 2.25-1.45 3.45-1.3-.55-1.15-1.25-1.85-2.15-1.85z";
-                    const $heartContainer = $("<div>").addClass("main-heart-container");
-
-                    if (activeHeartTheme === 'kinetic-motion') {
-                        $heartContainer.html(`
-                            <span class="kinetic-heart-ring r1" aria-hidden="true"></span>
-                            <span class="kinetic-heart-ring r2" aria-hidden="true"></span>
-                            <span class="kinetic-spark" style="--ang:0deg; animation-delay:0s" aria-hidden="true"></span>
-                            <span class="kinetic-spark" style="--ang:60deg; animation-delay:0.3s" aria-hidden="true"></span>
-                            <span class="kinetic-spark" style="--ang:120deg; animation-delay:0.6s" aria-hidden="true"></span>
-                            <span class="kinetic-spark" style="--ang:180deg; animation-delay:0.9s" aria-hidden="true"></span>
-                            <span class="kinetic-spark" style="--ang:240deg; animation-delay:1.2s" aria-hidden="true"></span>
-                            <span class="kinetic-spark" style="--ang:300deg; animation-delay:1.5s" aria-hidden="true"></span>
-                            <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-                                <defs>
-                                    <linearGradient id="heartGradKinetic" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stop-color="var(--like-heart-color-start, #ff0844)" />
-                                        <stop offset="55%" stop-color="#ec4899" />
-                                        <stop offset="100%" stop-color="var(--like-heart-color-end, #ffb199)" />
-                                    </linearGradient>
-                                    <linearGradient id="heartGlossKinetic" x1="0%" y1="0%" x2="0%" y2="100%">
-                                        <stop offset="0%" stop-color="rgba(255,255,255,0.68)" />
-                                        <stop offset="100%" stop-color="rgba(255,255,255,0)" />
-                                    </linearGradient>
-                                </defs>
-                                <path d="${heartPath}" fill="url(#heartGradKinetic)" stroke="rgba(255,255,255,0.55)" stroke-width="0.65" />
-                                <path d="${glossPath}" fill="url(#heartGlossKinetic)" />
-                            </svg>
-                        `);
-                    } else if (activeHeartTheme === 'cyber-pulse') {
-                        $heartContainer.html(`
-                            <span class="cyber-hud-ring" aria-hidden="true"></span>
-                            <span class="cyber-hud-ring2" aria-hidden="true"></span>
-                            <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-                                <defs>
-                                    <linearGradient id="heartGradCyber" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stop-color="#0a0f2c" stop-opacity="0.92" />
-                                        <stop offset="50%" stop-color="#4c0519" stop-opacity="0.9" />
-                                        <stop offset="100%" stop-color="#083344" stop-opacity="0.92" />
-                                    </linearGradient>
-                                    <linearGradient id="heartStrokeCyber" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stop-color="#00f0ff" />
-                                        <stop offset="50%" stop-color="#ff007f" />
-                                        <stop offset="100%" stop-color="#00f0ff" />
-                                    </linearGradient>
-                                </defs>
-                                <path d="${heartPath}" fill="url(#heartGradCyber)" stroke="url(#heartStrokeCyber)" stroke-width="1.25" />
-                                <path d="${heartPath}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="0.35" transform="translate(12,12) scale(0.84) translate(-12,-12)" />
-                            </svg>
-                        `);
-                    } else if (activeHeartTheme === 'liquid-glass') {
-                        $heartContainer.html(`
-                            <span class="kinetic-heart-ring r1" aria-hidden="true"></span>
-                            <span class="kinetic-heart-ring r2" aria-hidden="true"></span>
-                            <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-                                <defs>
-                                    <linearGradient id="heartGradLiquid" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stop-color="rgba(244,114,182,0.72)" />
-                                        <stop offset="50%" stop-color="rgba(168,85,247,0.65)" />
-                                        <stop offset="100%" stop-color="rgba(56,189,248,0.72)" />
-                                    </linearGradient>
-                                    <linearGradient id="heartGlossLiquid" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stop-color="rgba(255,255,255,0.9)" />
-                                        <stop offset="100%" stop-color="rgba(255,255,255,0.05)" />
-                                    </linearGradient>
-                                </defs>
-                                <path d="${heartPath}" fill="url(#heartGradLiquid)" stroke="rgba(255,255,255,0.85)" stroke-width="0.8" />
-                                <path d="${glossPath}" fill="url(#heartGlossLiquid)" />
-                            </svg>
-                        `);
-                    } else if (activeHeartTheme === 'solar-flare') {
-                        $heartContainer.html(`
-                            <span class="solar-rays" aria-hidden="true"></span>
-                            <span class="solar-ember" style="--dx:-52px; animation-delay:0s" aria-hidden="true"></span>
-                            <span class="solar-ember" style="--dx:-28px; animation-delay:0.24s" aria-hidden="true"></span>
-                            <span class="solar-ember" style="--dx:-8px; animation-delay:0.48s" aria-hidden="true"></span>
-                            <span class="solar-ember" style="--dx:14px; animation-delay:0.72s" aria-hidden="true"></span>
-                            <span class="solar-ember" style="--dx:34px; animation-delay:0.96s" aria-hidden="true"></span>
-                            <span class="solar-ember" style="--dx:54px; animation-delay:1.2s" aria-hidden="true"></span>
-                            <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-                                <defs>
-                                    <linearGradient id="heartGradSolar" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stop-color="#fde047" />
-                                        <stop offset="45%" stop-color="#f97316" />
-                                        <stop offset="100%" stop-color="#be123c" />
-                                    </linearGradient>
-                                    <linearGradient id="heartGlossSolar" x1="0%" y1="0%" x2="0%" y2="100%">
-                                        <stop offset="0%" stop-color="rgba(255,255,255,0.82)" />
-                                        <stop offset="100%" stop-color="rgba(255,255,255,0)" />
-                                    </linearGradient>
-                                </defs>
-                                <path d="${heartPath}" fill="url(#heartGradSolar)" stroke="#fef08a" stroke-width="0.75" />
-                                <path d="${glossPath}" fill="url(#heartGlossSolar)" />
-                            </svg>
-                        `);
-                    } else {
-                        $heartContainer.html(`
-                            <svg class="main-heart-svg" viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-                                <defs>
-                                    <linearGradient id="heartGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                        <stop offset="0%" stop-color="var(--like-heart-color-start, #ff0844)" />
-                                        <stop offset="100%" stop-color="var(--like-heart-color-end, #ffb199)" />
-                                    </linearGradient>
-                                </defs>
-                                <path d="${heartPath}" 
-                                      fill="url(#heartGrad)" 
-                                      stroke="var(--like-heart-border-color, transparent)" 
-                                      stroke-width="var(--like-heart-border-width, 0px)"
-                                      style="vector-effect: non-scaling-stroke;" />
-                            </svg>
-                        `);
-                    }
+                    const activeHeartTheme = applyLikeHeartThemeLive(config && config.likeHeartTheme);
+                    const $heartContainer = $("<div>").addClass("main-heart-container").attr("data-heart-theme", activeHeartTheme);
+                    $heartContainer.html(buildLikeHeartInnerHtml(activeHeartTheme));
                     $mediaContainer.append($heartContainer);
 
                     // 2. Si hay avatar de usuario, se muestra con pulso sincronizado en la capa superior
@@ -3908,6 +3925,14 @@
                             document.documentElement.style.setProperty('--like-username-size', usernameSize + 'px');
                             document.documentElement.style.setProperty('--like-message-size', messageSize + 'px');
                             document.documentElement.style.setProperty('--like-wrapper-height', wrapperHeight + 'px');
+
+                            // Actualizar tema del corazón EN VIVO en la vista previa al hacer clic en el Dashboard
+                            const liveTheme = applyLikeHeartThemeLive(config.likeHeartTheme);
+                            const $hc = $("#mediaContainer .main-heart-container");
+                            if ($hc.length > 0 && $hc.attr("data-heart-theme") !== liveTheme) {
+                                $hc.attr("data-heart-theme", liveTheme);
+                                $hc.html(buildLikeHeartInnerHtml(liveTheme));
+                            }
                         } else if (type === 'gift') {
                             opacity = config.giftOpacity !== undefined ? config.giftOpacity : 0.76;
                             radius = config.giftRadius !== undefined ? config.giftRadius : 28;
