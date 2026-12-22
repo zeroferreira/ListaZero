@@ -11969,6 +11969,11 @@ function shouldShowStatsTicker() {
           const idx = Number(btn.getAttribute('data-tab-index') || 0);
           slider.style.setProperty('--tab-index', String(Number.isFinite(idx) ? idx : 0));
         };
+        window.__syncProfileTabSlider = () => {
+          const activeBtn = document.querySelector('#gamification-modal .gamification-tab.active');
+          if (activeBtn) updateTabSlider(activeBtn);
+        };
+        window.__syncProfileTabSlider();
 
         document.addEventListener('click', async function (e) {
           const btn = e.target && e.target.closest('.gamification-tab');
@@ -11992,35 +11997,6 @@ function shouldShowStatsTicker() {
             activePanel.classList.add('active');
             triggerProfilePanelStagger(activePanel);
           }
-
-          // Forzar repintado agresivo de títulos para modo oscuro y dispositivos táctiles
-          setTimeout(() => {
-            if (activePanel) {
-              const titles = activePanel.querySelectorAll('h3, h4');
-              const isDarkTheme = document.body.classList.contains('dark-theme');
-
-              titles.forEach(title => {
-                if (isDarkTheme) {
-                  const originalColor = title.style.color;
-                  title.style.color = 'transparent';
-                  requestAnimationFrame(() => {
-                    title.style.color = originalColor || '';
-                    const originalTransform = title.style.transform;
-                    title.style.transform = 'translate3d(0.1px, 0, 0)';
-                    requestAnimationFrame(() => {
-                      title.style.transform = originalTransform || 'translate3d(0, 0, 0)';
-                    });
-                  });
-                } else {
-                  const originalTransform = title.style.transform;
-                  title.style.transform = 'translateZ(0.1px)';
-                  requestAnimationFrame(() => {
-                    title.style.transform = originalTransform || 'translateZ(0)';
-                  });
-                }
-              });
-            }
-          }, 10);
 
           if (tab === 'breakdown') {
             const u = getCurrentProfileUser();
