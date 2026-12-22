@@ -103,6 +103,15 @@ function extractRawV2UserMeta(rawUser) {
 class WebcastPushConnection extends _BaseWebcastPushConnection {
     async fetchRoomId(uniqueId) {
         const targetUid = String(uniqueId || this.uniqueId || '').replace(/^@+/, '').trim();
+        // 0) Intentar primero api-live/user/room/ (evita disparar el WAF/captcha de HTML SIGI_STATE y conecta 2x más rápido)
+        try {
+            const roomData = await this.webClient.fetchRoomInfoFromApiLive({ uniqueId: targetUid });
+            const apiRoomId = roomData && roomData.data && roomData.data.user && roomData.data.user.roomId;
+            if (apiRoomId && /^\d{10,24}$/.test(String(apiRoomId))) {
+                return String(apiRoomId);
+            }
+        } catch (_) {}
+
         let primaryErr = null;
         try {
             return await super.fetchRoomId(targetUid);
