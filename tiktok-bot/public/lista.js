@@ -7287,6 +7287,10 @@ function shouldShowStatsTicker() {
           '<div class="points-title">🎮 Puntos Compartidos (Zero Gamez · @game.zer0)</div>',
           '<div class="points-desc">Todo lo que ganes en el canal de videojuegos (@game.zer0) — likes, regalos y minijuegos — se suma automáticamente a esta misma cartera de puntos.</div>',
           '</div>',
+          '<div class="points-card" style="border-color: rgba(16, 185, 129, 0.35);">',
+          '<div class="points-title">🛡️ Temporada 2027 y Escudo de Actividad (desde 1 ene 2027)</div>',
+          '<div class="points-desc">Participar al menos 1 vez cada 45 días (90 días VIP/SuperFan) mantiene tus puntos al 100%. Tras inactividad prolongada bajan -15% cada 15 días (100 pts siempre protegidos). Al cerrar el año conservas Nivel, Logros, Medalla y arrastre (20% normal máx 1,500 · 35% VIP máx 3,000). <button type="button" onclick="window.openSeason2027Notice && window.openSeason2027Notice()" style="background:none;border:none;color:#38bdf8;font-weight:700;cursor:pointer;padding:0;text-decoration:underline;">Ver aviso completo</button></div>',
+          '</div>',
           '</div>',
           `<p class="points-formula">Tu total = (Canciones × ${songPoints}) + (VIP × ${vipPoints}) + Likes + Regalos + Check-in + (Días × ${dailyPoints}) + Logros + Rachas ± Tragamonedas ± Carta − Ruleta − Canjes.</p>`
         ].join('');
@@ -7507,6 +7511,31 @@ function shouldShowStatsTicker() {
 
         // Iniciar Check-in system
         setTimeout(initCheckInSystem, 3000);
+
+        // Aviso amigable de Temporada 2027 (se muestra una vez por dispositivo, sin bloquear ni asustar)
+        (function initSeason2027Notice() {
+          const STORAGE_KEY = 'zerofm_season_2027_notice_v1';
+          const modal = document.getElementById('season-2027-modal');
+          if (!modal) return;
+          const closeBtn = document.getElementById('season-2027-close');
+          const okBtn = document.getElementById('season-2027-ok');
+          const closeNotice = () => {
+            modal.hidden = true;
+            try { localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch (_) {}
+          };
+          window.openSeason2027Notice = () => { modal.hidden = false; };
+          if (closeBtn) closeBtn.addEventListener('click', closeNotice);
+          if (okBtn) okBtn.addEventListener('click', closeNotice);
+          modal.addEventListener('click', (e) => { if (e.target === modal) closeNotice(); });
+          document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !modal.hidden) closeNotice();
+          });
+          let alreadySeen = false;
+          try { alreadySeen = Boolean(localStorage.getItem(STORAGE_KEY)); } catch (_) {}
+          if (!alreadySeen) {
+            setTimeout(() => { modal.hidden = false; }, 1100);
+          }
+        })();
       });
 
       // ===== SISTEMA DE CHECK-IN DIARIO =====
