@@ -527,6 +527,119 @@
         }
       }
 
+      /* Mini-cápsulas destacadas para Agradecimiento Top Likes (GPU-safe, alto contraste en cualquier tema) */
+      .tl-pill {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.34em;
+        padding: 0.08em 0.56em;
+        margin-inline: 0.14em;
+        border-radius: 999px;
+        font-size: 0.86em;
+        font-weight: 900;
+        letter-spacing: 0.02em;
+        line-height: 1.22;
+        white-space: nowrap;
+        vertical-align: middle;
+        overflow: hidden;
+        text-shadow: none !important;
+        -webkit-background-clip: border-box !important;
+        background-clip: border-box !important;
+      }
+
+      .tl-pill-tag {
+        background: linear-gradient(135deg, #ec4899 0%, #f43f5e 100%) !important;
+        border: 1.5px solid rgba(255, 228, 230, 0.82);
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        box-shadow: 0 0 14px rgba(236, 72, 153, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        text-transform: uppercase;
+        font-size: 0.78em;
+      }
+
+      .tl-pill-tag.is-ludo {
+        background: linear-gradient(135deg, #facc15 0%, #f59e0b 100%) !important;
+        border-color: rgba(254, 249, 195, 0.92);
+        color: #09090b !important;
+        -webkit-text-fill-color: #09090b !important;
+        box-shadow: 0 0 16px rgba(250, 204, 21, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+      }
+
+      .tl-pill-tag.is-roulette {
+        background: linear-gradient(135deg, #38bdf8 0%, #8b5cf6 100%) !important;
+        border-color: rgba(224, 242, 254, 0.9);
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        box-shadow: 0 0 16px rgba(56, 189, 248, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      }
+
+      .tl-pill-user {
+        background: linear-gradient(135deg, rgba(14, 165, 233, 0.46) 0%, rgba(99, 102, 241, 0.56) 100%) !important;
+        border: 1.5px solid rgba(125, 211, 252, 0.95);
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        box-shadow: 0 0 16px rgba(56, 189, 248, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        padding-left: 0.34em;
+      }
+
+      .tl-pill-user.no-avatar {
+        padding-left: 0.56em;
+      }
+
+      .tl-pill-avatar {
+        width: 1.25em;
+        height: 1.25em;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1.5px solid rgba(255, 255, 255, 0.92);
+        flex-shrink: 0;
+        display: block;
+      }
+
+      .tl-pill-likes {
+        background: linear-gradient(135deg, rgba(244, 63, 94, 0.52) 0%, rgba(236, 72, 153, 0.52) 100%) !important;
+        border: 1.5px solid rgba(251, 113, 133, 0.95);
+        color: #fff1f2 !important;
+        -webkit-text-fill-color: #fff1f2 !important;
+        font-variant-numeric: tabular-nums;
+        box-shadow: 0 0 15px rgba(244, 63, 94, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+      }
+
+      .tl-pill-reward {
+        background: linear-gradient(135deg, #fde047 0%, #fb923c 55%, #f43f5e 100%) !important;
+        border: 1.5px solid rgba(254, 249, 195, 0.95);
+        color: #09090b !important;
+        -webkit-text-fill-color: #09090b !important;
+        text-transform: uppercase;
+        box-shadow: 0 0 18px rgba(250, 204, 21, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      }
+
+      .tl-pill-reward.is-roulette {
+        background: linear-gradient(135deg, #34d399 0%, #06b6d4 100%) !important;
+        border-color: rgba(209, 250, 229, 0.95);
+        box-shadow: 0 0 18px rgba(52, 211, 153, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+      }
+
+      .tl-pill-reward::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, 0.48) 50%, transparent 78%);
+        transform: translateX(-130%);
+        animation: tlPillSheen 2.8s ease-in-out infinite;
+        pointer-events: none;
+      }
+
+      @keyframes tlPillSheen {
+        0%, 45% { transform: translateX(-130%); }
+        100% { transform: translateX(140%); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .tl-pill-reward::after { animation: none; }
+      }
+
       /* Individual Character Span (sin will-change por letra para evitar saturar GPU/CEF en OBS Windows) */
       .ad-char {
         display: inline-block;
@@ -3396,6 +3509,70 @@
         return frag;
       }
 
+      // ─── Build Rich Capsule Message for Top Likes (User, Tag, Likes & Prize in Capsules) ───
+      function createTopLikerMessageNode(tl) {
+        const frag = document.createDocumentFragment();
+        const rewardType = String((tl && tl.rewardType) || 'thanks');
+        const displayName = String((tl && tl.displayName) || 'Usuario').trim().replace(/^@/, '');
+        const likesNum = Math.max(0, Math.floor(Number((tl && tl.likesNum) || 0)));
+        const profilePic = String((tl && tl.profilePic) || '').trim();
+
+        const makePill = (extraClass, text) => {
+          const span = document.createElement('span');
+          span.className = `tl-pill ${extraClass}`;
+          span.textContent = text;
+          return span;
+        };
+
+        // 1. Cápsula de categoría: TOP LIKES / LUDO GRATIS / RULETA GRATIS
+        const tagText = rewardType === 'ludo'
+          ? '🎁 LUDO GRATIS'
+          : (rewardType === 'roulette' ? '🎟️ RULETA GRATIS' : '💖 TOP LIKES');
+        const tagClass = rewardType === 'ludo'
+          ? 'tl-pill-tag is-ludo'
+          : (rewardType === 'roulette' ? 'tl-pill-tag is-roulette' : 'tl-pill-tag');
+        frag.appendChild(makePill(tagClass, tagText));
+
+        frag.appendChild(createAnimatedMessageNode('Hey'));
+
+        // 2. Cápsula del usuario (con mini-avatar si existe)
+        const userPill = document.createElement('span');
+        userPill.className = `tl-pill tl-pill-user${profilePic ? '' : ' no-avatar'}`;
+        if (profilePic) {
+          const img = document.createElement('img');
+          img.className = 'tl-pill-avatar';
+          img.src = profilePic;
+          img.alt = '';
+          img.onerror = () => {
+            img.remove();
+            userPill.classList.add('no-avatar');
+          };
+          userPill.appendChild(img);
+        }
+        const userText = document.createElement('span');
+        userText.textContent = `@${displayName}`;
+        userPill.appendChild(userText);
+        frag.appendChild(userPill);
+
+        frag.appendChild(createAnimatedMessageNode('muchas gracias, hasta ahora eres el #1 con'));
+
+        // 3. Cápsula del número de likes
+        frag.appendChild(makePill('tl-pill-likes', `❤️ ${likesNum.toLocaleString('es-MX')} LIKES`));
+
+        // 4. Cápsula del premio (si aplica)
+        if (rewardType === 'ludo') {
+          frag.appendChild(createAnimatedMessageNode('¡Aquí tienes un'));
+          frag.appendChild(makePill('tl-pill-reward is-ludo', '🎰 PASE AL TRAGAMONEDAS'));
+          frag.appendChild(createAnimatedMessageNode('!'));
+        } else if (rewardType === 'roulette') {
+          frag.appendChild(createAnimatedMessageNode('¡Aquí tienes un'));
+          frag.appendChild(makePill('tl-pill-reward is-roulette', '🎡 PASE A LA RULETA'));
+          frag.appendChild(createAnimatedMessageNode('!'));
+        }
+
+        return frag;
+      }
+
       // ─── Calculate Exact Right-to-Left Distances ───
       function updateRtlMetrics() {
         if (!viewportEl || !headlineEl || !rtlTrackEl) return;
@@ -3483,16 +3660,24 @@
             : (currentConfig.adsWidgetPlayMode === 'single' ? [item] : items);
           for (let pass = 0; pass < 2; pass++) {
             sourceList.forEach((adItem) => {
-              const msg = resolveSingleLineMessage(adItem);
-              headlineEl.appendChild(createAnimatedMessageNode(`${adItem.icon || '📢'} ${msg}`));
+              if (adItem && adItem.kind === 'top_liker') {
+                headlineEl.appendChild(createTopLikerMessageNode(adItem));
+              } else {
+                const msg = resolveSingleLineMessage(adItem);
+                headlineEl.appendChild(createAnimatedMessageNode(`${adItem.icon || '📢'} ${msg}`));
+              }
               const sep = document.createElement('span');
               sep.className = 'ad-sep-pill';
               sep.textContent = topLikerHeadlineOverride
-                ? '💖 TOP LIKES 💖'
+                ? (topLikerHeadlineOverride.rewardType === 'ludo'
+                  ? '🎁 LUDO GRATIS 🎰'
+                  : (topLikerHeadlineOverride.rewardType === 'roulette' ? '🎟️ RULETA GRATIS 🎡' : '💖 TOP LIKES 💖'))
                 : (mysteryCardHeadlineOverride ? '🃏 !card <num> 🃏' : '⚡ ZERO FM ⚡');
               headlineEl.appendChild(sep);
             });
           }
+        } else if (item && item.kind === 'top_liker') {
+          headlineEl.appendChild(createTopLikerMessageNode(item));
         } else {
           headlineEl.appendChild(createAnimatedMessageNode(singleLineMsg));
         }
@@ -5078,13 +5263,21 @@
         const displayName = String(evt.user || evt.uniqueId || 'Jugador').trim();
         const bet = Math.max(1, Math.floor(Number(evt.bet || 30)));
 
-        // Mensaje normal en la cápsula: Agradecimiento al #1 en Likes (y después corre Ludo si aplica)
+        // Mensaje normal en la cápsula: Agradecimiento al #1 en Likes con mini-cápsulas destacadas (y después corre Ludo si aplica)
         if (evt.type === 'top_liker_thanks') {
           const likesNum = Math.max(0, Math.floor(Number(evt.likes || 0)));
-          const fallbackMsg = `Hey @${displayName}, muchas gracias, hasta ahora eres el usuario con más likes con ${likesNum.toLocaleString()} ❤️`;
+          const rewardType = String(evt.rewardType || 'thanks').trim().toLowerCase();
+          const profilePic = String(evt.profilePic || '').trim();
+          const fallbackMsg = `Hey @${displayName}, muchas gracias, hasta ahora eres el #1 con ${likesNum.toLocaleString('es-MX')} ❤️`;
           const msgText = String(evt.message || evt.sub || fallbackMsg).trim();
           topLikerHeadlineOverride = {
-            icon: String(evt.icon || '💖'),
+            kind: 'top_liker',
+            icon: String(evt.icon || (rewardType === 'ludo' ? '🎰' : (rewardType === 'roulette' ? '🎡' : '💖'))),
+            displayName,
+            profilePic,
+            likesNum,
+            rewardType,
+            pill: String(evt.pill || ''),
             text: msgText
           };
           try {
