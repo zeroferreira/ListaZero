@@ -11949,6 +11949,7 @@ function shouldShowStatsTicker() {
           const text = opt && badgeSelect.value ? opt.textContent.trim() : '';
           badgeLabel.textContent = text ? `🎖️ ${text}` : '🎖️ Insignia';
         };
+        window.__syncProfileBadgeToggle = syncBadgeToggleText;
         if (badgeSelect) {
           badgeSelect.addEventListener('change', syncBadgeToggleText);
           syncBadgeToggleText();
@@ -14600,7 +14601,7 @@ function shouldShowStatsTicker() {
             const container = document.querySelector('.user-autocomplete-container');
             if (targetUser !== getCurrentUser()) {
               userSelect.value = targetUser;
-              if (container) container.style.display = 'none';
+              if (container) container.style.display = 'block';
               if (backBtn) {
                 backBtn.style.display = 'inline-block';
               }
@@ -15276,10 +15277,10 @@ function shouldShowStatsTicker() {
           await switchToUser(e.target.value);
         }
 
-        // Si se selecciona un usuario diferente al actual, ocultar selector y mostrar botón "Cambiar Usuario"
+        // Mantener siempre visible el buscador dentro del drawer colapsable y mostrar el botón de retorno
         if (e.target.value && e.target.value !== getCurrentUser()) {
           if (container) {
-            container.style.display = 'none';
+            container.style.display = 'block';
           }
           if (backBtn) {
             backBtn.style.display = 'inline-block';
@@ -15558,6 +15559,7 @@ function shouldShowStatsTicker() {
         const fallback = getCurrentMembership(username);
         select.value = earned.includes(currentSelected) ? currentSelected : (earned.includes(fallback) ? fallback : '');
         select.disabled = false;
+        try { if (typeof window.__syncProfileBadgeToggle === 'function') window.__syncProfileBadgeToggle(); } catch (_) { }
 
         // Mostrar botón de Estudio de Insignia Personalizada si el usuario ya canjeó custom_badge (o es Admin)
         const studioBtn = document.getElementById('open-custom-badge-studio-btn');
