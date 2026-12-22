@@ -418,6 +418,14 @@ function getEconomyDb() {
     return economyDb || db;
 }
 
+function isGamingEconomyOrigin() {
+    try {
+        if (typeof activeProfile === 'string' && /(?:game|jueg|gaming)/i.test(activeProfile)) return true;
+        if (typeof firebaseConfig === 'object' && firebaseConfig && firebaseConfig.projectId === 'zer0-gaming') return true;
+    } catch (_) {}
+    return false;
+}
+
 function initSharedEconomyDb(activeFbCfg) {
     try {
         if (!activeFbCfg || activeFbCfg.projectId === SHARED_ECONOMY_FB_CONFIG.projectId) {
@@ -2125,6 +2133,11 @@ async function handleMysteryCardGuess({ userId, displayName, profilePic, rawGues
         };
         if (isWin) {
             updatePayload.totalCardWins = increment(1);
+        }
+        if (isGamingEconomyOrigin()) {
+            updatePayload.gamezCardPlays = increment(1);
+            updatePayload.gamezCardNet = increment(netDelta);
+            updatePayload.gamezPointsNet = increment(netDelta);
         }
         batch.set(userRef, updatePayload, { merge: true });
 
@@ -7752,11 +7765,16 @@ function setupListeners() {
                                     canRead = false;
                                 } else {
                                     // Descontar puntos y registrar gasto acumulado en TTS (para mantener coherencia con lista.js)
-                                    await setDoc(userRef, {
+                                    const ttsPayload = {
                                         totalPoints: increment(-cost),
                                         totalTtsSpent: increment(cost),
                                         lastActiveAt: serverTimestamp()
-                                    }, { merge: true });
+                                    };
+                                    if (isGamingEconomyOrigin()) {
+                                        ttsPayload.gamezTtsSpent = increment(cost);
+                                        ttsPayload.gamezPointsNet = increment(-cost);
+                                    }
+                                    await setDoc(userRef, ttsPayload, { merge: true });
                                     rememberUserPoints(userKey, Math.max(0, points - cost));
                                     console.log(`🗣️ [TTS] Descontados ${cost} puntos a @${displayName}`);
                                     
@@ -8457,11 +8475,16 @@ function setupListeners() {
                     batch.set(reqRef, reqPayload);
 
                     // b) Descuento atómico con increment() en userStats/<userKey> (no pisa likes/regalos concurrentes)
-                    batch.set(userRef, {
+                    const ticketUserPayload = {
                         totalPoints: increment(-nextCost),
                         lastActiveAt: serverTimestamp(),
                         updatedAt: serverTimestamp()
-                    }, { merge: true });
+                    };
+                    if (isGamingEconomyOrigin()) {
+                        ticketUserPayload.gamezRouletteSpent = increment(nextCost);
+                        ticketUserPayload.gamezPointsNet = increment(-nextCost);
+                    }
+                    batch.set(userRef, ticketUserPayload, { merge: true });
 
                     let syncedTiktokHandle = false;
                     if (tiktokUserRef) {
@@ -8672,7 +8695,7 @@ function setupListeners() {
                             : `🎰 @${displayNameBest} ${result.icons.join('')} sin premio (-${requestedBet} pts)`;
 
                         const batch = writeBatch(econDb);
-                        batch.set(userRef, {
+                        const ludoUpdatePayload = {
                             totalPoints: increment(result.netDelta),
                             totalLudoSpins: increment(1),
                             totalLudoBet: increment(requestedBet),
@@ -8681,7 +8704,13 @@ function setupListeners() {
                             recentLudoSpins: nextRecentSpins,
                             lastActiveAt: serverTimestamp(),
                             updatedAt: serverTimestamp()
-                        }, { merge: true });
+                        };
+                        if (isGamingEconomyOrigin()) {
+                            ludoUpdatePayload.gamezLudoSpins = increment(1);
+                            ludoUpdatePayload.gamezLudoNet = increment(result.netDelta);
+                            ludoUpdatePayload.gamezPointsNet = increment(result.netDelta);
+                        }
+                        batch.set(userRef, ludoUpdatePayload, { merge: true });
 
                         let syncedTiktokHandle = false;
                         if (tiktokUserRef) {
@@ -9205,6 +9234,13 @@ function setupListeners() {
                 if (pointsFromGift > 0) {
                     giftUpdateData.totalPoints = increment(pointsFromGift);
                     giftUpdateData.totalGiftPoints = increment(pointsFromGift);
+                }
+                if (isGamingEconomyOrigin()) {
+                    giftUpdateData.gamezCoinsDonated = increment(totalCoinsFromDelta);
+                    if (pointsFromGift > 0) {
+                        giftUpdateData.gamezGiftPoints = increment(pointsFromGift);
+                        giftUpdateData.gamezPointsNet = increment(pointsFromGift);
+                    }
                 }
                 // Persistir membresía si viene en el evento de regalo (separando Suscriptor/SuperFan pagado vs Club de Fans)
                 const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsSub, isFansClub: parsedIsFan } = extractUserLevels(data);
@@ -10007,6 +10043,13 @@ likeFlushInterval = setInterval(async () => {
             }
 
             // Solo sumar puntos y registrar puntos de likes si ganó nuevos puntos
+            if (isGamingEconomyOrigin()) {
+                updateData.gamezLikes = increment(totalLikesInBatch);
+                if (pointsToAdd > 0) {
+                    updateData.gamezLikesPoints = increment(pointsToAdd);
+                    updateData.gamezPointsNet = increment(pointsToAdd);
+                }
+            }
             if (pointsToAdd > 0) {
                 updateData.totalPoints = increment(pointsToAdd);
                 updateData.totalLikesPoints = increment(pointsToAdd); 
@@ -10465,6 +10508,13 @@ async function maybeTriggerTopLikerAppreciation(list) {
                                 updateFields.totalPoints = increment(result.payout);
                                 updateFields.totalLudoPayout = increment(result.payout);
                                 updateFields.totalLudoNet = increment(result.payout);
+                            }
+                            if (isGamingEconomyOrigin()) {
+                                updateFields.gamezLudoSpins = increment(1);
+                                if (result.payout > 0) {
+                                    updateFields.gamezLudoNet = increment(result.payout);
+                                    updateFields.gamezPointsNet = increment(result.payout);
+                                }
                             }
                             await setDoc(userRef, updateFields, { merge: true });
                             trackFirestoreWrite(1);

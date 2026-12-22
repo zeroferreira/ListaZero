@@ -7283,6 +7283,10 @@ function shouldShowStatsTicker() {
           '<div class="points-title">🎡 Ruleta (!zr ticket)</div>',
           '<div class="points-desc">Compra hasta 10 espacios por ruleta (+6% por espacio adicional, válido solo para 1 ruleta). <a href="comandos.html" style="color:#c4b5fd; font-weight:700;">Ver guía de comandos →</a></div>',
           '</div>',
+          '<div class="points-card" style="border-color: rgba(56, 189, 248, 0.35);">',
+          '<div class="points-title">🎮 Puntos Compartidos (Zero Gamez · @game.zer0)</div>',
+          '<div class="points-desc">Todo lo que ganes en el canal de videojuegos (@game.zer0) — likes, regalos y minijuegos — se suma automáticamente a esta misma cartera de puntos.</div>',
+          '</div>',
           '</div>',
           `<p class="points-formula">Tu total = (Canciones × ${songPoints}) + (VIP × ${vipPoints}) + Likes + Regalos + Check-in + (Días × ${dailyPoints}) + Logros + Rachas ± Tragamonedas ± Carta − Ruleta − Canjes.</p>`
         ].join('');
@@ -10807,6 +10811,19 @@ function shouldShowStatsTicker() {
         let cardNet = 0;
         let cardWins = 0;
         const cardHistoryMap = new Map();
+        // Atribución informativa de puntos compartidos provenientes de Gamez (@game.zer0)
+        // (ya están incluidos en totalPoints / likesPoints / giftPoints / ludoNet / cardNet; nunca se suman doble)
+        let gamezLikes = 0;
+        let gamezLikesPoints = 0;
+        let gamezCoinsDonated = 0;
+        let gamezGiftPoints = 0;
+        let gamezLudoSpins = 0;
+        let gamezLudoNet = 0;
+        let gamezCardPlays = 0;
+        let gamezCardNet = 0;
+        let gamezRouletteSpent = 0;
+        let gamezTtsSpent = 0;
+        let gamezPointsNet = 0;
         const fusedDetails = {};
         const discoveredTiktokIds = new Set();
         const seenStatsDocKeys = new Set();
@@ -10833,6 +10850,19 @@ function shouldShowStatsTicker() {
             giftPoints += Number(statsDoc.totalGiftPoints || 0);
             totalCoinsDonated += Number(statsDoc.totalCoinsDonated || 0);
             ttsSpent += Math.max(0, Number(statsDoc.totalTtsSpent || 0));
+
+            // Acumular desglose informativo proveniente de Gamez (@game.zer0)
+            gamezLikes += Math.max(0, Math.floor(Number(statsDoc.gamezLikes || 0)));
+            gamezLikesPoints += Math.max(0, Math.floor(Number(statsDoc.gamezLikesPoints || 0)));
+            gamezCoinsDonated += Math.max(0, Math.floor(Number(statsDoc.gamezCoinsDonated || 0)));
+            gamezGiftPoints += Math.max(0, Math.floor(Number(statsDoc.gamezGiftPoints || 0)));
+            gamezLudoSpins += Math.max(0, Math.floor(Number(statsDoc.gamezLudoSpins || 0)));
+            gamezLudoNet += Number.isFinite(Number(statsDoc.gamezLudoNet)) ? Math.round(Number(statsDoc.gamezLudoNet)) : 0;
+            gamezCardPlays += Math.max(0, Math.floor(Number(statsDoc.gamezCardPlays || 0)));
+            gamezCardNet += Number.isFinite(Number(statsDoc.gamezCardNet)) ? Math.round(Number(statsDoc.gamezCardNet)) : 0;
+            gamezRouletteSpent += Math.max(0, Math.floor(Number(statsDoc.gamezRouletteSpent || 0)));
+            gamezTtsSpent += Math.max(0, Math.floor(Number(statsDoc.gamezTtsSpent || 0)));
+            gamezPointsNet += Number.isFinite(Number(statsDoc.gamezPointsNet)) ? Math.round(Number(statsDoc.gamezPointsNet)) : 0;
 
             // Acumular estadísticas de Tragamonedas (!zr ludo)
             const docLudoSpins = Math.max(0, Math.floor(Number(statsDoc.totalLudoSpins || 0)));
@@ -11149,6 +11179,19 @@ function shouldShowStatsTicker() {
           likesPerPoint,
           giftPoints,
           totalCoinsDonated,
+          gamez: {
+            likes: gamezLikes,
+            likesPoints: gamezLikesPoints,
+            coinsDonated: gamezCoinsDonated,
+            giftPoints: gamezGiftPoints,
+            ludoSpins: gamezLudoSpins,
+            ludoNet: gamezLudoNet,
+            cardPlays: gamezCardPlays,
+            cardNet: gamezCardNet,
+            rouletteSpent: gamezRouletteSpent,
+            ttsSpent: gamezTtsSpent,
+            pointsNet: gamezPointsNet
+          },
           tiktokId,
           fusedIds,
           fusedDetails,
@@ -11315,6 +11358,60 @@ function shouldShowStatsTicker() {
           if (bd.giftPoints > 0) {
             lines.push(`<div class="genre-chip"><span>🎁 Puntos por Regalos</span><span class="pts-val-white">${bd.giftPoints} pts</span></div>`);
           }
+
+          // Puntos compartidos provenientes de Zero Gamez (@game.zer0) — desglose informativo (ya incluidos en el saldo total)
+          const gz = bd.gamez || {};
+          const gzHasActivity = (
+            Number(gz.likes || 0) > 0 ||
+            Number(gz.likesPoints || 0) > 0 ||
+            Number(gz.coinsDonated || 0) > 0 ||
+            Number(gz.giftPoints || 0) > 0 ||
+            Number(gz.ludoSpins || 0) > 0 ||
+            Number(gz.cardPlays || 0) > 0 ||
+            Number(gz.rouletteSpent || 0) > 0 ||
+            Number(gz.ttsSpent || 0) > 0 ||
+            Number(gz.pointsNet || 0) !== 0
+          );
+          const gzNet = Number(gz.pointsNet || 0);
+          const gzSign = gzNet > 0 ? '+' : '';
+          const gzValClass = gzNet >= 0 ? 'pts-val-blue' : 'pts-val-red';
+          const gzDetailId = 'gamez-points-detail-box';
+          const gzRows = [];
+          if (Number(gz.likes || 0) > 0 || Number(gz.likesPoints || 0) > 0) {
+            gzRows.push(`<div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.88;"><span>❤️ Likes en Gamez (${Number(gz.likes || 0).toLocaleString('es-MX')})</span><span>+${Number(gz.likesPoints || 0)} pts</span></div>`);
+          }
+          if (Number(gz.coinsDonated || 0) > 0 || Number(gz.giftPoints || 0) > 0) {
+            gzRows.push(`<div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.88;"><span>🎁 Regalos en Gamez (${Number(gz.coinsDonated || 0).toLocaleString('es-MX')} 🪙)</span><span>+${Number(gz.giftPoints || 0)} pts</span></div>`);
+          }
+          if (Number(gz.ludoSpins || 0) > 0 || Number(gz.ludoNet || 0) !== 0) {
+            const gln = Number(gz.ludoNet || 0);
+            gzRows.push(`<div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.88;"><span>🎰 Tragamonedas en Gamez (${Number(gz.ludoSpins || 0)})</span><span>${gln > 0 ? '+' : ''}${gln} pts</span></div>`);
+          }
+          if (Number(gz.cardPlays || 0) > 0 || Number(gz.cardNet || 0) !== 0) {
+            const gcn = Number(gz.cardNet || 0);
+            gzRows.push(`<div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.88;"><span>🃏 Carta Misteriosa en Gamez (${Number(gz.cardPlays || 0)})</span><span>${gcn > 0 ? '+' : ''}${gcn} pts</span></div>`);
+          }
+          if (Number(gz.rouletteSpent || 0) > 0) {
+            gzRows.push(`<div style="display:flex; justify-content:space-between; margin-bottom:4px; opacity:0.88;"><span>🎡 Ruleta en Gamez</span><span>-${Number(gz.rouletteSpent || 0)} pts</span></div>`);
+          }
+          if (Number(gz.ttsSpent || 0) > 0) {
+            gzRows.push(`<div style="display:flex; justify-content:space-between; opacity:0.88;"><span>🗣️ TTS en Gamez</span><span>-${Number(gz.ttsSpent || 0)} pts</span></div>`);
+          }
+          lines.push(`
+            <div class="genre-chip" style="flex-direction: column; align-items: stretch; height: auto; padding: 10px 14px; border: 1px solid rgba(56, 189, 248, 0.28); background: rgba(14, 165, 233, 0.08);">
+              <div style="display:flex; justify-content:space-between; width:100%; align-items:center; gap:8px;">
+                <span style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span>🎮 Puntos desde Gamez <span style="opacity:0.65; font-size:0.85em;">(@game.zer0)</span></span>
+                  ${gzHasActivity ? `<button type="button" onclick="const el = document.getElementById('${gzDetailId}'); el.style.display = el.style.display === 'none' ? 'block' : 'none'; this.textContent = el.style.display === 'none' ? '+' : '−';" style="background:rgba(56, 189, 248, 0.22); border:1px solid rgba(56, 189, 248, 0.38); color:#e0f2fe; border-radius:6px; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; font-weight:800; line-height:1;">+</button>` : ''}
+                </span>
+                <span class="${gzValClass}" style="font-weight:800;">${gzHasActivity ? `${gzSign}${gzNet} pts` : '0 pts'}</span>
+              </div>
+              <div style="font-size:0.74rem; opacity:0.66; margin-top:3px;">
+                ${gzHasActivity ? 'Cartera compartida · ya incluidos en tu saldo total' : 'Aún sin actividad registrada en @game.zer0 (se suman automáticamente aquí)'}
+              </div>
+              ${gzHasActivity && gzRows.length > 0 ? `<div id="${gzDetailId}" style="display:none; width:100%; padding:9px 12px; background:rgba(0,0,0,0.28); border-radius:9px; margin-top:8px; font-size:0.86em; border:1px solid rgba(56,189,248,0.16);">${gzRows.join('')}</div>` : ''}
+            </div>
+          `);
 
           // Top 1 Diario (Nuevo)
           if (bd.top1Bonus > 0) {
