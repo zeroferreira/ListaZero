@@ -4171,6 +4171,50 @@
           applyOverlayAlertsConfigData(cfgData);
         }
 
+        const ludoOverlayStartMs = Date.now();
+        const ludoListenSince = new Date(ludoOverlayStartMs - 120 * 1000);
+        let ludoInitialLoaded = false;
+        let rtdbAlertsInitialLoaded = false;
+        let rtdbAlertsWsAttached = false;
+        let rtdbAlertsWsLastMs = 0;
+        let announcementsFsServerOk = false;
+        let announcementsRtdbTimer = null;
+        let announcementsRtdbLastCfgMs = 0;
+        const ludoSeenIds = new Set();
+
+        function isCapsuleNotifType(t) {
+          return t === 'ludo_spin' || t === 'ludo_denied' || t === 'points' || t === 'roulette_ticket_denied' || t === 'rank_status' || t === 'top_liker_thanks';
+        }
+
+        function processRtdbAlertsPayload(raw) {
+          const docs = (raw && typeof raw === 'object')
+            ? Object.entries(raw)
+                .filter(([k, v]) => k && v && typeof v === 'object')
+                .map(([k, v]) => ({ id: v.id || k, data: v, docMs: Number(v.ts) || Date.parse(v.timestamp || '') || 0 }))
+                .sort((a, b) => {
+                  if (a.docMs !== b.docMs) return a.docMs - b.docMs;
+                  const prio = (t) => (t === 'top_liker_thanks' ? 0 : 1);
+                  return prio(a.data && a.data.type) - prio(b.data && b.data.type);
+                })
+            : [];
+          if (!rtdbAlertsInitialLoaded) {
+            rtdbAlertsInitialLoaded = true;
+            docs.forEach(d => ludoSeenIds.add(d.id));
+            return;
+          }
+          docs.forEach(item => {
+            if (ludoSeenIds.has(item.id)) return;
+            ludoSeenIds.add(item.id);
+            if (ludoSeenIds.size > 400) {
+              const first = ludoSeenIds.values().next().value;
+              ludoSeenIds.delete(first);
+            }
+            if (!isCapsuleNotifType(item.data.type)) return;
+            if (item.docMs > 0 && item.docMs < ludoOverlayStartMs - 120000) return;
+            enqueueCapsuleLudoEvent(item.data);
+          });
+        }
+
         try {
           if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
             const rtdbRef = firebase.database().ref('liveOverlays/mysteryCard');
@@ -4191,13 +4235,26 @@
               const val = snap && typeof snap.val === 'function' ? snap.val() : null;
               if (val && typeof val === 'object') applyRtdbAlertsConfigSnapshot(val);
             }, () => {});
+
+            // Escuchar SIEMPRE liveOverlays/alerts en RTDB (recibe !puntos, !zr ludo y avisos sin depender de Firestore)
+            const alertsRtdbRef = firebase.database().ref('liveOverlays/alerts');
+            alertsRtdbRef.on('value', (snap) => {
+              rtdbAlertsWsAttached = true;
+              rtdbAlertsWsLastMs = Date.now();
+              const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+              processRtdbAlertsPayload(val);
+            }, () => {
+              rtdbAlertsWsAttached = false;
+            });
           }
         } catch (_) {
           mysteryCardRtdbSdkAttached = false;
+          rtdbAlertsWsAttached = false;
         }
 
         // Respaldo REST siempre activo con cache-buster ?t= (el navegador embebido de TikTok Live Studio a veces cachea GETs sin query)
         let lastRestAlertsCfgPollMs = 0;
+        let lastRestAlertsPollMs = 0;
         async function pollMysteryCardRest() {
           try {
             const now = Date.now();
@@ -4214,6 +4271,14 @@
               if (cfgRes.ok) {
                 const cfgVal = await cfgRes.json();
                 if (cfgVal && typeof cfgVal === 'object') applyRtdbAlertsConfigSnapshot(cfgVal);
+              }
+            }
+            if (cardRtdbBase && !rtdbAlertsWsAttached && (now - lastRestAlertsPollMs) >= 2200) {
+              lastRestAlertsPollMs = now;
+              const alRes = await fetch(`${cardRtdbBase}/liveOverlays/alerts.json?t=${now}`, { cache: 'no-store' });
+              if (alRes.ok) {
+                const alVal = await alRes.json();
+                processRtdbAlertsPayload(alVal);
               }
             }
           } catch (_) {}
@@ -4266,19 +4331,7 @@
           }
         }
 
-        // Realtime listener de tiradas !zr ludo y avisos para la cápsula compartida
-        const ludoOverlayStartMs = Date.now();
-        const ludoListenSince = new Date(ludoOverlayStartMs - 120 * 1000);
-        let ludoInitialLoaded = false;
-        let announcementsFsServerOk = false;
-        let announcementsRtdbTimer = null;
-        let announcementsRtdbLastCfgMs = 0;
-        const ludoSeenIds = new Set();
-
-        function isCapsuleNotifType(t) {
-          return t === 'ludo_spin' || t === 'ludo_denied' || t === 'points' || t === 'roulette_ticket_denied' || t === 'rank_status' || t === 'top_liker_thanks';
-        }
-
+        // Respaldo REST de alertas cuando Firestore entra en error/cuota (reusa processRtdbAlertsPayload)
         async function pollAnnouncementsRtdb() {
           if (announcementsFsServerOk) {
             if (announcementsRtdbTimer) { clearTimeout(announcementsRtdbTimer); announcementsRtdbTimer = null; }
@@ -4292,42 +4345,23 @@
             const nowMs = Date.now();
             if (nowMs - announcementsRtdbLastCfgMs >= 30000) {
               announcementsRtdbLastCfgMs = nowMs;
-              const cfgRes = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+              const cfgRes = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json?t=${nowMs}`, { cache: 'no-store' });
               if (cfgRes.ok) {
                 const cfgData = await cfgRes.json();
                 if (cfgData && typeof cfgData === 'object') applyOverlayAlertsConfigData(cfgData);
               }
             }
-            const res = await fetch(`${rtdbBase}/liveOverlays/alerts.json`, { cache: 'no-store' });
-            if (res.ok) {
-              const raw = await res.json();
-              const docs = (raw && typeof raw === 'object')
-                ? Object.entries(raw)
-                    .filter(([k, v]) => k && v && typeof v === 'object')
-                    .map(([k, v]) => ({ id: v.id || k, data: v, docMs: Number(v.ts) || Date.parse(v.timestamp || '') || 0 }))
-                    .sort((a, b) => a.docMs - b.docMs)
-                : [];
-              if (!ludoInitialLoaded) {
-                ludoInitialLoaded = true;
-                docs.forEach(d => ludoSeenIds.add(d.id));
-              } else {
-                docs.forEach(item => {
-                  if (ludoSeenIds.has(item.id)) return;
-                  ludoSeenIds.add(item.id);
-                  if (ludoSeenIds.size > 400) {
-                    const first = ludoSeenIds.values().next().value;
-                    ludoSeenIds.delete(first);
-                  }
-                  if (!isCapsuleNotifType(item.data.type)) return;
-                  if (item.docMs > 0 && item.docMs < ludoOverlayStartMs - 120000) return;
-                  enqueueCapsuleLudoEvent(item.data);
-                });
+            if (!rtdbAlertsWsAttached) {
+              const res = await fetch(`${rtdbBase}/liveOverlays/alerts.json?t=${nowMs}`, { cache: 'no-store' });
+              if (res.ok) {
+                const raw = await res.json();
+                processRtdbAlertsPayload(raw);
               }
             }
           } catch (_) {}
           try {
             if (rtdbBase && !mysteryCardRtdbSdkAttached) {
-              const cardRes = await fetch(`${rtdbBase}/liveOverlays/mysteryCard.json`, { cache: 'no-store' });
+              const cardRes = await fetch(`${rtdbBase}/liveOverlays/mysteryCard.json?t=${Date.now()}`, { cache: 'no-store' });
               if (cardRes.ok) {
                 const cardVal = await cardRes.json();
                 if (cardVal && typeof cardVal === 'object') applyMysteryCardState(cardVal);

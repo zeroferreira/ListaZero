@@ -7679,8 +7679,9 @@ function setupListeners() {
         // Debug Permissions (Solo si falla)
         // console.log(`[AUTH] User: ${displayName} | VIP: ${isVip} | ConfigReq: ${requireVip} | AllowSubs: ${config.allowSubscribers}`);
 
-        // --- COMANDO DE PUNTOS (Cartera compartida + cooldown 20s + caché RAM 30s + aviso por RTDB sin gastar escrituras Firestore) ---
-        const isPointsCmd = lowerMsg === '!puntos' || lowerMsg === '!points' || lowerMsg.startsWith('!puntos ') || lowerMsg.startsWith('!points ');
+        // --- COMANDO DE PUNTOS (!puntos / !zr puntos / !saldo / !pts) ---
+        const normalizedPointsMsg = lowerMsg.replace(/\s+/g, ' ').trim();
+        const isPointsCmd = /^(?:[!/.](?:zr\s+)?(?:puntos|points|pts|saldo|mispuntos|mis puntos)|zr\s+(?:puntos|points|pts|saldo))(?:\s+.*)?$/i.test(normalizedPointsMsg);
         
         if (isPointsCmd && config.allowPointsCommand !== false) {
             const ptsCooldownKey = String(userId || displayName || '').toLowerCase();
@@ -7697,32 +7698,57 @@ function setupListeners() {
             pointsCmdCooldowns.set(ptsCooldownKey, nowPtsMs);
 
             const resolved = await getCanonicalUserKey(userId, displayName);
-            const key = resolved.userKey || userId;
-            const dn = resolved.displayName || displayName;
+            const key = String((resolved && resolved.userKey) || userId || '').trim().replace(/^@/, '').toLowerCase();
+            const dn = String((resolved && resolved.displayName) || displayName || key).trim();
             const econDb = getEconomyDb();
             
             try {
                 let pts = 0;
-                const cachedEntry = pointsCmdRamCache.get(String(key).toLowerCase());
+                let hasValidBalance = false;
+                const cachedEntry = pointsCmdRamCache.get(key);
                 if (cachedEntry && (nowPtsMs - cachedEntry.ts) < POINTS_CMD_CACHE_TTL_MS) {
                     pts = Number(cachedEntry.pts) || 0;
+                    hasValidBalance = true;
                 } else if (econDb && typeof getDoc === 'function' && typeof doc === 'function') {
-                    const snap = await getUserStatsFresh(doc(econDb, 'userStats', key));
-                    if (snap && snap.exists()) {
-                        const d = snap.data() || {};
-                        pts = Number(d.totalPoints) || 0;
+                    const snap = await getUserStatsFresh(doc(econDb, 'userStats', key), { strict: false });
+                    if (snap) {
+                        if (snap.exists()) {
+                            const d = snap.data() || {};
+                            pts = Math.max(0, Math.floor(Number(d.totalPoints) || 0));
+                        } else {
+                            // Si el doc canónico no existe pero el handle de TikTok sí, leerlo como respaldo
+                            const handleKey = String(userId || '').trim().replace(/^@/, '').toLowerCase();
+                            if (handleKey && handleKey !== key) {
+                                const handleSnap = await getUserStatsFresh(doc(econDb, 'userStats', handleKey), { strict: false });
+                                if (handleSnap && handleSnap.exists()) {
+                                    pts = Math.max(0, Math.floor(Number((handleSnap.data() || {}).totalPoints) || 0));
+                                }
+                            }
+                        }
+                        rememberUserPoints(key, pts);
+                        hasValidBalance = true;
+                    } else if (cachedEntry) {
+                        // Error temporal leyendo Firestore: usar último saldo conocido en vez de mostrar falso 0
+                        pts = Number(cachedEntry.pts) || 0;
+                        hasValidBalance = true;
                     }
-                    rememberUserPoints(key, pts);
                 }
-                console.log(`💰 @${dn} tiene ${pts} puntos.`);
+                if (!hasValidBalance) {
+                    console.warn(`⚠️ [!puntos] Lectura temporalmente no disponible para @${dn} (${key}); omitido para no mostrar falso 0.`);
+                    return;
+                }
+                console.log(`💰 [!puntos] @${dn} tiene ${pts} puntos.`);
 
                 const pointsNotifPayload = {
                     type: 'points',
+                    userKey: key,
+                    uniqueId: String(userId || '').trim().replace(/^@/, '').toLowerCase(),
                     user: dn,
                     points: pts,
-                    message: `@${dn} tiene ${pts} puntos`
+                    message: `@${dn} tiene ${pts} puntos`,
+                    ts: Date.now()
                 };
-                // Enviar por RTDB (0 escrituras Firestore) si RTDB está activo; fallback a Firestore solo si no hay RTDB
+                // Enviar por RTDB (0 escrituras Firestore, recibido al instante por la cápsula y alertas); fallback a Firestore si no hay RTDB
                 if (rtdb) {
                     mirrorNotificationToRtdb(`pts_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, pointsNotifPayload);
                 } else if (db && typeof addDoc === 'function' && typeof collection === 'function') {
@@ -7730,6 +7756,7 @@ function setupListeners() {
                         ...pointsNotifPayload,
                         timestamp: serverTimestamp()
                     });
+                    trackFirestoreWrite(1);
                 }
             } catch (e) {
                 console.error(`Error consultando puntos de ${dn}:`, e);

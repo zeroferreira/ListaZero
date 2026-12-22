@@ -730,12 +730,21 @@
 
           firstSync = false;
 
-          // Si el modal de gamificación está abierto, actualizar botón de vínculo y re-suscribir para incluir los nuevos alias
+          // Invalidar caché RAM del directorio al actualizarse alias para que no queden duplicados
+          window.__directoryUsersCache = null;
+
+          // Si el modal de gamificación está abierto, actualizar botón de vínculo, aviso de fusionadas y selector
           const modal = document.getElementById('gamification-modal');
           if (modal && !modal.hidden) {
             const u = typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : null;
             if (u && typeof updateLinkTikTokButtonState === 'function') {
               try { updateLinkTikTokButtonState(u); } catch (_) { }
+            }
+            if (u && typeof renderMergedAccountsNote === 'function') {
+              try { renderMergedAccountsNote(u); } catch (_) { }
+            }
+            if (typeof populateUserSelector === 'function') {
+              try { populateUserSelector(); } catch (_) { }
             }
             if (u && typeof subscribeUserStatsPointsForUser === 'function') {
               console.log('Re-subscribing points due to alias update for:', u);
@@ -9110,6 +9119,72 @@ function shouldShowStatsTicker() {
         return '';
       }
 
+      function getMergedDuplicateAccountsForUser(username, extraMerged = []) {
+        const cleanTarget = String(username || '').trim().replace(/^@/, '');
+        if (!cleanTarget) return [];
+        const normKey = (s) => String(s || '').trim().replace(/^@/, '').toLowerCase();
+        const targetCanonical = (typeof normalizeUserKey === 'function')
+          ? normKey(normalizeUserKey(cleanTarget))
+          : normKey(cleanTarget);
+        const targetLow = normKey(cleanTarget);
+        const found = new Map();
+
+        const addDup = (raw) => {
+          const clean = String(raw || '').trim().replace(/^@/, '');
+          const low = clean.toLowerCase();
+          if (!low || low === targetLow || low === targetCanonical) return;
+          if (!found.has(low)) found.set(low, clean);
+        };
+
+        if (Array.isArray(extraMerged)) {
+          extraMerged.forEach(addDup);
+        }
+
+        try {
+          const map = typeof getUserAliasesCombinedMap === 'function'
+            ? getUserAliasesCombinedMap()
+            : (window.userAliasesMap || {});
+          for (const [aliasRaw, destRaw] of Object.entries(map || {})) {
+            const destNorm = (typeof normalizeUserKey === 'function')
+              ? normKey(normalizeUserKey(destRaw))
+              : normKey(destRaw);
+            if (destNorm === targetCanonical || normKey(destRaw) === targetLow) {
+              addDup(aliasRaw);
+            }
+          }
+        } catch (_) { }
+
+        return Array.from(found.values());
+      }
+
+      function renderMergedAccountsNote(username, profileData = null) {
+        const noteEl = document.getElementById('user-merged-accounts-note');
+        if (!noteEl) return;
+        const extraMerged = Array.isArray(profileData && profileData.mergedAccounts)
+          ? profileData.mergedAccounts
+          : [];
+        const dups = getMergedDuplicateAccountsForUser(username, extraMerged);
+        if (dups.length === 0) {
+          noteEl.hidden = true;
+          noteEl.innerHTML = '';
+          return;
+        }
+        noteEl.innerHTML = '';
+        const label = document.createElement('span');
+        label.textContent = dups.length === 1
+          ? '↳ Se detectó cuenta duplicada fusionada:'
+          : '↳ Se detectaron cuentas duplicadas fusionadas:';
+        noteEl.appendChild(label);
+        dups.forEach((acc) => {
+          const chip = document.createElement('span');
+          chip.className = 'user-merged-accounts-chip';
+          chip.textContent = acc;
+          noteEl.appendChild(chip);
+        });
+        noteEl.title = `Perfil unificado con: ${dups.join(', ')}`;
+        noteEl.hidden = false;
+      }
+
       function updateLinkTikTokButtonState(viewedUser) {
         const btn = linkTikTokBtn || document.getElementById('link-tiktok-btn');
         if (!btn) return;
@@ -9590,6 +9665,7 @@ function shouldShowStatsTicker() {
 
         try { renderEarnedBadgesForUser(username); } catch (_) { }
         try { if (typeof updateLinkTikTokButtonState === 'function') updateLinkTikTokButtonState(username); } catch (_) { }
+        try { if (typeof renderMergedAccountsNote === 'function') renderMergedAccountsNote(username, data); } catch (_) { }
       }
 
       // Inicializar sistema de gamificación
@@ -12229,7 +12305,7 @@ function shouldShowStatsTicker() {
         const now = Date.now();
         const RAM_TTL = 10 * 60 * 1000;
         const LS_TTL = 30 * 60 * 1000;
-        const LS_KEY = 'zerofm_directory_users_v2';
+        const LS_KEY = 'zerofm_directory_users_v3';
         const isInvalidName = (u) => {
           const s = String(u || '').trim();
           if (!s || s.length < 2) return true;
@@ -12238,9 +12314,33 @@ function shouldShowStatsTicker() {
           return (typeof window.isInvalid === 'function') ? window.isInvalid(s) : false;
         };
 
+        const aliasesLookup = (() => {
+          try {
+            return typeof getUserAliasesCombinedMap === 'function'
+              ? getUserAliasesCombinedMap()
+              : (window.userAliasesMap || {});
+          } catch (_) { return {}; }
+        })();
+
+        const resolveCanonicalForDirectory = (rawClean) => {
+          let cur = String(rawClean || '').trim().replace(/^@/, '');
+          let guard = 0;
+          while (cur && guard < 5) {
+            const next = aliasesLookup[cur.toLowerCase()];
+            if (!next) break;
+            const nextClean = String(next).trim().replace(/^@/, '');
+            if (!nextClean || nextClean.toLowerCase() === cur.toLowerCase()) break;
+            cur = nextClean;
+            guard++;
+          }
+          return cur;
+        };
+
         const activeMap = new Map();
         const addName = (raw) => {
-          const clean = String(raw || '').trim().replace(/^@/, '');
+          const rawClean = String(raw || '').trim().replace(/^@/, '');
+          if (!rawClean || isInvalidName(rawClean)) return;
+          const clean = resolveCanonicalForDirectory(rawClean);
           if (!clean || isInvalidName(clean)) return;
           const k = clean.toLowerCase();
           if (!activeMap.has(k)) activeMap.set(k, clean);
@@ -12375,8 +12475,11 @@ function shouldShowStatsTicker() {
           const normCurrent = String(getCurrentUser() || '').trim().toLowerCase().replace(/^@/, '');
 
           const addUserIfValid = (name) => {
-            const u = String(name || '').trim();
-            if (!u) return;
+            const rawU = String(name || '').trim().replace(/^@/, '');
+            if (!rawU) return;
+            const u = (typeof normalizeUserKey === 'function')
+              ? (normalizeUserKey(rawU) || rawU)
+              : rawU;
             const key = u.toLowerCase().replace(/^@/, '');
             
             // FILTRO ESTRICTO: No bots, no chino
@@ -15219,6 +15322,7 @@ function shouldShowStatsTicker() {
         }
         try { renderEarnedBadgesForUser(username); } catch (_) { }
         try { if (typeof updateLinkTikTokButtonState === 'function') updateLinkTikTokButtonState(username); } catch (_) { }
+        try { if (typeof renderMergedAccountsNote === 'function') renderMergedAccountsNote(username, data); } catch (_) { }
       }
       window.refreshBadgeSelectUI = refreshBadgeSelectUI;
 
