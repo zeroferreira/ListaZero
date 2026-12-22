@@ -828,7 +828,7 @@ runTransaction = runTransactionFn;
 // Lectura autoritativa estricta desde servidor:
 // NUNCA cae a caché local parcial (que devuelve totalPoints=undefined -> 0 cuando hay un setDoc(merge) en vuelo).
 const knownUserPointsCache = new Map(); // userKey -> lastConfirmedPoints
-const userLikeStatsCache = new Map(); // userKey -> { totalLikes, totalLikesPoints, sessionId, fetchedAt }
+const userLikeStatsCache = new Map(); // userKey -> { totalLikes, totalLikesPoints, likePointsRemainder, sessionId, fetchedAt }
 
 // Telemetría de salud del bot (0 cuota Firebase; expuesta en /api/status para la Torre de Control del Dashboard)
 const botHealthTelemetry = {
@@ -9924,7 +9924,8 @@ likeFlushInterval = setInterval(async () => {
     const useBatch = typeof writeBatch === 'function';
     const likesBatch = useBatch ? writeBatch(econDb) : null;
     const likesNotifBatch = (useBatch && econDb !== db && db) ? writeBatch(db) : likesBatch;
-    const batchAppliedMeta = []; // para actualizar userLikeStatsCache solo tras commit exitoso
+    const batchAppliedMeta = []; // para actualizar userLikeStatsCache y RTDB solo tras commit exitoso
+    const pendingRtdbNotifs = []; // para enviar notificaciones por RTDB solo tras commit exitoso (evita duplicados si reintenta)
     let batchOpCount = 0;
     let notifBatchOpCount = 0;
 
@@ -9940,22 +9941,27 @@ likeFlushInterval = setInterval(async () => {
             // Esto evita inconsistencias entre la UI, el bot y los documentos en Firestore.
             const configuredLikesPerPoint = Number(config && config.likesPerPoint);
             const LIKES_PER_POINT = Number.isFinite(configuredLikesPerPoint) && configuredLikesPerPoint > 0
-                ? configuredLikesPerPoint
+                ? Math.floor(configuredLikesPerPoint)
                 : 300;
-            const totalLikesInBatch = data.likes;
+            const totalLikesInBatch = Math.max(0, Math.floor(Number(data.likes || 0)));
+            if (totalLikesInBatch <= 0) continue;
             
-            // --- Cálculo de puntos ACUMULATIVO con caché en RAM (evita repetir getDoc cada 11s) ---
+            // --- Cálculo de puntos JUSTO por residuo incremental (likePointsRemainder) ---
+            // Nunca recalcula likes históricos al cambiar likesPerPoint (evita regalar miles de puntos
+            // retroactivos si baja la tasa, o dejar al usuario en deuda si sube la tasa).
             const userRef = doc(econDb, 'userStats', userKey);
             const nowCacheMs = Date.now();
             const cachedStats = userLikeStatsCache.get(userKey);
             let currentTotalLikes = 0;
             let currentTotalLikesPoints = 0;
+            let currentLikeRemainder = null;
             let userSessionId = '';
             let fetchedAt = nowCacheMs;
 
             if (cachedStats && (nowCacheMs - cachedStats.fetchedAt) < LIKE_STATS_CACHE_TTL_MS) {
                 currentTotalLikes = cachedStats.totalLikes;
                 currentTotalLikesPoints = cachedStats.totalLikesPoints;
+                currentLikeRemainder = Number.isFinite(cachedStats.likePointsRemainder) ? cachedStats.likePointsRemainder : null;
                 userSessionId = cachedStats.sessionId;
                 fetchedAt = cachedStats.fetchedAt;
                 botHealthTelemetry.likeCacheHits++;
@@ -9966,21 +9972,26 @@ likeFlushInterval = setInterval(async () => {
                     const userData = userSnap.data() || {};
                     currentTotalLikes = Number(userData.totalLikes || 0);
                     currentTotalLikesPoints = Number(userData.totalLikesPoints || 0);
+                    const rawRem = userData.likePointsRemainder;
+                    currentLikeRemainder = (rawRem !== undefined && rawRem !== null && Number.isFinite(Number(rawRem)) && Number(rawRem) >= 0)
+                        ? Math.floor(Number(rawRem))
+                        : null;
                     userSessionId = String(userData.sessionId || '');
                 }
             }
 
             const newTotalLikes = currentTotalLikes + totalLikesInBatch;
-            
-            // Calcular cuántos puntos *debería* tener en total basándose en los likes históricos
-            const expectedTotalPoints = Math.floor(newTotalLikes / LIKES_PER_POINT);
-            
-            // Los puntos a añadir son la diferencia entre lo que debería tener y lo que ya se le dio
-            const pointsToAdd = Math.max(0, expectedTotalPoints - currentTotalLikesPoints);
+            const prevRemainder = (currentLikeRemainder !== null)
+                ? (currentLikeRemainder % LIKES_PER_POINT)
+                : (currentTotalLikes % LIKES_PER_POINT);
+            const accumulatedForPoints = prevRemainder + totalLikesInBatch;
+            const pointsToAdd = Math.floor(accumulatedForPoints / LIKES_PER_POINT);
+            const nextLikeRemainder = accumulatedForPoints % LIKES_PER_POINT;
             
             // Datos a actualizar
             const updateData = {
-                totalLikes: increment(totalLikesInBatch), 
+                totalLikes: increment(totalLikesInBatch),
+                likePointsRemainder: nextLikeRemainder,
                 lastLikeActivity: serverTimestamp(),
                 displayName: finalName,
                 likesPerPoint: LIKES_PER_POINT 
@@ -10000,7 +10011,7 @@ likeFlushInterval = setInterval(async () => {
                 updateData.totalPoints = increment(pointsToAdd);
                 updateData.totalLikesPoints = increment(pointsToAdd); 
                 
-                console.log(`✨ @${finalName} ganó ${pointsToAdd} puntos! (Total Likes: ${newTotalLikes})`);
+                console.log(`✨ @${finalName} ganó ${pointsToAdd} puntos! (+${totalLikesInBatch} likes · residuo: ${nextLikeRemainder}/${LIKES_PER_POINT} · total: ${newTotalLikes})`);
                 
                 // Notificar visualmente
                 const notifPayload = {
@@ -10015,20 +10026,21 @@ likeFlushInterval = setInterval(async () => {
                     likesNotifBatch.set(ptsNotifRef, notifPayload);
                     if (likesNotifBatch === likesBatch) batchOpCount++;
                     else notifBatchOpCount++;
-                    mirrorNotificationToRtdb(ptsNotifRef.id, notifPayload);
+                    pendingRtdbNotifs.push({ id: ptsNotifRef.id, payload: notifPayload });
                 } else {
                     await addDoc(collection(db, 'notifications'), notifPayload);
                     trackFirestoreWrite(1);
                 }
             } else {
                 if (totalLikesInBatch > 50) {
-                   console.log(`❤️ @${finalName} envió ${totalLikesInBatch} likes (Acumulados: ${newTotalLikes}, Faltan ${LIKES_PER_POINT - (newTotalLikes % LIKES_PER_POINT)} para el siguiente punto)`);
+                   console.log(`❤️ @${finalName} envió ${totalLikesInBatch} likes (Acumulados: ${newTotalLikes}, Faltan ${LIKES_PER_POINT - nextLikeRemainder} para el siguiente punto)`);
                 }
             }
 
             const nextCacheEntry = {
                 totalLikes: newTotalLikes,
                 totalLikesPoints: currentTotalLikesPoints + pointsToAdd,
+                likePointsRemainder: nextLikeRemainder,
                 sessionId: currentRoomId,
                 fetchedAt
             };
@@ -10149,12 +10161,16 @@ likeFlushInterval = setInterval(async () => {
         try {
             await likesBatch.commit();
             trackFirestoreWrite(batchOpCount);
+            pendingRtdbNotifs.forEach(({ id, payload }) => {
+                mirrorNotificationToRtdb(id, payload);
+            });
             batchAppliedMeta.forEach(({ userKey, nextCacheEntry }) => {
                 if (userLikeStatsCache.size > 1500 && !userLikeStatsCache.has(userKey)) {
                     const oldest = userLikeStatsCache.keys().next().value;
                     if (oldest !== undefined) userLikeStatsCache.delete(oldest);
                 }
                 userLikeStatsCache.set(userKey, nextCacheEntry);
+                scheduleSyncUserStatsToRtdb(userKey);
             });
         } catch (batchErr) {
             trackFirestoreError(batchErr);

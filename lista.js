@@ -14844,6 +14844,7 @@ function shouldShowStatsTicker() {
             let likesCount = 0;
             let sessionLikesCount = 0;
             let likesPerPoint = 300;
+            let explicitLikeRemainder = null;
             const currentRoomId = (lastLivePayload && lastLivePayload.roomId) ? String(lastLivePayload.roomId) : '';
             const seenLikeDocKeys = new Set();
 
@@ -14864,6 +14865,9 @@ function shouldShowStatsTicker() {
               const d = bestDoc.data;
               likesCount += Number(d.totalLikes || 0);
               if (Number(d.likesPerPoint) > 0) likesPerPoint = Number(d.likesPerPoint);
+              if (d.likePointsRemainder !== undefined && d.likePointsRemainder !== null && Number.isFinite(Number(d.likePointsRemainder)) && Number(d.likePointsRemainder) >= 0) {
+                explicitLikeRemainder = Math.floor(Number(d.likePointsRemainder));
+              }
               if (currentRoomId && String(d.sessionId || '') === currentRoomId && Number(d.sessionLikes || 0) > 0) {
                 sessionLikesCount += Number(d.sessionLikes || 0);
               }
@@ -14886,7 +14890,9 @@ function shouldShowStatsTicker() {
               personalSessionLikesEl.textContent = sessionLikesCount.toLocaleString('es-MX');
             }
             if (likesProgressFill && likesProgressText) {
-              const currentProgress = likesPerPoint > 0 ? (likesCount % likesPerPoint) : 0;
+              const currentProgress = likesPerPoint > 0
+                ? (explicitLikeRemainder !== null ? (explicitLikeRemainder % likesPerPoint) : (likesCount % likesPerPoint))
+                : 0;
               const percent = likesPerPoint > 0 ? (currentProgress / likesPerPoint) * 100 : 0;
               likesProgressFill.style.width = `${Math.min(100, percent)}%`;
               likesProgressText.textContent = `${currentProgress.toLocaleString('es-MX')} / ${likesPerPoint.toLocaleString('es-MX')} likes`;
