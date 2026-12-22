@@ -8601,71 +8601,6 @@ function shouldShowStatsTicker() {
         });
       }
 
-      async function renderGamificationModalBasic() {
-        const data = getGamificationData();
-        const currentLevel = getLevelInfo(data.level);
-        const nextLevel = getNextLevelInfo(data.level);
-        const progressPercent = ((data.xp - currentLevel.xpRequired) / (nextLevel.xpRequired - currentLevel.xpRequired)) * 100;
-
-        // Actualizar información del usuario
-        document.getElementById('user-name').textContent = getCurrentUser();
-        document.getElementById('user-level-name').textContent = currentLevel.name;
-        document.getElementById('user-level-number').textContent = `Nivel ${data.level}`;
-        const userLevelPillEl = document.getElementById('user-level-pill');
-        if (userLevelPillEl) userLevelPillEl.textContent = `Nv. ${data.level}`;
-        if (typeof setAnimatedProfilePoints === 'function') {
-          setAnimatedProfilePoints(document.getElementById('user-points'), data.points);
-        } else {
-          document.getElementById('user-points').textContent = data.points;
-        }
-
-        // Actualizar barra de progreso
-        const progressFillEl = document.getElementById('progress-fill');
-        const currentXpEl = document.getElementById('current-xp');
-        const nextLevelXpEl = document.getElementById('next-level-xp');
-
-        if (progressFillEl) progressFillEl.style.width = `${Math.min(progressPercent, 100)}%`;
-        if (currentXpEl) currentXpEl.textContent = data.xp - currentLevel.xpRequired;
-        if (nextLevelXpEl) nextLevelXpEl.textContent = nextLevel.xpRequired - currentLevel.xpRequired;
-
-        // Renderizar logros
-        renderAchievements(data);
-
-        // Renderizar rachas
-        await renderStreaks(data);
-
-        // Renderizar estadísticas personales
-        renderPersonalStats(data);
-
-        // Renderizar géneros favoritos
-        renderFavoriteGenres();
-      }
-
-      function renderAchievements(data) {
-        const container = document.getElementById('achievements-list');
-
-        container.innerHTML = ACHIEVEMENTS.map(achievement => {
-          const isUnlocked = Array.isArray(data.achievements) && data.achievements.includes(achievement.id);
-          const prog = getAchievementProgress(achievement, data.stats);
-
-          return `
-            <div class="achievement-card ${isUnlocked ? 'unlocked' : 'locked'}">
-              <div class="achievement-points">+${achievement.points}</div>
-              <div class="achievement-icon">${achievement.icon}</div>
-              <div class="achievement-title">${achievement.title}</div>
-              <div class="achievement-description">${achievement.description}</div>
-              ${prog ? `
-              <div class="achievement-progress">
-                <div class="progress-bar">
-                  <div class="progress-fill" style="width: ${prog.percent}%;"></div>
-                </div>
-                <div class="progress-text">${prog.current}/${prog.target} ${prog.unit}</div>
-              </div>` : ''}
-            </div>
-          `;
-        }).join('');
-      }
-
       function getAchievementProgress(achievement, stats) {
         const id = achievement.id;
         const safe = (v) => typeof v === 'number' && isFinite(v) ? v : 0;
@@ -8756,46 +8691,6 @@ function shouldShowStatsTicker() {
 
         // Logros de estado (VIP/Z0/Donador) no muestran progreso
         return null;
-      }
-
-      async function renderStreaks(data) {
-        try {
-          const currentUser = getCurrentUser();
-          console.log(`🔥 Renderizando rachas oficiales para ${currentUser}`);
-
-          // Las rachas ya vienen calculadas correctamente y autorizadas desde data.streaks
-          const currentStreak = data.streaks?.current || 0;
-          const bestStreak = data.streaks?.best || 0;
-
-          console.log(`📊 Rachas leídas para ${currentUser}: actual=${currentStreak}, mejor=${bestStreak}`);
-
-          const currentStreakEl = document.getElementById('current-streak');
-          const bestStreakEl = document.getElementById('best-streak');
-
-          if (currentStreakEl) {
-            currentStreakEl.textContent = `${currentStreak} días`;
-          }
-
-          if (bestStreakEl) {
-            bestStreakEl.textContent = `${bestStreak} días`;
-          }
-
-          // Renderizar calendario de actividad
-          await renderStreakCalendar();
-
-        } catch (error) {
-          console.error('Error renderizando rachas:', error);
-
-          // Valores por defecto en caso de error
-          const currentStreakEl = document.getElementById('current-streak');
-          const bestStreakEl = document.getElementById('best-streak');
-
-          if (currentStreakEl) currentStreakEl.textContent = '0 días';
-          if (bestStreakEl) bestStreakEl.textContent = '0 días';
-
-          // Renderizar calendario con datos del usuario actual
-          await renderStreakCalendar();
-        }
       }
 
       // Estado del mes/año mostrado (calendario de rachas)
@@ -9001,25 +8896,6 @@ function shouldShowStatsTicker() {
         } catch (error) {
           console.error('Error generando actividad del usuario:', error);
           return {};
-        }
-      }
-
-      async function renderPersonalStats(data) {
-        try {
-          const user = typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : getCurrentUser();
-          await renderPersonalStatsForUser(data, user);
-        } catch (error) {
-          console.error('Error renderizando estadísticas personales:', error);
-          const elements = [
-            'personal-total-songs',
-            'personal-unique-artists',
-            'personal-active-days',
-            'personal-rank'
-          ];
-          elements.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.textContent = id === 'personal-rank' ? '-' : '0';
-          });
         }
       }
 
