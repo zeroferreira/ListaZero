@@ -3468,15 +3468,16 @@
           currentAdIndex = 0;
         }
 
-        const item = mysteryCardHeadlineOverride
-          ? mysteryCardHeadlineOverride
+        const activeOverride = topLikerHeadlineOverride || mysteryCardHeadlineOverride;
+        const item = activeOverride
+          ? activeOverride
           : (items[currentAdIndex] || DEFAULT_ADS[0]);
 
         // Sync quick message editor inputs with the currently active item
         const qIconEl = document.getElementById('quick-msg-icon');
         const qTextEl = document.getElementById('quick-msg-text');
         const singleLineMsg = resolveSingleLineMessage(item);
-        if (!mysteryCardHeadlineOverride) {
+        if (!activeOverride) {
           if (qIconEl && document.activeElement !== qIconEl) qIconEl.value = item.icon || '🎧';
           if (qTextEl && document.activeElement !== qTextEl) qTextEl.value = singleLineMsg;
         }
@@ -3497,8 +3498,8 @@
 
         if (flowMode === 'rtl-continuous') {
           // Build continuous seamless right-to-left loop (either single message repeated or all messages)
-          const sourceList = mysteryCardHeadlineOverride
-            ? [mysteryCardHeadlineOverride]
+          const sourceList = activeOverride
+            ? [activeOverride]
             : (currentConfig.adsWidgetPlayMode === 'single' ? [item] : items);
           for (let pass = 0; pass < 2; pass++) {
             sourceList.forEach((adItem) => {
@@ -3506,7 +3507,9 @@
               headlineEl.appendChild(createAnimatedMessageNode(`${adItem.icon || '📢'} ${msg}`));
               const sep = document.createElement('span');
               sep.className = 'ad-sep-pill';
-              sep.textContent = mysteryCardHeadlineOverride ? '🃏 !card <num> 🃏' : '⚡ ZERO FM ⚡';
+              sep.textContent = topLikerHeadlineOverride
+                ? '💖 TOP LIKES 💖'
+                : (mysteryCardHeadlineOverride ? '🃏 !card <num> 🃏' : '⚡ ZERO FM ⚡');
               headlineEl.appendChild(sep);
             });
           }
@@ -3619,6 +3622,12 @@
         }
 
         cycleTimer = setTimeout(() => {
+          // Si hay un mensaje temporal de Top Likes activo, no avanzar ni pisar el texto hasta que termine
+          if (topLikerHeadlineOverride) {
+            startCycleForCurrentAd(false);
+            return;
+          }
+
           const list = getNormalizedItems();
           const hasMoreInSameCapsule =
             flowMode !== 'rtl-continuous' &&
@@ -3642,8 +3651,8 @@
             renderCurrentAnnouncement('entry');
           };
 
-          // Si hay una tirada de !zr ludo o una Carta Misteriosa activa en la cápsula, nunca ocultar ni hacer fade-out
-          if (ludoIsPlaying || ludoEventQueue.length > 0 || mysteryCardIsOpen) {
+          // Si hay una tirada de !zr ludo, un saludo de Top Likes o una Carta Misteriosa activa en la cápsula, nunca ocultar ni hacer fade-out
+          if (ludoIsPlaying || ludoEventQueue.length > 0 || mysteryCardIsOpen || topLikerHeadlineOverride) {
             startCycleForCurrentAd(false);
             return;
           }
@@ -4267,7 +4276,7 @@
         const ludoSeenIds = new Set();
 
         function isCapsuleNotifType(t) {
-          return t === 'ludo_spin' || t === 'ludo_denied' || t === 'points' || t === 'roulette_ticket_denied' || t === 'rank_status';
+          return t === 'ludo_spin' || t === 'ludo_denied' || t === 'points' || t === 'roulette_ticket_denied' || t === 'rank_status' || t === 'top_liker_thanks';
         }
 
         async function pollAnnouncementsRtdb() {
@@ -4376,9 +4385,14 @@
                 docMs = data.timestamp.toMillis();
               }
               if (docMs > 0 && docMs < ludoOverlayStartMs - 120000) return;
-              batch.push({ data, docMs });
+              batch.push({ data, docMs, clientTs: Number(data.ts || 0) });
             });
-            batch.sort((a, b) => a.docMs - b.docMs);
+            batch.sort((a, b) => {
+              if (a.docMs !== b.docMs && a.docMs > 0 && b.docMs > 0) return a.docMs - b.docMs;
+              if (a.clientTs !== b.clientTs) return a.clientTs - b.clientTs;
+              const prio = (t) => (t === 'top_liker_thanks' ? 0 : 1);
+              return prio(a.data && a.data.type) - prio(b.data && b.data.type);
+            });
             batch.forEach(item => enqueueCapsuleLudoEvent(item.data));
           }, () => { startAnnouncementsRtdbFallback(); });
       }
@@ -4510,7 +4524,8 @@
       let ludoSparkRaf = null;
       let ludoAudioCtx = null;
 
-      // Estado de Adivina la Carta (!card) dentro de este mismo espacio compacto
+      // Estado de Adivina la Carta (!card) y Agradecimiento Top Likes dentro de la cápsula
+      let topLikerHeadlineOverride = null;
       let mysteryCardIsOpen = false;
       let mysteryCardHeadlineOverride = null;
       let mysteryCardRtdbSdkAttached = false;
@@ -5006,7 +5021,7 @@
 
       function enqueueCapsuleLudoEvent(evt) {
         if (!evt) return;
-        const isPointsAlert = evt.type === 'points' || evt.type === 'roulette_ticket_denied' || evt.type === 'rank_status';
+        const isPointsAlert = evt.type === 'points' || evt.type === 'roulette_ticket_denied' || evt.type === 'rank_status' || evt.type === 'top_liker_thanks';
         if (!isPointsAlert && currentConfig.adsWidgetLudoEnabled === false) return;
         if (!isPointsAlert && !globalLudoEnabled && !evt.isTest && !isPreviewMode) return;
         if ((evt.type === 'ludo_denied' || evt.type === 'roulette_ticket_denied' || evt.type === 'rank_status') && ludoEventQueue.length >= 2) return;
@@ -5047,6 +5062,28 @@
 
         const displayName = String(evt.user || evt.uniqueId || 'Jugador').trim();
         const bet = Math.max(1, Math.floor(Number(evt.bet || 30)));
+
+        // Mensaje normal en la cápsula: Agradecimiento al #1 en Likes (y después corre Ludo si aplica)
+        if (evt.type === 'top_liker_thanks') {
+          const likesNum = Math.max(0, Math.floor(Number(evt.likes || 0)));
+          const fallbackMsg = `Hey @${displayName}, muchas gracias, hasta ahora eres el usuario con más likes con ${likesNum.toLocaleString()} ❤️`;
+          const msgText = String(evt.message || evt.sub || fallbackMsg).trim();
+          topLikerHeadlineOverride = {
+            icon: String(evt.icon || '💖'),
+            text: msgText
+          };
+          try {
+            renderCurrentAnnouncement('entry');
+            const holdMs = Math.max(7000, Math.min(12000, msgText.length * 80));
+            await new Promise(r => setTimeout(r, holdMs));
+          } finally {
+            topLikerHeadlineOverride = null;
+          }
+          if (tok === ludoRunToken && ludoEventQueue.length === 0) {
+            renderCurrentAnnouncement('entry');
+          }
+          return;
+        }
 
         // Aviso EN GRANDE: !top / !puesto (Batalla de Ranking en Vivo)
         if (evt.type === 'rank_status') {
@@ -5139,7 +5176,12 @@
           ? evt.reels.map(resolveLudoSymbol)
           : [LUDO_SYMS[0], LUDO_SYMS[1], LUDO_SYMS[2]];
 
-        if (ludoPlayerTextEl) ludoPlayerTextEl.textContent = `🎰 ${displayName} · ${bet.toLocaleString()} pts`;
+        const isFreeSpin = Boolean(evt.isFree);
+        if (ludoPlayerTextEl) {
+          ludoPlayerTextEl.textContent = isFreeSpin
+            ? `🎁 LUDO GRATIS · ${displayName}`
+            : `🎰 ${displayName} · ${bet.toLocaleString()} pts`;
+        }
         if (ludoBadgeEl) {
           ludoBadgeEl.className = 'ad-ludo-badge';
           ludoBadgeEl.textContent = '⚡ GIRANDO...';
@@ -5215,7 +5257,7 @@
           bannerEl.classList.add('ludo-state-lose');
           if (ludoBadgeEl) {
             ludoBadgeEl.className = 'ad-ludo-badge lose';
-            ludoBadgeEl.textContent = `💀 SIN PREMIO · -${bet.toLocaleString()}`;
+            ludoBadgeEl.textContent = isFreeSpin ? '🎁 TIRADA GRATIS · 0 PTS' : `💀 SIN PREMIO · -${bet.toLocaleString()}`;
           }
           playLudoCapsuleSfx('lose');
         }
@@ -5224,7 +5266,7 @@
           ? Math.max(0, Math.floor(Number(evt.remainingPoints)))
           : null;
         if (remPts !== null && ludoPlayerTextEl) {
-          ludoPlayerTextEl.textContent = `🎰 ${displayName} · Saldo: ${remPts.toLocaleString()} pts`;
+          ludoPlayerTextEl.textContent = `${isFreeSpin ? '🎁' : '🎰'} ${displayName} · Saldo: ${remPts.toLocaleString()} pts`;
         }
 
         const holdMs = isJackpotWin ? 4200 : (isTurbo ? (payout > 0 ? 1800 : 1350) : (payout > 0 ? 3100 : 2400));
@@ -5290,6 +5332,48 @@
             bet,
             reason: 'insufficient_points',
             message: `✕ Puntos insuficientes (12/${bet} pts)`
+          });
+        } else if (mode === 'thanks') {
+          enqueueCapsuleLudoEvent({
+            type: 'top_liker_thanks',
+            isTest: true,
+            user: 'Jenn García 🐰',
+            likes: 1450,
+            rewardType: 'thanks',
+            icon: '💖',
+            message: 'Hey @Jenn García 🐰, muchas gracias, hasta ahora eres el usuario con más likes con 1,450 ❤️'
+          });
+        } else if (mode === 'thanks_roulette') {
+          enqueueCapsuleLudoEvent({
+            type: 'top_liker_thanks',
+            isTest: true,
+            user: 'Jenn García 🐰',
+            likes: 1820,
+            rewardType: 'roulette',
+            icon: '🎡',
+            message: 'Hey @Jenn García 🐰, muchas gracias, hasta ahora eres el usuario con más likes con 1,820 ❤️ · ¡Aquí tienes un pase a la ruleta! 🎡'
+          });
+        } else if (mode === 'thanks_ludo') {
+          enqueueCapsuleLudoEvent({
+            type: 'top_liker_thanks',
+            isTest: true,
+            user: 'Jenn García 🐰',
+            likes: 2100,
+            rewardType: 'ludo',
+            icon: '🎰',
+            message: 'Hey @Jenn García 🐰, muchas gracias, hasta ahora eres el usuario con más likes con 2,100 ❤️ · ¡Aquí tienes un pase al tragamonedas! 🎰'
+          });
+          enqueueCapsuleLudoEvent({
+            type: 'ludo_spin',
+            isTest: true,
+            isFree: true,
+            user: 'Jenn García 🐰',
+            bet: 30,
+            reels: ['zerofm', 'zerofm', 'crown'],
+            multiplier: 3.5,
+            payout: 105,
+            tier: 'pair',
+            remainingPoints: 35927
           });
         } else if (mode === 'rank') {
           enqueueCapsuleLudoEvent({

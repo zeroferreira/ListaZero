@@ -30,6 +30,12 @@
             initial-value: 0;
         }
 
+        @property --kinetic-angle {
+            syntax: "<angle>";
+            inherits: false;
+            initial-value: 0deg;
+        }
+
         @layer reset {
             *, *::before, *::after {
                 box-sizing: border-box;
@@ -1118,6 +1124,123 @@
                 border-radius: 6px;
                 font-weight: 900;
                 transform: rotate(-3deg);
+            }
+
+            /* ── ESTILO 7: KINETIC MOTION GRAPHICS (kinetic) ── */
+            @keyframes kineticBorderSpin {
+                to { --kinetic-angle: 360deg; }
+            }
+
+            @keyframes kineticSweep {
+                0% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
+                18% { opacity: 0.45; }
+                55% { opacity: 0.12; }
+                100% { transform: translateX(260%) skewX(-18deg); opacity: 0; }
+            }
+
+            @keyframes kineticHeartPulse {
+                0%, 100% { transform: scale(1); }
+                18% { transform: scale(1.18); }
+                32% { transform: scale(0.95); }
+                46% { transform: scale(1.1); }
+                62% { transform: scale(1); }
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .rankUser {
+                background: linear-gradient(125deg, rgba(14, 16, 28, 0.92), rgba(24, 18, 42, 0.88) 55%, rgba(15, 23, 42, 0.92));
+                border: 1.5px solid rgba(255, 255, 255, 0.14);
+                border-radius: 16px;
+                backdrop-filter: blur(14px);
+                box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14), var(--topliker-user-shadow);
+                transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+            }
+
+            /* Barrido luminoso dentro de .card-fx-layer (que ya hace overflow:hidden sin cortar .crown1) */
+            :where(#rankingContainer[data-style="kinetic"]) .card-fx-layer::after {
+                inset: 0 auto 0 0;
+                width: 42%;
+                height: 100%;
+                background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+                animation: kineticSweep 4.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .rankUser.first-place {
+                background: linear-gradient(125deg, rgba(64, 10, 36, 0.94), rgba(24, 14, 48, 0.94) 55%, rgba(69, 26, 3, 0.9));
+                border-color: transparent;
+                box-shadow: 0 14px 36px rgba(255, 77, 109, 0.34), 0 0 28px rgba(250, 204, 21, 0.22), var(--topliker-user-shadow);
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .rankUser.first-place .card-fx-wrap {
+                inset: calc(var(--topliker-border-width, 1.5px) * -1);
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .rankUser.first-place:not(.animate-in) {
+                animation: none;
+            }
+
+            /* Borde cinético giratorio sobre ::before para no enmascarar partículas ni shimmer */
+            :where(#rankingContainer[data-style="kinetic"]) .rankUser.first-place .card-fx-layer::before {
+                inset: 0;
+                border-radius: inherit;
+                border: 2px solid transparent;
+                background: conic-gradient(from var(--kinetic-angle), #ff4d6d, #fbbf24, #f472b6, #38bdf8, #ff4d6d) border-box;
+                opacity: 1;
+                mix-blend-mode: normal;
+                -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+                -webkit-mask-composite: xor;
+                mask-composite: exclude;
+                animation: kineticBorderSpin 3.6s linear infinite;
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .rankUser.second-place {
+                background: linear-gradient(125deg, rgba(12, 34, 58, 0.92), rgba(15, 23, 42, 0.92));
+                border-color: rgba(56, 189, 248, 0.65);
+                box-shadow: 0 10px 26px rgba(56, 189, 248, 0.2), var(--topliker-user-shadow);
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .rankUser.third-place {
+                background: linear-gradient(125deg, rgba(58, 24, 12, 0.92), rgba(24, 18, 36, 0.92));
+                border-color: rgba(251, 146, 60, 0.65);
+                box-shadow: 0 10px 26px rgba(251, 146, 60, 0.2), var(--topliker-user-shadow);
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .rankId {
+                border-radius: 10px;
+                font-weight: 900;
+                letter-spacing: -0.02em;
+                background: rgba(255, 255, 255, 0.1);
+                border: 1px solid rgba(255, 255, 255, 0.18);
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .first-place .rankId {
+                background: linear-gradient(135deg, #ff4d6d, #f59e0b);
+                color: #fff;
+                border-color: rgba(255, 255, 255, 0.45);
+                box-shadow: 0 0 16px rgba(255, 77, 109, 0.6);
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .points {
+                font-variant-numeric: tabular-nums;
+                font-weight: 800;
+                letter-spacing: 0.02em;
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .first-place .points {
+                color: #fde047;
+                text-shadow: 0 0 14px rgba(250, 204, 21, 0.45);
+            }
+
+            :where(#rankingContainer[data-style="kinetic"]) .first-place .coin-icon {
+                display: inline-flex;
+                animation: kineticHeartPulse 1.6s ease-in-out infinite;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                :where(#rankingContainer[data-style="kinetic"]) .card-fx-layer::after,
+                :where(#rankingContainer[data-style="kinetic"]) .rankUser.first-place .card-fx-layer::before,
+                :where(#rankingContainer[data-style="kinetic"]) .first-place .coin-icon {
+                    animation: none !important;
+                }
             }
         }
 

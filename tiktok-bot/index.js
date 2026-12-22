@@ -412,6 +412,10 @@ async function ensureProfileEconomyDocsOnBoot() {
         if (existingAlerts.mysteryCardEntryCost === undefined) missingLudoDefaults.mysteryCardEntryCost = 20;
         if (existingAlerts.mysteryCardBasePrize === undefined) missingLudoDefaults.mysteryCardBasePrize = 200;
         if (existingAlerts.mysteryCardCarryoverEnabled === undefined) missingLudoDefaults.mysteryCardCarryoverEnabled = true;
+        if (existingAlerts.topLikerShoutoutEnabled === undefined) missingLudoDefaults.topLikerShoutoutEnabled = true;
+        if (existingAlerts.topLikerShoutoutIntervalSec === undefined) missingLudoDefaults.topLikerShoutoutIntervalSec = 240;
+        if (existingAlerts.topLikerMinLikes === undefined) missingLudoDefaults.topLikerMinLikes = 50;
+        if (existingAlerts.topLikerRewardChancePct === undefined) missingLudoDefaults.topLikerRewardChancePct = 45;
         if (Object.keys(missingLudoDefaults).length > 0) {
             await setDoc(alertsRef, missingLudoDefaults, { merge: true });
             console.log(`🎰 [Economía][${activeProfile}] Defaults de Ludo/Cápsula inicializados en overlayAlertsConfig.`);
@@ -5099,6 +5103,7 @@ function startBot() {
 
         if (type === 'likes' || type === 'all') {
             sessionLikes.clear();
+            resetTopLikerAppreciationState();
             likesGoalStartOffset = streamTotalLikesCounter;
             saveLocalLiveSessionState(true);
         }
@@ -7132,6 +7137,7 @@ function setupListeners() {
             sessionDonations.clear();
             sessionGifterDetails.clear();
             sessionLikes.clear();
+            resetTopLikerAppreciationState();
             sessionLikerDetails.clear();
             sessionFollows.clear();
             sessionShares.clear();
@@ -9670,6 +9676,7 @@ function resetLikeTracking(options = {}) {
     try { likeBuffer.clear(); } catch (_) {}
     if (resetSession) {
         try { sessionLikes.clear(); } catch (_) {}
+        try { resetTopLikerAppreciationState(); } catch (_) {}
         try { lastLikeAlertMilestone.clear(); } catch (_) {}
         if (isNewRoom) {
             try { lastLikeCountMap.clear(); } catch (_) {}
@@ -10035,6 +10042,11 @@ async function recalculateLikerRanks() {
         mirrorOverlayDocToRtdb('globalStats/topLikers', likersPayload, false);
         saveLocalLiveSessionState();
 
+        // Evaluar agradecimiento + recompensa sorpresa en la cápsula para el #1 en Likes
+        maybeTriggerTopLikerAppreciation(list).catch((err) => {
+            console.warn('⚠️ [TopLikerThanks] Error evaluando recompensa:', err && err.message ? err.message : err);
+        });
+
         if (db) {
             await setDoc(docFn(db, 'globalStats', 'topLikers'), {
                 ...likersPayload,
@@ -10044,6 +10056,310 @@ async function recalculateLikerRanks() {
         console.log(`💾 Top Likers actualizados (${list.length} en live). Total stream: ${streamTotalLikesCounter} likes.`);
     } catch (e) {
         console.error('❌ Error al guardar Top Likers en Firestore (RTDB ya sincronizado):', e);
+    }
+}
+
+// --- AGRADECIMIENTO Y RECOMPENSA SORPRESA EN CÁPSULA PARA EL #1 EN LIKES ---
+const topLikerAppreciationState = {
+    inFlight: false,
+    lastShoutoutAt: 0,
+    lastUid: '',
+    lastLikes: 0,
+    lastRewardAt: 0
+};
+
+function resetTopLikerAppreciationState() {
+    topLikerAppreciationState.lastShoutoutAt = 0;
+    topLikerAppreciationState.lastUid = '';
+    topLikerAppreciationState.lastLikes = 0;
+    topLikerAppreciationState.lastRewardAt = 0;
+}
+
+async function emitTopLikerCapsuleNotification(payload, options = {}) {
+    const deferRtdb = Boolean(options && options.deferRtdb);
+    const notifId = (db && typeof docFn === 'function' && typeof collectionFn === 'function')
+        ? docFn(collectionFn(db, 'notifications')).id
+        : `top_liker_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    if (deferRtdb) {
+        if (deferredLudoPayloads.length < 30) {
+            deferredLudoPayloads.push({ id: notifId, payload });
+        }
+    } else {
+        mirrorNotificationToRtdb(notifId, payload);
+    }
+
+    if (db && !isFirestoreQuotaCooldown() && typeof setDoc === 'function' && typeof docFn === 'function' && typeof collectionFn === 'function') {
+        try {
+            await setDoc(docFn(collectionFn(db, 'notifications'), notifId), {
+                ...payload,
+                timestamp: serverTimestamp()
+            });
+            trackFirestoreWrite(1);
+        } catch (err) {
+            trackFirestoreError(err);
+            console.warn('⚠️ [TopLikerThanks] Firestore notifications omitido (RTDB enviado):', err && err.message ? err.message : err);
+        }
+    }
+    return notifId;
+}
+
+async function maybeTriggerTopLikerAppreciation(list) {
+    if (topLikerAppreciationState.inFlight) return;
+    if (!Array.isArray(list) || list.length === 0) return;
+    if (overlayAlertsConfig && overlayAlertsConfig.topLikerShoutoutEnabled === false) return;
+
+    const top = list[0];
+    const topUid = String((top && top.username) || '').trim().replace(/^@/, '').toLowerCase();
+    const topNickname = String((top && (top.nickname || top.username)) || topUid).trim();
+    const topPic = String((top && top.profilePictureUrl) || '').trim();
+    const topLikes = Math.max(0, Math.floor(Number((top && top.totalAmount) || 0)));
+    if (!topUid) return;
+
+    const minLikes = Math.max(10, Math.floor(Number((overlayAlertsConfig && overlayAlertsConfig.topLikerMinLikes) || 50)));
+    const intervalSec = Math.max(60, Math.floor(Number((overlayAlertsConfig && overlayAlertsConfig.topLikerShoutoutIntervalSec) || 240)));
+    const intervalMs = intervalSec * 1000;
+    const rewardChancePct = Math.max(0, Math.min(100, Number(
+        overlayAlertsConfig && overlayAlertsConfig.topLikerRewardChancePct !== undefined
+            ? overlayAlertsConfig.topLikerRewardChancePct
+            : 45
+    )));
+
+    const now = Date.now();
+    if (topLikes < minLikes) return;
+
+    const isOvertake = Boolean(topLikerAppreciationState.lastUid && topUid !== topLikerAppreciationState.lastUid);
+    const isSameTop = topUid === topLikerAppreciationState.lastUid;
+    const elapsedSinceLast = now - topLikerAppreciationState.lastShoutoutAt;
+
+    if (isOvertake) {
+        // Si alguien nuevo rebasa al #1, agradecerle pronto (solo anti-ping-pong de 25s si van empatados)
+        if (elapsedSinceLast < 25000) return;
+    } else {
+        // Si sigue siendo el mismo #1, esperar el intervalo completo (4 min) y al menos +25 likes nuevos
+        if (elapsedSinceLast < intervalMs) return;
+        if (isSameTop && (topLikes - topLikerAppreciationState.lastLikes) < 25) return;
+    }
+
+    topLikerAppreciationState.inFlight = true;
+    try {
+        const resolved = await getCanonicalUserKey(topUid, topNickname);
+        const userKey = String((resolved && resolved.userKey) || topUid).trim().replace(/^@/, '').toLowerCase();
+        const displayNameBest = String((resolved && resolved.displayName) || topNickname || userKey).trim();
+        if (!userKey) return;
+
+        // Actualizar estado de cooldown antes de otorgar para evitar duplicados
+        topLikerAppreciationState.lastShoutoutAt = now;
+        topLikerAppreciationState.lastUid = topUid;
+        topLikerAppreciationState.lastLikes = topLikes;
+
+        const shouldReward = Math.random() * 100 < rewardChancePct;
+        let grantedReward = 'thanks';
+
+        if (shouldReward) {
+            const ludoEnabled = !(overlayAlertsConfig && overlayAlertsConfig.ludoOverlayEnabled === false);
+            let rouletteAvailable = false;
+            let rouletteLiveState = null;
+
+            try {
+                rouletteLiveState = await getRouletteLiveStateForTicket({ fresh: false });
+                if (rouletteLiveState && rouletteLiveState.active && !isRouletteSpinInProgress(rouletteLiveState) && db) {
+                    const localDayKey = getLocalDayKey();
+                    const roundId = String(rouletteLiveState.roundId || '').trim();
+                    const alreadyBought = await getUserRouletteTicketsInRound(userKey, topUid, localDayKey, roundId);
+                    if (alreadyBought < MAX_ROULETTE_TICKETS_PER_ROUND) {
+                        rouletteAvailable = true;
+                    }
+                }
+            } catch (_) {
+                rouletteAvailable = false;
+            }
+
+            const candidates = [];
+            if (rouletteAvailable) candidates.push('roulette');
+            if (ludoEnabled) candidates.push('ludo');
+
+            if (candidates.length > 0) {
+                const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+
+                if (chosen === 'roulette' && rouletteLiveState) {
+                    const econDb = getEconomyDb();
+                    if (econDb && !isFirestoreQuotaCooldown() && typeof docFn === 'function' && typeof collectionFn === 'function' && typeof setDoc === 'function') {
+                        try {
+                            const reqRef = docFn(collectionFn(econDb, 'rewardRequests'));
+                            const nowIso = new Date().toISOString();
+                            const localDayKey = getLocalDayKey();
+                            const roundId = String(rouletteLiveState.roundId || '').trim();
+                            await setDoc(reqRef, {
+                                id: reqRef.id,
+                                userId: displayNameBest,
+                                displayName: displayNameBest,
+                                userKey: userKey,
+                                tiktokId: topUid,
+                                profilePic: topPic,
+                                rewardId: 'roulette_spin_1',
+                                rewardName: 'ESPACIO GRATIS (TOP LIKES)',
+                                cost: 0,
+                                ticketNumber: 0,
+                                maxTickets: MAX_ROULETTE_TICKETS_PER_ROUND,
+                                priceStepPct: 0,
+                                status: 'approved',
+                                autoApproved: true,
+                                processedAt: nowIso,
+                                timestamp: nowIso,
+                                description: `Regalo automático por ser #1 en Likes (${topLikes.toLocaleString('es-MX')} ❤️): 1 espacio gratis en la ruleta.`,
+                                day: localDayKey,
+                                rouletteRoundId: roundId,
+                                rouletteTicketScope: 'single_round',
+                                rouletteSpinsTotal: 1,
+                                rouletteSpinsRemaining: 1,
+                                source: 'top_liker_reward',
+                                profileOrigin: activeProfile
+                            });
+                            trackFirestoreWrite(1);
+                            grantedReward = 'roulette';
+                            topLikerAppreciationState.lastRewardAt = now;
+                            console.log(`💖🎡 [TopLikerThanks] @${displayNameBest} (${topLikes} likes) recibió 1 espacio GRATIS en la ruleta.`);
+                        } catch (rouletteErr) {
+                            trackFirestoreError(rouletteErr);
+                            console.warn('⚠️ [TopLikerThanks] No se pudo otorgar espacio gratis en ruleta:', rouletteErr && rouletteErr.message ? rouletteErr.message : rouletteErr);
+                        }
+                    }
+                } else if (chosen === 'ludo') {
+                    const econDb = getEconomyDb();
+                    const defaultBet = Math.max(10, Math.floor(Number((overlayAlertsConfig && overlayAlertsConfig.ludoDefaultBet) || 30)));
+                    const result = rollLudoSlots(defaultBet);
+                    const spinTsMs = Date.now();
+                    let newTotalPoints = null;
+
+                    if (econDb && typeof docFn === 'function' && typeof setDoc === 'function') {
+                        try {
+                            const userRef = docFn(econDb, 'userStats', userKey);
+                            const userSnap = await getUserStatsFresh(userRef, { strict: false });
+                            const userData = (userSnap && typeof userSnap.exists === 'function' && userSnap.exists()) ? (userSnap.data() || {}) : {};
+                            const currentPoints = Math.max(0, Math.floor(Number(userData.totalPoints || 0)));
+                            newTotalPoints = currentPoints + result.payout;
+
+                            const updateFields = {
+                                totalLudoSpins: increment(1),
+                                lastActiveAt: serverTimestamp(),
+                                updatedAt: serverTimestamp()
+                            };
+                            if (result.payout > 0) {
+                                updateFields.totalPoints = increment(result.payout);
+                                updateFields.totalLudoPayout = increment(result.payout);
+                                updateFields.totalLudoNet = increment(result.payout);
+                            }
+                            await setDoc(userRef, updateFields, { merge: true });
+                            trackFirestoreWrite(1);
+                            rememberUserPoints(userKey, newTotalPoints);
+
+                            if (topUid && topUid !== userKey && result.payout > 0) {
+                                const tiktokUserRef = docFn(econDb, 'userStats', topUid);
+                                const tiktokSnap = await getUserStatsFresh(tiktokUserRef, { strict: false });
+                                if (tiktokSnap && typeof tiktokSnap.exists === 'function' && tiktokSnap.exists()) {
+                                    await setDoc(tiktokUserRef, {
+                                        totalPoints: newTotalPoints,
+                                        lastActiveAt: serverTimestamp(),
+                                        updatedAt: serverTimestamp()
+                                    }, { merge: true });
+                                    trackFirestoreWrite(1);
+                                }
+                            }
+                        } catch (ludoErr) {
+                            trackFirestoreError(ludoErr);
+                            console.warn('⚠️ [TopLikerThanks] Error acreditando ludo gratis:', ludoErr && ludoErr.message ? ludoErr.message : ludoErr);
+                        }
+                    }
+
+                    grantedReward = 'ludo';
+                    topLikerAppreciationState.lastRewardAt = now;
+
+                    const thanksTs = Date.now();
+                    await emitTopLikerCapsuleNotification({
+                        type: 'top_liker_thanks',
+                        userKey,
+                        user: displayNameBest,
+                        uniqueId: topUid,
+                        profilePic: topPic,
+                        likes: topLikes,
+                        rewardType: 'ludo',
+                        icon: '🎰',
+                        pill: '🎁 LUDO GRATIS',
+                        sub: `Hey @${displayNameBest}, muchas gracias, hasta ahora eres el usuario con más likes con ${topLikes.toLocaleString('es-MX')} ❤️ · ¡Aquí tienes un pase al tragamonedas!`,
+                        message: `Hey @${displayNameBest}, muchas gracias, hasta ahora eres el usuario con más likes con ${topLikes.toLocaleString('es-MX')} ❤️ · ¡Aquí tienes un pase al tragamonedas! 🎰`,
+                        ts: thanksTs
+                    });
+
+                    // Breve pausa para asegurar que el timestamp de servidor de ludo_spin quede estrictamente después del mensaje
+                    await new Promise((r) => setTimeout(r, 250));
+
+                    const ludoSpinPayload = {
+                        type: 'ludo_spin',
+                        isFree: true,
+                        source: 'top_liker_reward',
+                        userKey,
+                        user: displayNameBest,
+                        uniqueId: topUid,
+                        profilePic: topPic,
+                        bet: defaultBet,
+                        payout: result.payout,
+                        netDelta: result.payout,
+                        multiplier: result.multiplier,
+                        tier: result.tier,
+                        reels: result.reels,
+                        remainingPoints: newTotalPoints,
+                        message: result.payout > 0
+                            ? `🎁 Ludo gratis para @${displayNameBest} ${result.icons.join('')} ganó +${result.payout} pts`
+                            : `🎁 Ludo gratis para @${displayNameBest} ${result.icons.join('')}`,
+                        ts: Math.max(Date.now(), thanksTs + 250)
+                    };
+
+                    await emitTopLikerCapsuleNotification(ludoSpinPayload, {
+                        deferRtdb: isMysteryCardBlockingLudo()
+                    });
+                    console.log(`💖🎰 [TopLikerThanks] @${displayNameBest} (${topLikes} likes) recibió 1 Ludo GRATIS (${result.icons.join('')} -> +${result.payout} pts).`);
+                    return;
+                }
+            }
+        }
+
+        if (grantedReward === 'roulette') {
+            await emitTopLikerCapsuleNotification({
+                type: 'top_liker_thanks',
+                userKey,
+                user: displayNameBest,
+                uniqueId: topUid,
+                profilePic: topPic,
+                likes: topLikes,
+                rewardType: 'roulette',
+                icon: '🎡',
+                pill: '🎟️ RULETA GRATIS',
+                sub: `Hey @${displayNameBest}, muchas gracias, hasta ahora eres el usuario con más likes con ${topLikes.toLocaleString('es-MX')} ❤️ · ¡Aquí tienes un pase a la ruleta!`,
+                message: `Hey @${displayNameBest}, muchas gracias, hasta ahora eres el usuario con más likes con ${topLikes.toLocaleString('es-MX')} ❤️ · ¡Aquí tienes un pase a la ruleta! 🎡`,
+                ts: Date.now()
+            });
+            return;
+        }
+
+        // Saludo puro de agradecimiento (sin premio esta vez)
+        await emitTopLikerCapsuleNotification({
+            type: 'top_liker_thanks',
+            userKey,
+            user: displayNameBest,
+            uniqueId: topUid,
+            profilePic: topPic,
+            likes: topLikes,
+            rewardType: 'thanks',
+            icon: '💖',
+            pill: `#1 · ${topLikes.toLocaleString('es-MX')} ❤️`,
+            sub: `Hey @${displayNameBest}, muchas gracias, hasta ahora eres el usuario con más likes con ${topLikes.toLocaleString('es-MX')} ❤️`,
+            message: `Hey @${displayNameBest}, muchas gracias, hasta ahora eres el usuario con más likes con ${topLikes.toLocaleString('es-MX')} ❤️`,
+            ts: Date.now()
+        });
+        console.log(`💖 [TopLikerThanks] Saludo de agradecimiento en cápsula para @${displayNameBest} (${topLikes} likes).`);
+    } finally {
+        topLikerAppreciationState.inFlight = false;
     }
 }
 
@@ -10063,6 +10379,7 @@ function resetDonationTracking() {
         sessionDonations.clear();
         sessionGifterDetails.clear();
         sessionLikes.clear();
+        resetTopLikerAppreciationState();
         sessionLikerDetails.clear();
         sessionFollows.clear();
         sessionShares.clear();
