@@ -9908,18 +9908,14 @@ function shouldShowStatsTicker() {
 
           if (window.db && (isOwner || isAdminMode)) {
             const normUser = normalizeUserKey(targetUser);
-            // SEGURIDAD: No permitir que el cálculo local baje los puntos de la nube drásticamente
-            // sin una razón válida (un canje), para evitar regresiones por fallos de carga.
-              db.collection('userStats').doc(normUser).set({
-                totalPoints: data.points,
-                level: data.level,
-                achievements: data.achievements,
-                gamification: data,
-                lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
-              }, { merge: true }).catch(err => console.error('Error guardando stats:', err));
-
-              // Sincronizar en caché de Realtime Database
-              syncUserToRtdb(targetUser, data.points, data.level, data.achievements, data);
+            // SEGURIDAD: El saldo real (totalPoints) es autoritativo en Firestore/Bot.
+            // Nunca sobrescribir totalPoints desde el cálculo local del navegador (evita inflación o regresiones).
+            db.collection('userStats').doc(normUser).set({
+              level: data.level,
+              achievements: data.achievements,
+              gamification: data,
+              lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+            }, { merge: true }).catch(err => console.error('Error guardando stats:', err));
           } else {
             console.log(`🔒 Evitando sobrescritura de Cloud Stats (No soy Owner o modo Admin activo)`);
           }
