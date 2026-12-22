@@ -17,6 +17,7 @@
     <!-- Firebase SDK -->
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
     <!-- Configuración compartida de Firebase -->
     <script src="firebase-config.js"></script>
 
@@ -1716,7 +1717,7 @@
                     return out;
                 }
 
-                function handleIncomingNotification(docId, rawData) {
+                function handleIncomingNotification(docId, rawData, opts) {
                     if (!docId || !rawData) return;
                     if (playedNotificationIds.has(docId)) return;
                     if (playedNotificationIds.size >= 500) {
@@ -1726,10 +1727,16 @@
                     playedNotificationIds.add(docId);
 
                     let data = rawData;
-                    const docMs = extractDocTimestampMs(data && data.timestamp);
+                    const docMs = extractDocTimestampMs(data && data.timestamp) || (Number(data && data.ts) || 0);
+                    const isFromRtdb = Boolean(opts && opts.fromRtdb);
 
-                    // Si entró un documento antiguo por backfill del limit(15) tras borrado, ignorarlo
-                    if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) {
+                    // Si entró un documento antiguo por backfill del limit(15) tras borrado en Firestore, ignorarlo.
+                    // Para eventos nuevos de RTDB usamos margen amplio (2 min) para ser 100% inmunes a desfases de reloj de la PC.
+                    if (isFromRtdb) {
+                        if (docMs > 0 && docMs < (overlayStartMs - 120000)) {
+                            return;
+                        }
+                    } else if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) {
                         return;
                     }
 
@@ -1784,12 +1791,13 @@
                 // =========================================================================
                 const notifTabId = 'al_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
                 const notifProjId = (localFirebaseConfig && localFirebaseConfig.projectId) || 'zero-strom-web';
-                const NOTIF_LEADER_KEY = 'zero_fm_notif_leader_' + notifProjId;
+                // Lock exclusivo de alerts_overlay (separado de welcome_overlay para que nunca se bloqueen entre sí)
+                const NOTIF_LEADER_KEY = 'zero_fm_alerts_leader_' + notifProjId;
                 const NOTIF_CFG_CACHE_KEY = 'zero_fm_alerts_cfg_' + notifProjId;
                 const NOTIF_429_KEY = 'zero_fm_rest_429_' + notifProjId;
-                const NOTIF_BUS_EVENT_KEY = 'zero_fm_notif_event_' + notifProjId;
+                const NOTIF_BUS_EVENT_KEY = 'zero_fm_alerts_event_' + notifProjId;
                 const NOTIF_LEADER_TTL_MS = 11000;
-                const NOTIF_CFG_TTL_MS = 180000; // 3 minutos compartido entre fuentes
+                const NOTIF_CFG_TTL_MS = 180000; // 3 minutos para fallback Firestore REST (RTDB actualiza al instante)
 
                 let restPollTimeout = null;
                 let isRestPolling = false;
@@ -1943,23 +1951,112 @@
                     restPollTimeout = setTimeout(pollFirestoreRest, delayMs);
                 }
 
+                // =========================================================================
+                // RTDB SIEMPRE ACTIVO (WebSocket + respaldo REST con cache-buster ?t=)
+                // Garantiza entrega instantánea de alertas y cambios de tema en TikTok LIVE Studio
+                // sin depender de Firestore (0 cuota) ni bloquearse por otros overlays.
+                // =========================================================================
+                let rtdbAlertsInitialDone = false;
+                let rtdbAlertsWsAttached = false;
+                let rtdbCfgWsAttached = false;
+                let rtdbCfgLastUpdatedAt = 0;
+
+                function applyRtdbConfigUpdate(cfgData) {
+                    if (!cfgData || typeof cfgData !== 'object') return;
+                    const updAt = Number(cfgData._rtdbUpdatedAt || 0);
+                    if (updAt > 0 && updAt === rtdbCfgLastUpdatedAt && window.overlayAlertsConfig) return;
+                    if (updAt > 0) rtdbCfgLastUpdatedAt = updAt;
+                    window.overlayAlertsConfig = Object.assign({}, window.overlayAlertsConfig || {}, cfgData);
+                    if (cfgData.likeslockOpacity !== undefined) window.likeslockOpacityOverride = cfgData.likeslockOpacity;
+                    if (cfgData.likeslockRadius !== undefined) window.likeslockRadiusOverride = cfgData.likeslockRadius;
+                    writeSharedAlertsCfgCache(window.overlayAlertsConfig);
+                    applyInitialStyles();
+                }
+
+                function processRtdbAlertsMap(rawObj) {
+                    const docs = (rawObj && typeof rawObj === 'object')
+                        ? Object.entries(rawObj)
+                            .filter(([k, v]) => k && v && typeof v === 'object')
+                            .map(([k, v]) => ({ id: v.id || k, ts: Number(v.ts) || extractDocTimestampMs(v.timestamp), data: v }))
+                            .sort((a, b) => a.ts - b.ts)
+                        : [];
+                    if (!rtdbAlertsInitialDone) {
+                        rtdbAlertsInitialDone = true;
+                        docs.forEach(d => playedNotificationIds.add(d.id));
+                        debugHudLog(`RTDB LIVE CONECTADO ✓ (${docs.length} previas omitidas)`);
+                        return;
+                    }
+                    docs.forEach(d => {
+                        if (!playedNotificationIds.has(d.id)) {
+                            handleIncomingNotification(d.id, d.data, { fromRtdb: true });
+                        }
+                    });
+                }
+
+                try {
+                    if (typeof firebase !== 'undefined' && typeof firebase.database === 'function' && localFirebaseConfig && localFirebaseConfig.databaseURL) {
+                        const rtdbCfgRef = firebase.database().ref('liveOverlays/alertsConfig');
+                        rtdbCfgRef.on('value', snap => {
+                            rtdbCfgWsAttached = true;
+                            const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (val && typeof val === 'object') applyRtdbConfigUpdate(val);
+                        }, () => { rtdbCfgWsAttached = false; });
+
+                        const rtdbAlertsRef = firebase.database().ref('liveOverlays/alerts');
+                        rtdbAlertsRef.on('value', snap => {
+                            rtdbAlertsWsAttached = true;
+                            const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            processRtdbAlertsMap(val);
+                        }, () => { rtdbAlertsWsAttached = false; });
+                    }
+                } catch (_) {
+                    rtdbAlertsWsAttached = false;
+                    rtdbCfgWsAttached = false;
+                }
+
+                // Respaldo RTDB REST independiente cuando CEF bloquea WebSocket de RTDB
+                const _directRtdbBase = localFirebaseConfig && localFirebaseConfig.databaseURL
+                    ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
+                    : '';
+                let _lastDirectRtdbCfgPoll = 0;
+                async function pollDirectRtdbFallback() {
+                    try {
+                        const nowMs = Date.now();
+                        if (_directRtdbBase && !rtdbCfgWsAttached && (nowMs - _lastDirectRtdbCfgPoll) >= 12000) {
+                            _lastDirectRtdbCfgPoll = nowMs;
+                            const rc = await fetch(`${_directRtdbBase}/liveOverlays/alertsConfig.json?t=${nowMs}`, { cache: 'no-store' });
+                            if (rc.ok) {
+                                const cd = await rc.json();
+                                if (cd && typeof cd === 'object') applyRtdbConfigUpdate(cd);
+                            }
+                        }
+                        if (_directRtdbBase && !rtdbAlertsWsAttached) {
+                            const ra = await fetch(`${_directRtdbBase}/liveOverlays/alerts.json?t=${nowMs}`, { cache: 'no-store' });
+                            if (ra.ok) {
+                                const ad = await ra.json();
+                                processRtdbAlertsMap(ad);
+                            }
+                        }
+                    } catch (_) {}
+                    setTimeout(pollDirectRtdbFallback, rtdbAlertsWsAttached ? 10000 : 2200);
+                }
+                if (_directRtdbBase) {
+                    setTimeout(pollDirectRtdbFallback, 1500);
+                }
+
                 let rtdbAlertsFailedUntilMs = 0;
                 async function tryPollAlertsRtdb(rtdbBase, nowMs) {
                     if (!rtdbBase || nowMs < rtdbAlertsFailedUntilMs) return false;
                     try {
                         const cachedCfg = readSharedAlertsCfgCache();
-                        if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= NOTIF_CFG_TTL_MS) {
+                        if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= 15000) {
                             try {
-                                const cfgRes = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+                                const cfgRes = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json?t=${nowMs}`, { cache: 'no-store' });
                                 if (cfgRes.ok) {
                                     const cfgData = await cfgRes.json();
                                     if (cfgData && typeof cfgData === 'object') {
-                                        window.overlayAlertsConfig = cfgData;
-                                        if (cfgData.likeslockOpacity !== undefined) window.likeslockOpacityOverride = cfgData.likeslockOpacity;
-                                        if (cfgData.likeslockRadius !== undefined) window.likeslockRadiusOverride = cfgData.likeslockRadius;
-                                        writeSharedAlertsCfgCache(cfgData);
+                                        applyRtdbConfigUpdate(cfgData);
                                         broadcastNotifBus({ kind: 'config', config: cfgData });
-                                        applyInitialStyles();
                                         debugHudLog('RTDB líder: config sincronizada ✓');
                                     }
                                 }
@@ -1969,7 +2066,7 @@
                             applyInitialStyles();
                         }
 
-                        const res = await fetch(`${rtdbBase}/liveOverlays/alerts.json`, { cache: 'no-store' });
+                        const res = await fetch(`${rtdbBase}/liveOverlays/alerts.json?t=${nowMs}`, { cache: 'no-store' });
                         if (!res.ok) {
                             rtdbAlertsFailedUntilMs = nowMs + 60000;
                             return false;
@@ -1978,7 +2075,7 @@
                         if (rawObj === null) {
                             if (!restInitialDone) {
                                 restInitialDone = true;
-                                initialSnapshotDone = true;
+                                rtdbAlertsInitialDone = true;
                                 debugHudLog('RTDB CONECTADO ✓ (0 lecturas Firestore · esperando 1ª alerta)');
                             }
                             return true;
@@ -1992,7 +2089,7 @@
 
                         if (!restInitialDone) {
                             restInitialDone = true;
-                            initialSnapshotDone = true;
+                            rtdbAlertsInitialDone = true;
                             docs.forEach(d => {
                                 playedNotificationIds.add(d.id);
                                 if (d.ts > maxInitialDocMs) maxInitialDocMs = d.ts;
@@ -2004,7 +2101,7 @@
                         const freshForBus = [];
                         docs.forEach(d => {
                             if (!playedNotificationIds.has(d.id)) freshForBus.push({ id: d.id, data: d.data });
-                            handleIncomingNotification(d.id, d.data);
+                            handleIncomingNotification(d.id, d.data, { fromRtdb: true });
                         });
                         if (freshForBus.length > 0) {
                             lastRestActivityMs = Date.now();

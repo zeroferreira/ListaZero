@@ -616,13 +616,13 @@
                     }
                 }
 
-                // Bus compartido con alerts_overlay.html (1 solo líder consulta Firestore REST)
+                // Lock exclusivo de welcome_overlay (separado de alerts_overlay para que nunca se bloqueen entre sí)
                 const welcomeTabId = 'wl_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
                 const welcomeProjId = (configFirebase && configFirebase.projectId) || 'zero-strom-web';
-                const W_LEADER_KEY = 'zero_fm_notif_leader_' + welcomeProjId;
+                const W_LEADER_KEY = 'zero_fm_welcome_leader_' + welcomeProjId;
                 const W_CFG_CACHE_KEY = 'zero_fm_alerts_cfg_' + welcomeProjId;
                 const W_429_KEY = 'zero_fm_rest_429_' + welcomeProjId;
-                const W_BUS_EVENT_KEY = 'zero_fm_notif_event_' + welcomeProjId;
+                const W_BUS_EVENT_KEY = 'zero_fm_welcome_event_' + welcomeProjId;
                 const W_LEADER_TTL_MS = 11000;
                 const W_CFG_TTL_MS = 180000;
                 let welcomeLastActivityMs = Date.now();
@@ -739,8 +739,8 @@
                         if (rtdbBase && nowMs >= welcomeRtdbFailedUntilMs) {
                             try {
                                 const cachedCfgRtdb = readWSharedCfg();
-                                if (!cachedCfgRtdb || (nowMs - Number(cachedCfgRtdb.ts || 0)) >= W_CFG_TTL_MS) {
-                                    const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+                                if (!cachedCfgRtdb || (nowMs - Number(cachedCfgRtdb.ts || 0)) >= 15000) {
+                                    const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json?t=${nowMs}`, { cache: 'no-store' });
                                     if (rc.ok) {
                                         const cd = await rc.json();
                                         if (cd && typeof cd === 'object') {
@@ -750,7 +750,7 @@
                                         }
                                     }
                                 }
-                                const rw = await fetch(`${rtdbBase}/liveOverlays/welcome.json`, { cache: 'no-store' });
+                                const rw = await fetch(`${rtdbBase}/liveOverlays/welcome.json?t=${nowMs}`, { cache: 'no-store' });
                                 if (rw.ok) {
                                     const rawObj = await rw.json();
                                     if (rawObj === null) {

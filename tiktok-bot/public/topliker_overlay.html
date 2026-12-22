@@ -15,6 +15,7 @@
     <!-- Firebase SDK -->
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
     <!-- Configuración compartida de Firebase -->
     <script src="firebase-config.js"></script>
 
@@ -2866,6 +2867,25 @@
                     likerRestTimer = setTimeout(pollTopLikersRest, delayMs);
                 }
 
+                // RTDB en vivo siempre activo (diseño + ranking Top Likers sin depender de caché ni Firestore)
+                try {
+                    if (typeof firebase !== 'undefined' && typeof firebase.database === 'function' && localFirebaseConfig && localFirebaseConfig.databaseURL) {
+                        firebase.database().ref('liveOverlays/alertsConfig').on('value', (snap) => {
+                            const cd = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (cd && typeof cd === 'object') {
+                                try { localStorage.setItem(LIKER_CFG_CACHE_KEY, JSON.stringify({ ts: Date.now(), cfg: cd })); } catch (_) {}
+                                settings = Object.assign(settings, cd);
+                                mapIncomingConfig(cd);
+                                updateSettings(true);
+                            }
+                        }, () => {});
+                        firebase.database().ref('liveOverlays/topLikers').on('value', (snap) => {
+                            const ld = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (ld && typeof ld === 'object') applyTopLikersData(ld);
+                        }, () => {});
+                    }
+                } catch (_) {}
+
                 let likerRtdbFailedUntilMs = 0;
                 async function pollTopLikersRest() {
                     if (likerServerSnapOk) {
@@ -2881,13 +2901,13 @@
                             ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
                             : '';
 
-                        // 1) Intentar RTDB primero (0 cuota Firestore)
+                        // 1) Intentar RTDB primero (0 cuota Firestore + cache-buster ?t=)
                         if (rtdbBase && nowMs >= likerRtdbFailedUntilMs) {
                             try {
                                 let sharedCfgRtdb = null;
                                 try { sharedCfgRtdb = JSON.parse(localStorage.getItem(LIKER_CFG_CACHE_KEY) || 'null'); } catch (_) {}
-                                if (!sharedCfgRtdb || (nowMs - Number(sharedCfgRtdb.ts || 0)) >= 180000) {
-                                    const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+                                if (!sharedCfgRtdb || (nowMs - Number(sharedCfgRtdb.ts || 0)) >= 15000) {
+                                    const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json?t=${nowMs}`, { cache: 'no-store' });
                                     if (rc.ok) {
                                         const cd = await rc.json();
                                         if (cd && typeof cd === 'object') {
@@ -2899,7 +2919,7 @@
                                         }
                                     }
                                 }
-                                const rl = await fetch(`${rtdbBase}/liveOverlays/topLikers.json`, { cache: 'no-store' });
+                                const rl = await fetch(`${rtdbBase}/liveOverlays/topLikers.json?t=${nowMs}`, { cache: 'no-store' });
                                 if (rl.ok) {
                                     const ld = await rl.json();
                                     if (ld && typeof ld === 'object') {

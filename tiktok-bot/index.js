@@ -101,6 +101,121 @@ function extractRawV2UserMeta(rawUser) {
 }
 
 class WebcastPushConnection extends _BaseWebcastPushConnection {
+    async fetchRoomId(uniqueId) {
+        const targetUid = String(uniqueId || this.uniqueId || '').replace(/^@+/, '').trim();
+        let primaryErr = null;
+        try {
+            return await super.fetchRoomId(targetUid);
+        } catch (err) {
+            primaryErr = err;
+        }
+
+        // Fallback 1: si ya tenemos un roomId conocido (manual o del live activo en reconexión), validar que siga LIVE
+        const candidateRoomId = String((this.options && this.options._fallbackRoomId) || '').trim();
+        if (/^\d{10,24}$/.test(candidateRoomId)) {
+            try {
+                const prevRoomId = this.clientParams.room_id;
+                this.clientParams.room_id = candidateRoomId;
+                const info = await this.fetchRoomInfo();
+                const status = Number(info && info.data && info.data.status);
+                if (status && status !== 4) {
+                    console.log(`♻️ [TikTok Fallback] Reutilizando Room ID activo (${candidateRoomId}) tras bloqueo temporal de SIGI_STATE.`);
+                    return candidateRoomId;
+                }
+                this.clientParams.room_id = prevRoomId || '';
+            } catch (_) {
+                try { this.clientParams.room_id = ''; } catch (__) {}
+            }
+        }
+
+        // Fallback 2: consulta alterna con UA rotado + cookie limpia + extracción flexible (SIGI_STATE / __UNIVERSAL_DATA_FOR_REHYDRATION__ / regex)
+        const fallbackUAs = [
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0'
+        ];
+        const ua = fallbackUAs[Math.floor(Math.random() * fallbackUAs.length)];
+        const freshDeviceId = String(Math.floor(7000000000000000000 + Math.random() * 900000000000000000));
+        const cookieParts = ['tt-target-idc=useast1a'];
+        if (this.options && this.options.sessionId && this.options.ttTargetIdc) {
+            cookieParts.length = 0;
+            cookieParts.push(`sessionid=${this.options.sessionId}`);
+            cookieParts.push(`tt-target-idc=${this.options.ttTargetIdc}`);
+        }
+        const commonHeaders = {
+            'User-Agent': ua,
+            'Referer': 'https://www.tiktok.com/',
+            'Origin': 'https://www.tiktok.com',
+            'Accept-Language': 'es-MX,es;q=0.9,en-US;q=0.8,en;q=0.7',
+            'Cookie': cookieParts.join('; ')
+        };
+
+        try {
+            const apiRes = await axios.get('https://www.tiktok.com/api-live/user/room/', {
+                timeout: 10000,
+                params: {
+                    aid: 1988,
+                    app_language: 'es',
+                    app_name: 'tiktok_web',
+                    device_platform: 'web_pc',
+                    device_id: freshDeviceId,
+                    uniqueId: targetUid,
+                    sourceType: '54'
+                },
+                headers: { ...commonHeaders, 'Accept': 'application/json, text/plain, */*' },
+                validateStatus: () => true
+            });
+            const apiRoomId = apiRes && apiRes.data && apiRes.data.data && apiRes.data.data.user && apiRes.data.data.user.roomId;
+            if (apiRoomId && /^\d{10,24}$/.test(String(apiRoomId))) {
+                console.log(`✅ [TikTok Fallback] Room ID resuelto por API alterna (device_id fresco): ${apiRoomId}`);
+                return String(apiRoomId);
+            }
+        } catch (_) {}
+
+        try {
+            const htmlRes = await axios.get(`https://www.tiktok.com/@${encodeURIComponent(targetUid)}/live`, {
+                timeout: 10000,
+                responseType: 'text',
+                headers: { ...commonHeaders, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
+                validateStatus: () => true
+            });
+            const html = String((htmlRes && htmlRes.data) || '');
+            if (html.length > 5000) {
+                const sigiMatch = html.match(/<script[^>]+id=["']SIGI_STATE["'][^>]*>([\s\S]*?)<\/script>/i);
+                if (sigiMatch && sigiMatch[1]) {
+                    try {
+                        const parsed = JSON.parse(sigiMatch[1]);
+                        const rid = parsed?.LiveRoom?.liveRoomUserInfo?.user?.roomId || parsed?.LiveRoom?.liveRoomUserInfo?.liveRoom?.roomId;
+                        if (rid && /^\d{10,24}$/.test(String(rid))) {
+                            console.log(`✅ [TikTok Fallback] Room ID extraído de SIGI_STATE flexible: ${rid}`);
+                            return String(rid);
+                        }
+                    } catch (_) {}
+                }
+                const uniMatch = html.match(/<script[^>]+id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i);
+                if (uniMatch && uniMatch[1]) {
+                    try {
+                        const parsed = JSON.parse(uniMatch[1]);
+                        const scope = parsed && parsed.__DEFAULT_SCOPE__;
+                        const rid = scope?.['webapp.live-detail']?.liveRoom?.roomId
+                            || scope?.['webapp.user-detail']?.userInfo?.user?.roomId;
+                        if (rid && /^\d{10,24}$/.test(String(rid))) {
+                            console.log(`✅ [TikTok Fallback] Room ID extraído de __UNIVERSAL_DATA_FOR_REHYDRATION__: ${rid}`);
+                            return String(rid);
+                        }
+                    } catch (_) {}
+                }
+                const looseRoomMatch = html.match(/"liveRoomUserInfo"[\s\S]{0,1500}?"roomId"\s*:\s*"(\d{10,24})"/);
+                if (looseRoomMatch && looseRoomMatch[1]) {
+                    console.log(`✅ [TikTok Fallback] Room ID extraído del HTML alterno: ${looseRoomMatch[1]}`);
+                    return looseRoomMatch[1];
+                }
+            }
+        } catch (_) {}
+
+        throw primaryErr;
+    }
+
     async processProtoMessageFetchResult(fetchResult) {
         const subMessages = [];
         try {
@@ -274,7 +389,7 @@ const {
     runTransaction: runTransactionFn
 } = require('firebase/firestore');
 
-const { getDatabase, ref, set: rtdbSet, update: rtdbUpdate, remove: rtdbRemove } = require('firebase/database');
+const { getDatabase, ref, get: rtdbGet, set: rtdbSet, update: rtdbUpdate, remove: rtdbRemove } = require('firebase/database');
 
 let rtdb; // Instancia global de Realtime Database
 let economyDb = null; // Instancia de cartera compartida (siempre zero-strom-web para que Música y Juegos compartan puntos)
@@ -544,6 +659,21 @@ async function seedOverlaysToRtdbOnBoot() {
             } catch (_) {}
         }));
         publishMysteryCardToRtdb();
+        // Podar alertas viejas acumuladas en liveOverlays/alerts para mantener JSON liviano (<5 KB) en TikTok Live Studio
+        try {
+            const alertsSnap = await rtdbGet(ref(rtdb, 'liveOverlays/alerts'));
+            const alertsVal = alertsSnap && alertsSnap.exists() ? alertsSnap.val() : null;
+            if (alertsVal && typeof alertsVal === 'object') {
+                const entries = Object.entries(alertsVal)
+                    .map(([k, v]) => ({ k, ts: Number(v && v.ts) || Date.parse((v && v.timestamp) || '') || 0 }))
+                    .sort((a, b) => a.ts - b.ts);
+                if (entries.length > 20) {
+                    const toDelete = entries.slice(0, entries.length - 15);
+                    await Promise.all(toDelete.map(item => rtdbRemove(ref(rtdb, `liveOverlays/alerts/${item.k}`)).catch(() => {})));
+                    console.log(`🧹 [RTDB Overlays] Podadas ${toDelete.length} alertas antiguas de liveOverlays/alerts (conservadas 15 recientes).`);
+                }
+            }
+        } catch (_) {}
         console.log('⚡ [RTDB Overlays] Estado inicial y diseños sincronizados a Realtime Database.');
     } catch (_) {}
 }
@@ -2322,6 +2452,8 @@ let ciderSocket;
 let tiktokWebsocketUpgradeEnabled = true;
 let tiktokConnectionOptions = null;
 let bypassInvalidEulerKey = false;
+let consecutiveTikTokBlockErrors = 0;
+let consecutiveOfflineErrors = 0;
 let badgeRefreshInterval = null;
 let likeFlushInterval = null;
 let unsubOverlayConfig = null;
@@ -2398,6 +2530,18 @@ function buildTikTokConnectionOptions() {
         console.warn('⚠️ No se pudo configurar SignConfig:', e.message);
     }
 
+    const rotatedUserAgents = [
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0'
+    ];
+    const pickedUA = rotatedUserAgents[Math.floor(Math.random() * rotatedUserAgents.length)];
+    let fallbackRoomId = '';
+    try {
+        fallbackRoomId = String(config.manualRoomId || (typeof activeLiveRoomId !== 'undefined' && activeLiveRoomId) || '').trim();
+    } catch (_) {}
+
     const opts = {
         processInitialData: false,
         enableExtendedGiftInfo: true,
@@ -2405,15 +2549,14 @@ function buildTikTokConnectionOptions() {
         disableEulerFallbacks: true,
         requestPollingIntervalMs: 5000,
         signApiKey: usableEulerKey || null,
-        clientParams: {
+        _fallbackRoomId: fallbackRoomId || null,
+        webClientHeaders: {
+            'User-Agent': pickedUA,
+            'Accept-Language': 'es-MX,es;q=0.9,en-US;q=0.8,en;q=0.7'
+        },
+        webClientParams: {
             app_language: 'es-ES',
-            device_platform: 'web',
-            aid: 1988,
-            version_code: '180800',
-            browser_language: 'es-ES',
-            browser_platform: 'Win32',
-            browser_name: 'Mozilla',
-            browser_version: '5.0 (Windows NT 10.0; Win32; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+            browser_language: 'es-MX'
         }
     };
 
@@ -4163,6 +4306,8 @@ function startBot() {
                 retryTimeoutId = null;
             }
             isRetrying = false;
+            consecutiveTikTokBlockErrors = 0;
+            consecutiveOfflineErrors = 0;
 
             if (tiktokLiveConnection) {
                 console.log("🔄 Reiniciando conexión para usar la nueva sesión...");
@@ -4217,6 +4362,8 @@ function startBot() {
                 retryTimeoutId = null;
             }
             isRetrying = false;
+            consecutiveTikTokBlockErrors = 0;
+            consecutiveOfflineErrors = 0;
 
             cleanupTikTokConnection();
             
@@ -4243,6 +4390,8 @@ function startBot() {
                 retryTimeoutId = null;
             }
             isRetrying = false;
+            consecutiveTikTokBlockErrors = 0;
+            consecutiveOfflineErrors = 0;
             cleanupTikTokConnection();
             stopLiveHeartbeat();
             updateLiveStatus(false);
@@ -10544,6 +10693,8 @@ async function connectToLive() {
             console.log(`✅ Conectado al Live de ${state.roomId}!`);
             isConnecting = false;
             isRetrying = false;
+            consecutiveTikTokBlockErrors = 0;
+            consecutiveOfflineErrors = 0;
             lastConnectionError = '';
         })
         .catch(err => {
@@ -10587,27 +10738,64 @@ async function connectToLive() {
                 return;
             }
 
-            if (msgLower.includes('too many connections') || msgLower.includes('rate limit') || msgLower.includes('429')) {
-                const errMsg = '⏳ Límite temporal de conexiones en Euler Stream (429). Reintentando automáticamente... (puedes configurar una API Key gratuita válida de eulerstream.com en Configuración).';
+            const isTikTokBlockError = (
+                msgLower.includes('sigi_state') ||
+                msgLower.includes('blocked by tiktok') ||
+                msgLower.includes('captcha') ||
+                msgLower.includes('invalid response from api: ""') ||
+                msgLower.includes('failed to retrieve room id from all sources')
+            );
+            const isOfflineError = (
+                !isTikTokBlockError && (
+                    msgLower.includes("isn't online") ||
+                    msgLower.includes('offline') ||
+                    msgLower.includes('not found') ||
+                    msgLower.includes('no live')
+                )
+            );
+
+            let retryDelayMs = 15000;
+
+            if (isTikTokBlockError) {
+                consecutiveTikTokBlockErrors++;
+                consecutiveOfflineErrors = 0;
+                const blockBackoffs = [25000, 45000, 90000, 150000, 180000];
+                retryDelayMs = blockBackoffs[Math.min(consecutiveTikTokBlockErrors - 1, blockBackoffs.length - 1)];
+                const waitSec = Math.round(retryDelayMs / 1000);
+                const errMsg = `🛡️ TikTok bloqueó temporalmente la lectura de sala (SIGI_STATE / anti-bot). Pausando ${waitSec}s para desbloquear tu IP y reintentar automáticamente. Tip: si persiste, agrega las cookies "sessionId" + "tt-target-idc" en Configuración o reinicia tu router/Wi-Fi.`;
+                lastConnectionError = errMsg;
+                console.warn(errMsg, 'Detalle:', msg);
+            } else if (msgLower.includes('too many connections') || msgLower.includes('rate limit') || msgLower.includes('429')) {
+                consecutiveTikTokBlockErrors++;
+                retryDelayMs = Math.min(120000, 30000 * consecutiveTikTokBlockErrors);
+                const errMsg = `⏳ Límite temporal de conexiones en Euler Stream (429). Reintentando en ${Math.round(retryDelayMs / 1000)}s...`;
                 lastConnectionError = errMsg;
                 console.warn(errMsg, 'Detalle:', msg);
             } else if (msg.includes('Unexpected server response: 200') || msg.includes('400')) {
+                consecutiveTikTokBlockErrors = 0;
+                retryDelayMs = 20000;
                 const errMsg = '❌ Error 400/200: TikTok rechazó la conexión. Puede que no estés en LIVE o que TikTok detecte actividad inusual. Verifica que tu sesión esté activa.';
                 lastConnectionError = errMsg;
                 console.error(errMsg);
-            } else if (msgLower.includes('isn\'t online') || msgLower.includes('offline') || msgLower.includes('live') || msgLower.includes('not found') || msgLower.includes('no live')) {
+            } else if (isOfflineError) {
+                consecutiveTikTokBlockErrors = 0;
+                consecutiveOfflineErrors++;
+                retryDelayMs = consecutiveOfflineErrors > 5 ? 30000 : 20000;
                 const errMsg = `❌ No se encontró live activo para @${TIKTOK_USERNAME}. Asegúrate de estar en live antes de conectar.`;
                 lastConnectionError = errMsg;
                 console.warn(errMsg);
             } else {
+                consecutiveTikTokBlockErrors = 0;
+                retryDelayMs = 15000;
                 lastConnectionError = `❌ Error al conectar: ${msg}`;
                 console.error('❌ Error al conectar:', msg);
             }
 
             if (!manualDisconnect) {
-                console.log('🔄 Reintentando en 10 segundos...');
+                const retrySec = Math.round(retryDelayMs / 1000);
+                console.log(`🔄 Reintentando en ${retrySec} segundos...`);
                 isRetrying = true;
-                retryTimeoutEnd = Date.now() + 10000;
+                retryTimeoutEnd = Date.now() + retryDelayMs;
                 if (retryTimeoutId) clearTimeout(retryTimeoutId);
                 retryTimeoutId = setTimeout(() => {
                     if (manualDisconnect) {
@@ -10620,7 +10808,7 @@ async function connectToLive() {
                     tiktokLiveConnection = new WebcastPushConnection(TIKTOK_USERNAME, tiktokConnectionOptions);
                     setupListeners();
                     connectToLive();
-                }, 10000);
+                }, retryDelayMs);
             } else {
                 isRetrying = false;
                 console.log('⏹️ Desconexión manual activa. No se reintentará conexión.');
