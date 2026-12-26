@@ -107,11 +107,11 @@
       /* En OBS/Windows (PCs de transmisión con "Efectos de animación" desactivados),
          no bloquear las animaciones del overlay de transmisión para evitar congelamientos. */
 
-      /* Modo seguro para GPU en OBS Studio CEF (Windows): evita que repaints de
-         conic-gradient animado + blur extremo congelen el Browser Source */
+      /* Modo seguro para GPU en OBS Studio / TikTok Live Studio CEF (Windows):
+         sin backdrop-filter ni conic-gradient animado para 60 FPS reales sin trabarse */
       body.obs-browser #ad-banner-inner {
-        backdrop-filter: blur(12px) saturate(150%);
-        -webkit-backdrop-filter: blur(12px) saturate(150%);
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
       }
       body.obs-browser #widget-stage[data-banner-style="kinetic-glass"] #ad-banner-inner,
       body.obs-browser #widget-stage[data-banner-style="neon-capsule"] #ad-banner-inner,
@@ -2717,10 +2717,12 @@
     }
 
     /* ═══════════════════════════════════════════════════════════════════
-       MODO 15: ISLA DINÁMICA (iPhone Liquid Metaball + Spring 60 FPS GPU)
-       Activa solo cuando data-banner-style="dynamic-island"
+       MODO 15: ISLA DINÁMICA (Pure GPU Compositor 60 FPS — TikTok Studio + OBS)
+       Sin SVG feGaussianBlur ni loops rAF de layout -> cero trabas en CEF
     ═══════════════════════════════════════════════════════════════════ */
     #di-stage {
+      --di-ease: cubic-bezier(0.22, 1.24, 0.36, 1);
+      --di-dur: 0.52s;
       display: none;
       position: relative;
       width: 100%;
@@ -2730,6 +2732,15 @@
       overflow: visible;
       pointer-events: none;
       user-select: none;
+    }
+
+    #di-stage[data-spring="snappy"] {
+      --di-ease: cubic-bezier(0.2, 1.08, 0.3, 1);
+      --di-dur: 0.34s;
+    }
+    #di-stage[data-spring="bouncy"] {
+      --di-ease: cubic-bezier(0.24, 1.42, 0.34, 1);
+      --di-dur: 0.62s;
     }
 
     #widget-stage[data-banner-style="dynamic-island"] #ad-banner,
@@ -2767,34 +2778,33 @@
       will-change: transform, opacity;
       opacity: 0;
       transform-origin: center center;
+      transition: transform var(--di-dur) var(--di-ease), opacity 0.34s ease;
     }
 
-    /* Capa líquida SVG Metaball: activa SOLO durante transiciones (0% GPU en reposo) */
-    .di-goo-layer {
-      position: absolute;
-      inset: -18px -28px;
-      filter: none;
-      opacity: 0;
-      pointer-events: none;
-      transform: translateZ(0);
-    }
-
-    .di-goo-layer.is-active {
-      opacity: 1;
-      filter: url(#zero-island-goo);
-      -webkit-filter: url(#zero-island-goo);
-    }
-
-    .di-goo-pill {
+    /* Puente líquido 100% GPU (pinch-off elástico al separar/unir satélites sin SVG blur) */
+    .di-liquid-bridge {
       position: absolute;
       top: 50%;
       left: 50%;
-      background: #06060c;
-      will-change: transform;
+      width: 34px;
+      height: 26px;
+      border-radius: 14px;
+      background: #07070e;
+      opacity: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
       transform-origin: center center;
     }
+    .di-liquid-bridge.snap {
+      animation: diBridgeSnap 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes diBridgeSnap {
+      0%   { opacity: 0.95; transform: translate3d(calc(-50% + var(--bx, 0px)), -50%, 0) scale3d(0.6, 1.05, 1); }
+      45%  { opacity: 0.92; transform: translate3d(calc(-50% + var(--bx, 0px)), -50%, 0) scale3d(1.35, 0.45, 1); }
+      100% { opacity: 0;    transform: translate3d(calc(-50% + var(--bx, 0px)), -50%, 0) scale3d(1.65, 0.08, 1); }
+    }
 
-    /* Capa cristalina nítida (texto y bordes a resolución nativa Retina) */
+    /* Capa cristalina nítida (100% compositor GPU) */
     .di-shell {
       position: absolute;
       top: 50%;
@@ -2812,7 +2822,23 @@
         inset 0 -1px 0 rgba(255, 255, 255, 0.06);
       will-change: transform, opacity;
       transform-origin: center center;
-      background: rgba(7, 7, 14, 0.94);
+      background: rgba(7, 7, 14, 0.95);
+      transition:
+        transform var(--di-dur) var(--di-ease),
+        width var(--di-dur) var(--di-ease),
+        height var(--di-dur) var(--di-ease),
+        border-radius 0.42s ease,
+        opacity 0.26s ease,
+        border-color 0.3s ease;
+    }
+
+    .di-shell.di-pulse-elastic {
+      animation: diCenterElastic 0.38s cubic-bezier(0.22, 1.35, 0.36, 1);
+    }
+    @keyframes diCenterElastic {
+      0%   { filter: brightness(1); }
+      35%  { filter: brightness(1.12); }
+      100% { filter: brightness(1); }
     }
 
     .di-shell::after {
@@ -2841,12 +2867,36 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.22, 1.2, 0.36, 1);
+      transition: opacity 0.18s ease, transform 0.28s cubic-bezier(0.22, 1.2, 0.36, 1);
     }
 
     .di-inner.di-morph-out {
       opacity: 0;
-      transform: scale3d(0.88, 0.88, 1);
+      transform: scale3d(0.9, 0.9, 1);
+    }
+
+    /* Marquee GPU fluido dentro de la isla central para anuncios largos */
+    .di-marquee-wrap {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      position: relative;
+      -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+      mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+    }
+    .di-marquee-track {
+      display: inline-block;
+      white-space: nowrap;
+      will-change: transform;
+      padding-left: 4px;
+      padding-right: 12px;
+    }
+    .di-marquee-track.is-scrolling {
+      animation: diMarqueePan var(--di-mq-dur, 8s) linear infinite;
+    }
+    @keyframes diMarqueePan {
+      0%, 12%  { transform: translate3d(0, 0, 0); }
+      88%, 100%{ transform: translate3d(var(--di-mq-dx, -120px), 0, 0); }
     }
 
     .di-row {
@@ -2974,10 +3024,13 @@
     }
 
     .di-goal-fill {
+      width: 100%;
       height: 100%;
       border-radius: 999px;
+      transform-origin: left center;
       background: linear-gradient(90deg, #f43f5e, #fbbf24);
-      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+      transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .di-slot-row {
@@ -3195,20 +3248,7 @@
       </div>
     </div>
 
-    <!-- MODO 15: ISLA DINÁMICA (iPhone Liquid Metaball + Spring 60 FPS) -->
-    <svg width="0" height="0" style="position:absolute; pointer-events:none;" aria-hidden="true">
-      <defs>
-        <filter id="zero-island-goo" x="-20%" y="-40%" width="140%" height="180%" color-interpolation-filters="sRGB">
-          <feGaussianBlur in="SourceGraphic" stdDeviation="7.5" result="blur" />
-          <feColorMatrix in="blur" mode="matrix"
-            values="1 0 0 0 0
-                    0 1 0 0 0
-                    0 0 1 0 0
-                    0 0 0 24 -10" result="goo" />
-          <feComposite in="SourceGraphic" in2="goo" operator="atop" />
-        </filter>
-      </defs>
-    </svg>
+    <!-- MODO 15: ISLA DINÁMICA (Pure GPU Compositor 60 FPS — OBS & TikTok Live Studio) -->
     <div id="di-stage" role="status" aria-live="polite">
       <div id="di-canvas">
         <div class="di-aura-layer">
@@ -3216,12 +3256,9 @@
           <div id="di-aura-center" class="di-aura-blob"></div>
           <div id="di-aura-right" class="di-aura-blob"></div>
         </div>
-        <div class="di-goo-layer">
-          <div id="di-goo-left" class="di-goo-pill"></div>
-          <div id="di-goo-center" class="di-goo-pill"></div>
-          <div id="di-goo-right" class="di-goo-pill"></div>
-        </div>
         <div class="di-content-layer">
+          <div id="di-bridge-left" class="di-liquid-bridge" aria-hidden="true"></div>
+          <div id="di-bridge-right" class="di-liquid-bridge" aria-hidden="true"></div>
           <div id="di-shell-left" class="di-shell"><div id="di-inner-left" class="di-inner"></div></div>
           <div id="di-shell-center" class="di-shell"><div id="di-inner-center" class="di-inner"></div></div>
           <div id="di-shell-right" class="di-shell"><div id="di-inner-right" class="di-inner"></div></div>
@@ -3969,10 +4006,13 @@
       let renderRafId = null;
       let renderFallbackTimer = null;
 
-      // Detectar OBS Studio / CEF en Windows para aplicar alivio GPU y recuperación de escenas
+      // Detectar OBS Studio / TikTok Live Studio / CEF para aplicar alivio GPU y 60 FPS fluidos
       const isObsBrowser = Boolean(
-        typeof window !== 'undefined' &&
-        (window.obsstudio || /OBS|CEF/i.test(navigator.userAgent || ''))
+        typeof window !== 'undefined' && (
+          window.obsstudio ||
+          /OBS|CEF|TikTok|Electron/i.test(navigator.userAgent || '') ||
+          /bot-overlays\.vercel\.app$/i.test(String(window.location && window.location.hostname || ''))
+        )
       );
       if (isObsBrowser) {
         document.body.classList.add('obs-browser');
@@ -3986,6 +4026,13 @@
 
       // restartMode: 'none' (solo refresca DOM/métricas), 'flow' (reinicia pista sin ocultar el cartel), 'entry' (reproduce Fade In)
       function renderCurrentAnnouncement(restartMode = 'entry') {
+        if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') {
+          if (cycleTimer) { clearTimeout(cycleTimer); cycleTimer = null; }
+          if (phaseInCleanupTimer) { clearTimeout(phaseInCleanupTimer); phaseInCleanupTimer = null; }
+          if (renderRafId) { cancelAnimationFrame(renderRafId); renderRafId = null; }
+          if (renderFallbackTimer) { clearTimeout(renderFallbackTimer); renderFallbackTimer = null; }
+          return;
+        }
         const mode = restartMode === true ? 'entry' : (restartMode === false ? 'none' : restartMode);
         const items = getNormalizedItems();
 
@@ -4093,6 +4140,7 @@
           clearTimeout(phaseInCleanupTimer);
           phaseInCleanupTimer = null;
         }
+        if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') return;
 
         const flowMode = FLOW_MODES.includes(currentConfig.adsWidgetFlowMode)
           ? currentConfig.adsWidgetFlowMode
@@ -4891,6 +4939,7 @@
             if (data[k] !== undefined) relevant[k] = data[k];
           });
           if (BANNER_STYLES.includes(uStyle)) relevant.adsWidgetBannerStyle = uStyle;
+          if (uIsland === '1' || uIsland === 'true' || uIsland === 'on') relevant.adsWidgetBannerStyle = 'dynamic-island';
           if (FLOW_MODES.includes(uFlow)) relevant.adsWidgetFlowMode = uFlow;
           if (LETTER_ANIMS.includes(uLetter)) relevant.adsWidgetLetterAnim = uLetter;
           if (uFadeFlag === '0' || uFadeFlag === 'off' || uFadeFlag === 'false' || uFadeFlag === 'none') {
@@ -6173,54 +6222,33 @@
       };
 
       // ═══════════════════════════════════════════════════════════════
-      // MOTOR ISLA DINÁMICA (iPhone Liquid Metaball + Spring 60 FPS GPU)
+      // MOTOR ISLA DINÁMICA (Pure GPU Compositor 60 FPS — Cero trabas en TikTok Studio)
       // ═══════════════════════════════════════════════════════════════
-      const DI_SPRING_PRESETS = {
-        apple:  { kPos: 290, dPos: 23, kSize: 320, dSize: 25 },
-        snappy: { kPos: 440, dPos: 32, kSize: 470, dSize: 34 },
-        bouncy: { kPos: 255, dPos: 17, kSize: 280, dSize: 18 }
-      };
-
+      const diStageEl = document.getElementById('di-stage');
       const diCanvasEl = document.getElementById('di-canvas');
-      const diGooLayerEl = document.querySelector('#di-stage .di-goo-layer');
+      const diBridgeLeftEl = document.getElementById('di-bridge-left');
+      const diBridgeRightEl = document.getElementById('di-bridge-right');
       let diLastPollSig = '';
-      function diMakeSpring(v, k, d) { return { val: v, vel: 0, target: v, k, d }; }
-      function diStepSpring(s, dt) {
-        const steps = dt > 0.008 ? 2 : 1;
-        const h = dt / steps;
-        for (let i = 0; i < steps; i++) {
-          const f = -s.k * (s.val - s.target) - s.d * s.vel;
-          s.vel += f * h;
-          s.val += s.vel * h;
-        }
-        return s.val;
-      }
-      function diCreateRig(slot, w, h) {
+
+      function diCreateRig(slot) {
         return {
           slot,
-          goo: document.getElementById('di-goo-' + slot),
           shell: document.getElementById('di-shell-' + slot),
           inner: document.getElementById('di-inner-' + slot),
           aura: document.getElementById('di-aura-' + slot),
-          x: diMakeSpring(0, 290, 23),
-          w: diMakeSpring(w, 320, 25),
-          h: diMakeSpring(h, 320, 25),
-          r: diMakeSpring(h / 2, 310, 25),
-          op: diMakeSpring(slot === 'center' ? 1 : 0, 260, 26),
+          active: slot === 'center',
           contentKey: '',
-          borderColor: 'rgba(168, 85, 247, 0.6)',
-          auraColor: 'rgba(168, 85, 247, 0.42)'
+          _lastBorder: '',
+          _lastAura: ''
         };
       }
 
       const diRigs = {
-        left:   diCreateRig('left', 34, 34),
-        center: diCreateRig('center', 370, 48),
-        right:  diCreateRig('right', 34, 34)
+        left:   diCreateRig('left'),
+        center: diCreateRig('center'),
+        right:  diCreateRig('right')
       };
 
-      let diRafId = null;
-      let diLastTs = 0;
       let diPollTimer = null;
       let diClockTimer = null;
       let diAdTimer = null;
@@ -6239,7 +6267,8 @@
       let diLiveNowPlaying = null;
       let diAutoDemoTimer = null;
       let diAutoDemoIdx = 0;
-      let diPrevSatCount = 0;
+      let diPrevLeftActive = false;
+      let diPrevRightActive = false;
 
       function diEsc(s) {
         return String(s == null ? '' : s)
@@ -6270,14 +6299,24 @@
         return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
       }
 
+      function diMeasureMarquee(container) {
+        if (!container) return;
+        const wrap = container.querySelector('.di-marquee-wrap');
+        const track = container.querySelector('.di-marquee-track');
+        if (!wrap || !track) return;
+        track.classList.remove('is-scrolling');
+        const overflow = track.scrollWidth - wrap.clientWidth;
+        if (overflow > 12) {
+          const dur = Math.max(5.5, Math.min(18, (overflow + 140) / 48));
+          track.style.setProperty('--di-mq-dx', `-${Math.ceil(overflow + 14)}px`);
+          track.style.setProperty('--di-mq-dur', `${dur.toFixed(1)}s`);
+          track.classList.add('is-scrolling');
+        }
+      }
+
       function diSwapInner(rig, key, html) {
         if (!rig || !rig.inner) return;
         if (rig.contentKey === key) {
-          // Si la clave de layout no cambió pero hay texto dinámico (reloj/meta), actualizar sin parpadear
-          if (html && rig.inner.dataset.lastHtml !== html) {
-            rig.inner.innerHTML = html;
-            rig.inner.dataset.lastHtml = html;
-          }
           return;
         }
         rig.contentKey = key || '';
@@ -6286,7 +6325,6 @@
           setTimeout(() => {
             if (rig.contentKey === '') {
               rig.inner.innerHTML = '';
-              rig.inner.dataset.lastHtml = '';
             }
           }, 140);
           return;
@@ -6295,9 +6333,11 @@
         setTimeout(() => {
           if (rig.contentKey !== key) return;
           rig.inner.innerHTML = html;
-          rig.inner.dataset.lastHtml = html;
-          requestAnimationFrame(() => rig.inner.classList.remove('di-morph-out'));
-        }, 85);
+          requestAnimationFrame(() => {
+            rig.inner.classList.remove('di-morph-out');
+            diMeasureMarquee(rig.inner);
+          });
+        }, 70);
       }
 
       function diFitCanvas() {
@@ -6309,116 +6349,15 @@
         diCanvasEl.style.transform = `scale(${finalScale.toFixed(3)})`;
       }
 
-      function diApplySpringPreset() {
-        const presetKey = String(currentConfig.adsWidgetDiSpring || 'apple');
-        const p = DI_SPRING_PRESETS[presetKey] || DI_SPRING_PRESETS.apple;
-        ['left', 'center', 'right'].forEach(slot => {
-          const rig = diRigs[slot];
-          rig.x.k = p.kPos; rig.x.d = p.dPos;
-          rig.w.k = p.kSize; rig.w.d = p.dSize;
-          rig.h.k = p.kSize; rig.h.d = p.dSize;
-        });
+      function diFireLiquidBridge(bridgeEl, bridgeX) {
+        if (!bridgeEl) return;
+        bridgeEl.style.setProperty('--bx', `${bridgeX.toFixed(1)}px`);
+        bridgeEl.classList.remove('snap');
+        void bridgeEl.offsetWidth;
+        bridgeEl.classList.add('snap');
       }
 
-      function diWakeRaf() {
-        if (diRafId || currentConfig.adsWidgetBannerStyle !== 'dynamic-island') return;
-        if (diGooLayerEl) diGooLayerEl.classList.add('is-active');
-        diLastTs = performance.now();
-        diRafId = requestAnimationFrame(diTick);
-      }
-
-      function diTick(now) {
-        if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island') {
-          if (diGooLayerEl) diGooLayerEl.classList.remove('is-active');
-          diRafId = null;
-          return;
-        }
-        const dt = Math.min(0.04, Math.max(0.001, (now - diLastTs) / 1000));
-        diLastTs = now;
-        let moving = false;
-
-        ['left', 'center', 'right'].forEach(slot => {
-          const rig = diRigs[slot];
-          const x = diStepSpring(rig.x, dt);
-          const w = Math.max(26, diStepSpring(rig.w, dt));
-          const h = Math.max(26, diStepSpring(rig.h, dt));
-          const r = Math.max(13, diStepSpring(rig.r, dt));
-          const op = Math.max(0, Math.min(1, diStepSpring(rig.op, dt)));
-
-          if (
-            Math.abs(rig.x.val - rig.x.target) > 0.2 || Math.abs(rig.x.vel) > 0.6 ||
-            Math.abs(rig.w.val - rig.w.target) > 0.2 || Math.abs(rig.w.vel) > 0.6 ||
-            Math.abs(rig.h.val - rig.h.target) > 0.2 || Math.abs(rig.h.vel) > 0.6 ||
-            Math.abs(rig.op.val - rig.op.target) > 0.006 || Math.abs(rig.op.vel) > 0.025
-          ) {
-            moving = true;
-          }
-
-          const stretchX = 1 + Math.min(0.075, Math.abs(rig.x.vel) * 0.00011);
-          const stretchY = 1 / Math.sqrt(stretchX);
-          const tf = `translate3d(calc(-50% + ${x.toFixed(1)}px), -50%, 0) scale3d(${stretchX.toFixed(4)}, ${stretchY.toFixed(4)}, 1)`;
-
-          if (rig.goo) {
-            rig.goo.style.width = `${w.toFixed(1)}px`;
-            rig.goo.style.height = `${h.toFixed(1)}px`;
-            rig.goo.style.borderRadius = `${r.toFixed(1)}px`;
-            rig.goo.style.transform = tf;
-            rig.goo.style.opacity = op > 0.04 ? '1' : '0';
-          }
-          if (rig.shell) {
-            rig.shell.style.width = `${w.toFixed(1)}px`;
-            rig.shell.style.height = `${h.toFixed(1)}px`;
-            rig.shell.style.borderRadius = `${r.toFixed(1)}px`;
-            rig.shell.style.transform = tf;
-            rig.shell.style.opacity = op.toFixed(3);
-            if (rig._lastBorder !== rig.borderColor) {
-              rig.shell.style.borderColor = rig.borderColor;
-              rig._lastBorder = rig.borderColor;
-            }
-          }
-          if (rig.aura) {
-            const sx = (w * 1.18) / 240;
-            const sy = (h * 1.45) / 92;
-            if (rig._lastAura !== rig.auraColor) {
-              rig.aura.style.background = `radial-gradient(ellipse at center, ${rig.auraColor} 0%, transparent 72%)`;
-              rig._lastAura = rig.auraColor;
-            }
-            rig.aura.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), -50%, 0) scale3d(${sx.toFixed(3)}, ${sy.toFixed(3)}, 1)`;
-            rig.aura.style.opacity = (op * 0.62).toFixed(3);
-          }
-        });
-
-        if (moving) {
-          diRafId = requestAnimationFrame(diTick);
-        } else {
-          // Desactivar filtro SVG metaball al asentarse -> 0% GPU en reposo
-          if (diGooLayerEl) diGooLayerEl.classList.remove('is-active');
-          diRafId = null;
-        }
-      }
-
-      function diBuildTimerSat() {
-        if (currentConfig.adsWidgetDiShowTimer === false || !diLiveTimerState) return null;
-        const st = diLiveTimerState;
-        const rem = st.state === 'running' && st.endsAt
-          ? Math.max(0, Number(st.endsAt) - Date.now())
-          : (st.state === 'paused' ? Math.max(0, Number(st.remainingOnPause || st.remainingMs || 0)) : 0);
-        if (rem <= 0) return null;
-        const pausedTag = st.state === 'paused' ? 'PAUSA' : (st.label ? String(st.label).slice(0, 10).toUpperCase() : 'TIMER');
-        return {
-          w: 118, h: 60, r: 30,
-          border: 'rgba(34, 211, 238, 0.78)',
-          aura: 'rgba(6, 182, 212, 0.44)',
-          key: 'sat_timer',
-          html: `
-            <div class="di-col" style="align-items:center; padding:0 12px; width:100%;">
-              <div class="di-eyebrow" style="color:#67e8f9;">⏱️ ${diEsc(pausedTag)}</div>
-              <div id="di-timer-clock" class="di-title" style="font-family:'JetBrains Mono',monospace; font-size:16px; font-variant-numeric:tabular-nums;">${diFormatClock(rem)}</div>
-            </div>`
-        };
-      }
-
-      function diBuildGoalSat() {
+      function diComputeGoalMeta() {
         if (currentConfig.adsWidgetDiShowGoal === false || !diLiveGoalState) return null;
         const g = diLiveGoalState;
         const cfg = diLiveGoalConfig || {};
@@ -6452,18 +6391,45 @@
         const isEnabled = Boolean(g._isDemo || current > 0 || cfg.enabled || typeCfg.enabled);
         if (target <= 0 || !isEnabled) return null;
         const pct = Math.max(0, Math.min(100, Math.round((current / target) * 100)));
+        return { type, icon, label, pct };
+      }
+
+      function diBuildTimerSat() {
+        if (currentConfig.adsWidgetDiShowTimer === false || !diLiveTimerState) return null;
+        const st = diLiveTimerState;
+        const rem = st.state === 'running' && st.endsAt
+          ? Math.max(0, Number(st.endsAt) - Date.now())
+          : (st.state === 'paused' ? Math.max(0, Number(st.remainingOnPause || st.remainingMs || 0)) : 0);
+        if (rem <= 0) return null;
+        const pausedTag = st.state === 'paused' ? 'PAUSA' : (st.label ? String(st.label).slice(0, 10).toUpperCase() : 'TIMER');
+        return {
+          w: 118, h: 60, r: 30,
+          border: 'rgba(34, 211, 238, 0.78)',
+          aura: 'rgba(6, 182, 212, 0.44)',
+          key: `sat_timer_${pausedTag}`,
+          html: `
+            <div class="di-col" style="align-items:center; padding:0 12px; width:100%;">
+              <div class="di-eyebrow" style="color:#67e8f9;">⏱️ ${diEsc(pausedTag)}</div>
+              <div id="di-timer-clock" class="di-title" style="font-family:'JetBrains Mono',monospace; font-size:16px; font-variant-numeric:tabular-nums;">${diFormatClock(rem)}</div>
+            </div>`
+        };
+      }
+
+      function diBuildGoalSat() {
+        const meta = diComputeGoalMeta();
+        if (!meta) return null;
         return {
           w: 152, h: 60, r: 30,
           border: 'rgba(251, 113, 133, 0.78)',
           aura: 'rgba(244, 63, 94, 0.42)',
-          key: 'sat_goal',
+          key: `sat_goal_${meta.type}`,
           html: `
             <div class="di-col" style="padding:0 14px; width:100%; gap:4px;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-                <span class="di-eyebrow" style="color:#fda4af;">${icon} ${diEsc(label)}</span>
-                <span style="font-size:12px; font-weight:900; color:#fff; font-variant-numeric:tabular-nums;">${pct}%</span>
+                <span class="di-eyebrow" style="color:#fda4af;">${meta.icon} ${diEsc(meta.label)}</span>
+                <span id="di-goal-pct" style="font-size:12px; font-weight:900; color:#fff; font-variant-numeric:tabular-nums;">${meta.pct}%</span>
               </div>
-              <div class="di-goal-track"><div class="di-goal-fill" style="width:${pct}%;"></div></div>
+              <div class="di-goal-track"><div id="di-goal-fill" class="di-goal-fill" style="transform:scaleX(${(meta.pct / 100).toFixed(3)});"></div></div>
             </div>`
         };
       }
@@ -6625,41 +6591,40 @@
           };
         }
 
-        // Estado reposo: Anuncio actual de adsWidgetItems
+        // Estado reposo: Anuncio actual de adsWidgetItems (con marquee fluido si excede el ancho)
         const items = Array.isArray(currentConfig.adsWidgetItems) && currentConfig.adsWidgetItems.length > 0
           ? currentConfig.adsWidgetItems
           : DEFAULT_ADS;
         const ad = items[diAdIndex % items.length] || items[0];
         const accentRgb = hexToRgbTuple(currentConfig.adsWidgetAccent || '#a855f7', '168, 85, 247');
         return {
-          w: hasSatellites ? 320 : 440,
+          w: hasSatellites ? 320 : 460,
           h: hasSatellites ? 56 : 50,
           r: hasSatellites ? 28 : 25,
           border: `rgba(${accentRgb}, 0.68)`,
           aura: `rgba(${accentRgb}, 0.42)`,
-          key: `ad_${diAdIndex % items.length}_${String(ad.text || '').slice(0, 18)}`,
+          key: `ad_${diAdIndex % items.length}_${hasSatellites ? 's' : 'f'}_${String(ad.text || '').slice(0, 18)}`,
           html: `
             <div class="di-row" style="gap:10px;">
               <div class="di-eq-wrap">
                 <span style="font-size:14px; line-height:1;">${diEsc(ad.icon || '🎧')}</span>
                 <span class="di-eq-bars"><span></span><span></span><span></span></span>
               </div>
-              <div class="di-title" style="font-size:13.5px; font-weight:800;">${diEsc(ad.text || 'ZERO FM EN VIVO')}</div>
+              <div class="di-marquee-wrap">
+                <span class="di-marquee-track di-title" style="font-size:13.5px; font-weight:800;">${diEsc(ad.text || 'ZERO FM EN VIVO')}</span>
+              </div>
             </div>`
         };
       }
 
       function diComposeLayout() {
         if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island') return;
-        diApplySpringPreset();
+        if (diStageEl) diStageEl.setAttribute('data-spring', String(currentConfig.adsWidgetDiSpring || 'apple'));
 
         const timerSat = diBuildTimerSat();
         const goalSat = diBuildGoalSat();
         const rightActSat = diBuildRightActivitySat();
 
-        // Asignación inteligente (máx 3 cápsulas simultáneas):
-        // Izquierda: Timer (prioridad) o Meta si no hay timer
-        // Derecha: Minijuego (!zr ludo / !card) o Now Playing, o Meta si Timer ya ocupa la izquierda
         let leftSat = timerSat || goalSat || null;
         let rightSat = rightActSat || (timerSat && goalSat ? goalSat : null);
 
@@ -6667,10 +6632,9 @@
         const centerSpec = diBuildCenterSpec(satCount > 0);
         const gap = 14;
 
-        // Centrar simétricamente el grupo activo (1, 2 o 3 cápsulas)
-        let leftX = -32;
+        let leftX = -(centerSpec.w / 2 - 22);
         let centerX = 0;
-        let rightX = 32;
+        let rightX = (centerSpec.w / 2 - 22);
 
         if (leftSat && rightSat) {
           const totalW = leftSat.w + gap + centerSpec.w + gap + rightSat.w;
@@ -6683,37 +6647,64 @@
           const startX = -totalW / 2;
           leftX = startX + leftSat.w / 2;
           centerX = startX + leftSat.w + gap + centerSpec.w / 2;
-          rightX = centerX + 26;
+          rightX = centerX + centerSpec.w / 2 - 22;
         } else if (rightSat) {
           const totalW = centerSpec.w + gap + rightSat.w;
           const startX = -totalW / 2;
           centerX = startX + centerSpec.w / 2;
           rightX = startX + centerSpec.w + gap + rightSat.w / 2;
-          leftX = centerX - 26;
+          leftX = centerX - centerSpec.w / 2 + 22;
         }
 
-        // Impulso orgánico en altura central cuando se separa o absorbe un satélite
-        if (satCount !== diPrevSatCount) {
-          diRigs.center.h.vel += satCount > diPrevSatCount ? 75 : -55;
-          diPrevSatCount = satCount;
+        // Disparar puente líquido GPU solo cuando un satélite se separa o se fusiona
+        const leftNow = Boolean(leftSat);
+        const rightNow = Boolean(rightSat);
+        if (leftNow !== diPrevLeftActive) {
+          diPrevLeftActive = leftNow;
+          const bx = leftNow ? (centerX - centerSpec.w / 2 - gap / 2) : (centerX - centerSpec.w / 2 + 4);
+          diFireLiquidBridge(diBridgeLeftEl, bx);
+        }
+        if (rightNow !== diPrevRightActive) {
+          diPrevRightActive = rightNow;
+          const bx = rightNow ? (centerX + centerSpec.w / 2 + gap / 2) : (centerX + centerSpec.w / 2 - 4);
+          diFireLiquidBridge(diBridgeRightEl, bx);
         }
 
         const applyRig = (rig, spec, targetX) => {
+          if (!rig || !rig.shell) return;
           if (spec) {
-            rig.x.target = targetX;
-            rig.w.target = spec.w;
-            rig.h.target = spec.h;
-            rig.r.target = spec.r;
-            rig.op.target = 1;
-            rig.borderColor = spec.border;
-            rig.auraColor = spec.aura;
+            rig.active = true;
+            rig.shell.style.width = `${spec.w}px`;
+            rig.shell.style.height = `${spec.h}px`;
+            rig.shell.style.borderRadius = `${spec.r}px`;
+            rig.shell.style.transform = `translate3d(calc(-50% + ${targetX.toFixed(1)}px), -50%, 0) scale3d(1, 1, 1)`;
+            rig.shell.style.opacity = '1';
+            if (rig._lastBorder !== spec.border) {
+              rig.shell.style.borderColor = spec.border;
+              rig._lastBorder = spec.border;
+            }
+            if (rig.aura) {
+              const sx = (spec.w * 1.18) / 240;
+              const sy = (spec.h * 1.45) / 92;
+              if (rig._lastAura !== spec.aura) {
+                rig.aura.style.background = `radial-gradient(ellipse at center, ${spec.aura} 0%, transparent 72%)`;
+                rig._lastAura = spec.aura;
+              }
+              rig.aura.style.transform = `translate3d(calc(-50% + ${targetX.toFixed(1)}px), -50%, 0) scale3d(${sx.toFixed(3)}, ${sy.toFixed(3)}, 1)`;
+              rig.aura.style.opacity = '0.58';
+            }
             diSwapInner(rig, spec.key, spec.html);
           } else {
-            rig.x.target = targetX;
-            rig.w.target = 34;
-            rig.h.target = 34;
-            rig.r.target = 17;
-            rig.op.target = 0;
+            rig.active = false;
+            rig.shell.style.width = '40px';
+            rig.shell.style.height = '40px';
+            rig.shell.style.borderRadius = '20px';
+            rig.shell.style.transform = `translate3d(calc(-50% + ${targetX.toFixed(1)}px), -50%, 0) scale3d(0.45, 0.72, 1)`;
+            rig.shell.style.opacity = '0';
+            if (rig.aura) {
+              rig.aura.style.transform = `translate3d(calc(-50% + ${targetX.toFixed(1)}px), -50%, 0) scale3d(0.2, 0.2, 1)`;
+              rig.aura.style.opacity = '0';
+            }
             diSwapInner(rig, '', '');
           }
         };
@@ -6721,7 +6712,6 @@
         applyRig(diRigs.left, leftSat, leftX);
         applyRig(diRigs.center, centerSpec, centerX);
         applyRig(diRigs.right, rightSat, rightX);
-        diWakeRaf();
       }
 
       function diProcessCenterQueue() {
@@ -6834,10 +6824,19 @@
       })();
 
       function diCheckPollSigAndCompose() {
+        const goalMeta = diComputeGoalMeta();
+        // Si la meta ya está pintada y solo cambió su %, actualizar in-place sin re-lanzar layout
+        if (goalMeta) {
+          const pctEl = document.getElementById('di-goal-pct');
+          const fillEl = document.getElementById('di-goal-fill');
+          if (pctEl && fillEl) {
+            pctEl.textContent = `${goalMeta.pct}%`;
+            fillEl.style.transform = `scaleX(${(goalMeta.pct / 100).toFixed(3)})`;
+          }
+        }
         const nextPollSig = JSON.stringify([
           diLiveTimerState ? [diLiveTimerState.state, Math.floor((diLiveTimerState.endsAt || 0) / 1000), diLiveTimerState.remainingOnPause || 0, diLiveTimerState.label || ''] : null,
-          diLiveGoalState ? [diLiveGoalState.sessionLikes || 0, diLiveGoalState.sessionCoins || 0, diLiveGoalState.sessionFollows || 0, diLiveGoalState.sessionShares || 0] : null,
-          diLiveGoalConfig ? [diLiveGoalConfig.goalType || '', diLiveGoalConfig.goalTarget || diLiveGoalConfig.target || 0, Boolean(diLiveGoalConfig.enabled)] : null,
+          goalMeta ? [goalMeta.type, true] : null,
           diLiveNowPlaying ? diLiveNowPlaying.title : ''
         ]);
         if (nextPollSig !== diLastPollSig) {
@@ -7015,7 +7014,6 @@
         const active = currentConfig.adsWidgetBannerStyle === 'dynamic-island';
         if (!active) {
           diStopAutoDemo();
-          if (diRafId) { cancelAnimationFrame(diRafId); diRafId = null; }
           if (diPollTimer) { clearInterval(diPollTimer); diPollTimer = null; }
           if (diClockTimer) { clearInterval(diClockTimer); diClockTimer = null; }
           if (diAdTimer) { clearInterval(diAdTimer); diAdTimer = null; diAdIntervalMs = 0; }
