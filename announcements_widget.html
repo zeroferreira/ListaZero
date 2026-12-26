@@ -2761,21 +2761,28 @@
       position: absolute;
       top: 50%;
       left: 50%;
+      width: 240px;
+      height: 92px;
       border-radius: 999px;
-      filter: blur(20px);
       will-change: transform, opacity;
       opacity: 0;
       transform-origin: center center;
     }
 
-    /* Capa líquida SVG Metaball (solo silueta negra sólida -> 0 blur en texto!) */
+    /* Capa líquida SVG Metaball: activa SOLO durante transiciones (0% GPU en reposo) */
     .di-goo-layer {
       position: absolute;
       inset: -18px -28px;
-      filter: url(#zero-island-goo);
-      -webkit-filter: url(#zero-island-goo);
+      filter: none;
+      opacity: 0;
       pointer-events: none;
       transform: translateZ(0);
+    }
+
+    .di-goo-layer.is-active {
+      opacity: 1;
+      filter: url(#zero-island-goo);
+      -webkit-filter: url(#zero-island-goo);
     }
 
     .di-goo-pill {
@@ -2783,7 +2790,7 @@
       top: 50%;
       left: 50%;
       background: #06060c;
-      will-change: transform, width, height, border-radius;
+      will-change: transform;
       transform-origin: center center;
     }
 
@@ -2800,30 +2807,32 @@
       font-family: var(--font-active, 'Outfit', system-ui, sans-serif);
       border: 1.4px solid rgba(255, 255, 255, 0.18);
       box-shadow:
+        0 8px 22px rgba(0, 0, 0, 0.55),
         inset 0 1px 0 rgba(255, 255, 255, 0.24),
         inset 0 -1px 0 rgba(255, 255, 255, 0.06);
-      will-change: transform, width, height, border-radius, opacity;
+      will-change: transform, opacity;
       transform-origin: center center;
-      background: rgba(8, 8, 15, 0.35);
+      background: rgba(7, 7, 14, 0.94);
     }
 
     .di-shell::after {
       content: "";
       position: absolute;
       top: 0;
-      left: -65%;
+      left: 0;
       width: 42%;
       height: 100%;
-      background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.1), transparent);
-      transform: skewX(-18deg);
+      background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+      transform: translate3d(-150%, 0, 0) skewX(-18deg);
       pointer-events: none;
-      animation: diGlassSweep 4.8s ease-in-out infinite;
+      will-change: transform, opacity;
+      animation: diGlassSweep 5.2s ease-in-out infinite;
     }
 
     @keyframes diGlassSweep {
-      0%, 60% { left: -65%; opacity: 0; }
-      74%     { opacity: 1; }
-      100%    { left: 135%; opacity: 0; }
+      0%, 62% { transform: translate3d(-150%, 0, 0) skewX(-18deg); opacity: 0; }
+      76%     { opacity: 1; }
+      100%    { transform: translate3d(340%, 0, 0) skewX(-18deg); opacity: 0; }
     }
 
     .di-inner {
@@ -2832,13 +2841,12 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: opacity 0.2s ease, transform 0.32s cubic-bezier(0.22, 1.2, 0.36, 1), filter 0.22s ease;
+      transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.22, 1.2, 0.36, 1);
     }
 
     .di-inner.di-morph-out {
       opacity: 0;
-      transform: scale(0.86);
-      filter: blur(6px);
+      transform: scale3d(0.88, 0.88, 1);
     }
 
     .di-row {
@@ -3191,12 +3199,12 @@
     <svg width="0" height="0" style="position:absolute; pointer-events:none;" aria-hidden="true">
       <defs>
         <filter id="zero-island-goo" x="-20%" y="-40%" width="140%" height="180%" color-interpolation-filters="sRGB">
-          <feGaussianBlur in="SourceGraphic" stdDeviation="8.5" result="blur" />
+          <feGaussianBlur in="SourceGraphic" stdDeviation="7.5" result="blur" />
           <feColorMatrix in="blur" mode="matrix"
             values="1 0 0 0 0
                     0 1 0 0 0
                     0 0 1 0 0
-                    0 0 0 26 -11" result="goo" />
+                    0 0 0 24 -10" result="goo" />
           <feComposite in="SourceGraphic" in2="goo" operator="atop" />
         </filter>
       </defs>
@@ -6122,6 +6130,8 @@
       };
 
       const diCanvasEl = document.getElementById('di-canvas');
+      const diGooLayerEl = document.querySelector('#di-stage .di-goo-layer');
+      let diLastPollSig = '';
       function diMakeSpring(v, k, d) { return { val: v, vel: 0, target: v, k, d }; }
       function diStepSpring(s, dt) {
         const steps = dt > 0.008 ? 2 : 1;
@@ -6260,12 +6270,14 @@
 
       function diWakeRaf() {
         if (diRafId || currentConfig.adsWidgetBannerStyle !== 'dynamic-island') return;
+        if (diGooLayerEl) diGooLayerEl.classList.add('is-active');
         diLastTs = performance.now();
         diRafId = requestAnimationFrame(diTick);
       }
 
       function diTick(now) {
         if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island') {
+          if (diGooLayerEl) diGooLayerEl.classList.remove('is-active');
           diRafId = null;
           return;
         }
@@ -6282,17 +6294,17 @@
           const op = Math.max(0, Math.min(1, diStepSpring(rig.op, dt)));
 
           if (
-            Math.abs(rig.x.val - rig.x.target) > 0.15 || Math.abs(rig.x.vel) > 0.5 ||
-            Math.abs(rig.w.val - rig.w.target) > 0.15 || Math.abs(rig.w.vel) > 0.5 ||
-            Math.abs(rig.h.val - rig.h.target) > 0.15 || Math.abs(rig.h.vel) > 0.5 ||
-            Math.abs(rig.op.val - rig.op.target) > 0.005 || Math.abs(rig.op.vel) > 0.02
+            Math.abs(rig.x.val - rig.x.target) > 0.2 || Math.abs(rig.x.vel) > 0.6 ||
+            Math.abs(rig.w.val - rig.w.target) > 0.2 || Math.abs(rig.w.vel) > 0.6 ||
+            Math.abs(rig.h.val - rig.h.target) > 0.2 || Math.abs(rig.h.vel) > 0.6 ||
+            Math.abs(rig.op.val - rig.op.target) > 0.006 || Math.abs(rig.op.vel) > 0.025
           ) {
             moving = true;
           }
 
           const stretchX = 1 + Math.min(0.075, Math.abs(rig.x.vel) * 0.00011);
           const stretchY = 1 / Math.sqrt(stretchX);
-          const tf = `translate3d(calc(-50% + ${x.toFixed(2)}px), -50%, 0) scale3d(${stretchX.toFixed(4)}, ${stretchY.toFixed(4)}, 1)`;
+          const tf = `translate3d(calc(-50% + ${x.toFixed(1)}px), -50%, 0) scale3d(${stretchX.toFixed(4)}, ${stretchY.toFixed(4)}, 1)`;
 
           if (rig.goo) {
             rig.goo.style.width = `${w.toFixed(1)}px`;
@@ -6307,20 +6319,28 @@
             rig.shell.style.borderRadius = `${r.toFixed(1)}px`;
             rig.shell.style.transform = tf;
             rig.shell.style.opacity = op.toFixed(3);
-            rig.shell.style.borderColor = rig.borderColor;
+            if (rig._lastBorder !== rig.borderColor) {
+              rig.shell.style.borderColor = rig.borderColor;
+              rig._lastBorder = rig.borderColor;
+            }
           }
           if (rig.aura) {
-            rig.aura.style.width = `${(w * 0.92).toFixed(1)}px`;
-            rig.aura.style.height = `${(h * 0.84).toFixed(1)}px`;
-            rig.aura.style.background = rig.auraColor;
-            rig.aura.style.transform = `translate3d(calc(-50% + ${x.toFixed(2)}px), -50%, 0)`;
-            rig.aura.style.opacity = (op * 0.52).toFixed(3);
+            const sx = (w * 1.18) / 240;
+            const sy = (h * 1.45) / 92;
+            if (rig._lastAura !== rig.auraColor) {
+              rig.aura.style.background = `radial-gradient(ellipse at center, ${rig.auraColor} 0%, transparent 72%)`;
+              rig._lastAura = rig.auraColor;
+            }
+            rig.aura.style.transform = `translate3d(calc(-50% + ${x.toFixed(1)}px), -50%, 0) scale3d(${sx.toFixed(3)}, ${sy.toFixed(3)}, 1)`;
+            rig.aura.style.opacity = (op * 0.62).toFixed(3);
           }
         });
 
         if (moving) {
           diRafId = requestAnimationFrame(diTick);
         } else {
+          // Desactivar filtro SVG metaball al asentarse -> 0% GPU en reposo
+          if (diGooLayerEl) diGooLayerEl.classList.remove('is-active');
           diRafId = null;
         }
       }
@@ -6341,7 +6361,7 @@
           html: `
             <div class="di-col" style="align-items:center; padding:0 12px; width:100%;">
               <div class="di-eyebrow" style="color:#67e8f9;">⏱️ ${diEsc(pausedTag)}</div>
-              <div class="di-title" style="font-family:'JetBrains Mono',monospace; font-size:16px; font-variant-numeric:tabular-nums;">${diFormatClock(rem)}</div>
+              <div id="di-timer-clock" class="di-title" style="font-family:'JetBrains Mono',monospace; font-size:16px; font-variant-numeric:tabular-nums;">${diFormatClock(rem)}</div>
             </div>`
         };
       }
@@ -6436,7 +6456,7 @@
                 <div class="di-card-mini">?</div>
                 <div class="di-col">
                   <div class="di-eyebrow" style="color:#ddd6fe;">!card ${minN}–${maxN}</div>
-                  <div class="di-sub" style="color:#fde047; font-weight:900;">🏆 ${pot.toLocaleString()} · ${diFormatClock(rem)}</div>
+                  <div class="di-sub" style="color:#fde047; font-weight:900;">🏆 ${pot.toLocaleString()} · <span id="di-card-clock">${diFormatClock(rem)}</span></div>
                 </div>
               </div>`
           };
@@ -6791,7 +6811,16 @@
           }
         } catch (_) {}
 
-        diComposeLayout();
+        const nextPollSig = JSON.stringify([
+          diLiveTimerState ? [diLiveTimerState.state, Math.floor((diLiveTimerState.endsAt || 0) / 1000), diLiveTimerState.remainingOnPause || 0, diLiveTimerState.label || ''] : null,
+          diLiveGoalState ? [diLiveGoalState.sessionLikes || 0, diLiveGoalState.sessionCoins || 0, diLiveGoalState.sessionFollows || 0, diLiveGoalState.sessionShares || 0] : null,
+          diLiveGoalConfig ? [diLiveGoalConfig.goalType || '', diLiveGoalConfig.goalTarget || diLiveGoalConfig.target || 0, Boolean(diLiveGoalConfig.enabled)] : null,
+          diLiveNowPlaying ? diLiveNowPlaying.title : ''
+        ]);
+        if (nextPollSig !== diLastPollSig) {
+          diLastPollSig = nextPollSig;
+          diComposeLayout();
+        }
       }
 
       function diStopAutoDemo() {
@@ -6914,8 +6943,17 @@
         if (!diClockTimer) {
           diClockTimer = setInterval(() => {
             if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island') return;
-            if ((diLiveTimerState && diLiveTimerState.state === 'running') || (diCardSatState && diCardSatState.status === 'active')) {
-              diComposeLayout();
+            // Actualizar solo el nodo de texto del reloj (sin reconstruir DOM ni despertar RAF)
+            if (diLiveTimerState && diLiveTimerState.state === 'running' && diLiveTimerState.endsAt) {
+              const rem = Math.max(0, Number(diLiveTimerState.endsAt) - Date.now());
+              const el = document.getElementById('di-timer-clock');
+              if (el) el.textContent = diFormatClock(rem);
+              if (rem <= 0) diComposeLayout();
+            }
+            if (diCardSatState && diCardSatState.status === 'active' && diCardSatState.endsAt) {
+              const remC = Math.max(0, Number(diCardSatState.endsAt) - Date.now());
+              const elC = document.getElementById('di-card-clock');
+              if (elC) elC.textContent = diFormatClock(remC);
             }
           }, 1000);
         }
