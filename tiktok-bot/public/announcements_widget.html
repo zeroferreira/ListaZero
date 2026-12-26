@@ -6162,6 +6162,7 @@
       let diPollTimer = null;
       let diClockTimer = null;
       let diAdTimer = null;
+      let diAdIntervalMs = 0;
       let diAdIndex = 0;
       let diEventQueue = [];
       let diActiveCenterEvent = null;
@@ -6241,7 +6242,7 @@
         if (!diCanvasEl || !stageEl) return;
         const availW = stageEl.clientWidth || window.innerWidth || 680;
         const userScale = Math.max(0.7, Math.min(1.35, (Number(currentConfig.adsWidgetDiScale) || 100) / 100));
-        const fitW = Math.min(1.15, (availW - 16) / 680);
+        const fitW = Math.max(0.45, (availW - 24) / 680);
         const finalScale = Math.max(0.45, Math.min(fitW, userScale));
         diCanvasEl.style.transform = `scale(${finalScale.toFixed(3)})`;
       }
@@ -6350,27 +6351,34 @@
         const g = diLiveGoalState;
         const cfg = diLiveGoalConfig || {};
         const type = String(g.goalType || cfg.goalType || cfg.type || 'likes').toLowerCase();
+        const typeCfg = (cfg && typeof cfg[type] === 'object' && cfg[type]) ? cfg[type] : {};
         let current = 0;
         let target = 0;
         let icon = '❤️';
         let label = 'META';
         if (type === 'coins' || type === 'gifts') {
           current = Number(g.sessionCoins || 0);
-          target = Number(g.target || cfg.coinsTarget || cfg.target || 500);
+          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || cfg.coinsTarget || cfg.goalTarget || cfg.target || 500);
           icon = '🪙';
           label = 'MONEDAS';
         } else if (type === 'follows' || type === 'followers') {
           current = Number(g.sessionFollows || 0);
-          target = Number(g.target || cfg.followsTarget || cfg.target || 50);
+          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || cfg.followsTarget || cfg.goalTarget || cfg.target || 50);
           icon = '👤';
           label = 'FOLLOWS';
+        } else if (type === 'shares') {
+          current = Number(g.sessionShares || 0);
+          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || cfg.sharesTarget || cfg.goalTarget || cfg.target || 50);
+          icon = '🔗';
+          label = 'SHARES';
         } else {
           current = Number(g.sessionLikes || 0);
-          target = Number(g.target || cfg.likesTarget || cfg.target || 10000);
+          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || cfg.likesTarget || cfg.goalTarget || cfg.target || 10000);
           icon = '❤️';
           label = 'META';
         }
-        if (target <= 0 || (!g._isDemo && current <= 0 && !cfg.enabled)) return null;
+        const isEnabled = Boolean(g._isDemo || current > 0 || cfg.enabled || typeCfg.enabled);
+        if (target <= 0 || !isEnabled) return null;
         const pct = Math.max(0, Math.min(100, Math.round((current / target) * 100)));
         return {
           w: 152, h: 60, r: 30,
@@ -6774,8 +6782,9 @@
             const cRes = await fetch(`${apiBase}/api/cider/now-playing`, { cache: 'no-store' });
             if (cRes.ok) {
               const cData = await cRes.json();
-              const tr = (cData && cData.info) || (cData && cData.track) || cData || null;
-              diLiveNowPlaying = tr && (tr.name || tr.title) ? { title: String(tr.name || tr.title) } : null;
+              const tr = (cData && cData.nowPlaying) || (cData && cData.info) || (cData && cData.track) || cData || null;
+              const trackName = tr && (tr.name || tr.title) ? String(tr.name || tr.title).trim() : '';
+              diLiveNowPlaying = (trackName && tr.isPlaying !== false) ? { title: trackName } : null;
             }
           } else {
             diLiveNowPlaying = null;
@@ -6894,8 +6903,11 @@
           if (diRafId) { cancelAnimationFrame(diRafId); diRafId = null; }
           if (diPollTimer) { clearInterval(diPollTimer); diPollTimer = null; }
           if (diClockTimer) { clearInterval(diClockTimer); diClockTimer = null; }
-          if (diAdTimer) { clearInterval(diAdTimer); diAdTimer = null; }
+          if (diAdTimer) { clearInterval(diAdTimer); diAdTimer = null; diAdIntervalMs = 0; }
           return;
+        }
+        if (!diCardSatState && mysteryCardIsOpen && mysteryCardCurrent && mysteryCardCurrent.status === 'active') {
+          diCardSatState = mysteryCardCurrent;
         }
         diFitCanvas();
         diComposeLayout();
@@ -6907,8 +6919,10 @@
             }
           }, 1000);
         }
-        if (!diAdTimer) {
-          const rotMs = Math.max(4500, Math.min(20000, (Number(currentConfig.adsWidgetHold) || 10) * 1000));
+        const rotMs = Math.max(4500, Math.min(20000, (Number(currentConfig.adsWidgetHold) || 10) * 1000));
+        if (!diAdTimer || diAdIntervalMs !== rotMs) {
+          if (diAdTimer) clearInterval(diAdTimer);
+          diAdIntervalMs = rotMs;
           diAdTimer = setInterval(() => {
             if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island' || diActiveCenterEvent) return;
             diAdIndex++;
