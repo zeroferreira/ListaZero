@@ -1788,6 +1788,9 @@
                 likeFontFamily: 'Outfit',
                 likeTextShadow: '3d-retro',
                 likeHeartTheme: 'classic',
+                likePointsAlertMode: 'integrated',
+                likePointsPillPosition: 'inside',
+                likePointsGoldRing: true,
                 likeHeartSize: 190,
                 likeUsernameSize: 35,
                 likeMessageSize: 20,
@@ -6418,7 +6421,8 @@
                     'enableLikeAlert', 'likesAlertMsg', 'minLikesAlert', 'likeAudioUrl',
                     'likeOpacity', 'likeRadius', 'likeFontSize', 'likeShowLottie', 'likePlayAudio',
                     'likeAudioVolume', 'likeTtsEnabled', 'likeRainbowText', 'likeBounceText',
-                    'likeShowCard', 'likeFontFamily', 'likeTextShadow', 'likeHeartTheme', 'likeHeartSize',
+                    'likeShowCard', 'likeFontFamily', 'likeTextShadow', 'likeHeartTheme',
+                    'likePointsAlertMode', 'likePointsPillPosition', 'likePointsGoldRing', 'likeHeartSize',
                     'likeUsernameSize', 'likeMessageSize', 'likeWrapperHeight', 'likeHeartColorStart',
                     'likeHeartColorEnd', 'likeHeartBorderColor', 'likeHeartBorderWidth', 'likeAvatarSize',
                     'likeAvatarBorderColor', 'likeAvatarBorderWidth', 'likeBorderWidth', 'likeBorderColor',
@@ -6852,7 +6856,7 @@
                 // Enviar al iframe correspondiente para pruebas offline instantáneas
                 let iframeId = 'iframe-alerts';
                 if (type === 'follow') iframeId = 'iframe-alerts-follow';
-                else if (type === 'like') iframeId = 'iframe-alerts-like';
+                else if (type === 'like' || type === 'like_points') iframeId = 'iframe-alerts-like';
                 else if (type === 'gift' || type === 'gift_rose' || type === 'gift_lion' || type === 'gift_quiereme' || type === 'gift_ticket') iframeId = 'iframe-alerts-gift';
                 else if (type === 'subscribe') iframeId = 'iframe-alerts-subscribe';
                 else if (type === 'reward') iframeId = 'iframe-alerts-reward';
@@ -6872,9 +6876,18 @@
                             action: 'triggerTestTopLikers'
                         }, '*');
                     } else {
+                        const activeLikePointsMode = String((opts && opts.forceMode) || overlays.likePointsAlertMode || 'integrated').trim().toLowerCase();
+                        const likeMsgPreview = (overlays.likesAlertMsg || '¡Envió {likes} likes! ❤️')
+                            .replace(/{user}/g, 'PruebaLikes')
+                            .replace(/{likes}/g, '300')
+                            .replace(/{total}/g, '1,500')
+                            .replace(/{milestone}/g, '300');
                         const payloads = {
                             follow: { type: 'follow', user: 'PruebaSeguidor', message: overlays.followsAlertMsg || '¡gracias por seguir el canal! 👤', profilePic: 'https://i.pravatar.cc/100?img=21' },
                             like: { type: 'like', user: 'PruebaLikes', message: (overlays.likesAlertMsg || '¡Envió {likes} likes! ❤️').replace('{likes}', '150'), profilePic: 'https://i.pravatar.cc/100?img=47' },
+                            like_points: activeLikePointsMode === 'classic'
+                                ? { type: 'points', user: 'PruebaLikes', points: 1, message: '+1 pts por likes ❤️', profilePic: 'https://i.pravatar.cc/100?img=47', fromLikePointsTest: true, forceClassicPoints: true, replaceActive: true }
+                                : { type: 'like', user: 'PruebaLikes', likes: 300, likePointsEarned: 1, message: likeMsgPreview, profilePic: 'https://i.pravatar.cc/100?img=47', replaceActive: true },
                             gift: { type: 'gift', user: 'PruebaRegalo', giftName: 'Rosa', coins: 1, repeatCount: 1, message: (overlays.giftsAlertMsg || '¡Gracias por {repeatCount}x {giftName}! 🎁').replace('{giftName}', 'Rosa').replace('{repeatCount}', '1'), profilePic: 'https://i.pravatar.cc/100?img=12' },
                             gift_rose: { type: 'gift', user: 'PruebaRegalo', giftName: 'Rosa', coins: 1, repeatCount: 1, message: (overlays.giftsAlertMsg || '¡Gracias por {repeatCount}x {giftName}! 🎁').replace('{giftName}', 'Rosa').replace('{repeatCount}', '1'), profilePic: 'https://i.pravatar.cc/100?img=12' },
                             gift_quiereme: { type: 'gift', user: 'PruebaRegalo', giftName: 'Quiéreme', coins: 1, repeatCount: 1, message: (overlays.giftsAlertMsg || '¡Gracias por {repeatCount}x {giftName}! 🎁').replace('{giftName}', 'Quiéreme').replace('{repeatCount}', '1'), profilePic: 'https://i.pravatar.cc/100?img=12' },
@@ -11109,11 +11122,14 @@
                                                     </div>
 
                                                     {/* Action Buttons Row */}
-                                                    <div style={{ display: 'flex', gap: '12px', marginTop: '10px' }}>
+                                                    <div style={{ display: 'flex', gap: '10px', marginTop: '10px', flexWrap: 'wrap' }}>
                                                         <button className="btn btn-secondary" onClick={() => triggerOverlayTest('like')} style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', color: '#ef4444', borderColor: '#ef4444' }}>
                                                             🧪 Probar Alerta
                                                         </button>
-                                                        <button className="btn btn-secondary" onClick={() => { setShowLikesPersonalize(true); triggerOverlayTest('like', undefined, undefined, { localOnly: true }); }} style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', color: '#a855f7', borderColor: '#a855f7' }}>
+                                                        <button className="btn btn-secondary" onClick={() => triggerOverlayTest('like_points')} style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', color: '#fbbf24', borderColor: '#fbbf24' }}>
+                                                            ✨ Probar +1 Punto
+                                                        </button>
+                                                        <button className="btn btn-secondary" onClick={() => { setShowLikesPersonalize(true); triggerOverlayTest((overlays.likePointsAlertMode || 'integrated') === 'classic' ? 'like' : 'like_points', undefined, undefined, { localOnly: true }); }} style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', color: '#a855f7', borderColor: '#a855f7' }}>
                                                             ⚙️ Personalizar Alerta
                                                         </button>
                                                     </div>
@@ -11225,6 +11241,97 @@
                                                                              );
                                                                          })}
                                                                      </div>
+                                                                 </div>
+                                                                 <div style={{ background: 'rgba(251, 191, 36, 0.04)', padding: '12px', borderRadius: '10px', border: '1px solid rgba(251, 191, 36, 0.2)', marginBottom: '15px' }}>
+                                                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+                                                                         <label style={{ fontWeight: 'bold', color: '#fbbf24', fontSize: '0.85rem', margin: 0 }}>🏆 Tema de Puntos por Likes</label>
+                                                                         <button
+                                                                             type="button"
+                                                                             className="btn btn-secondary"
+                                                                             onClick={() => triggerOverlayTest('like_points', undefined, undefined, { localOnly: true })}
+                                                                             style={{ padding: '4px 10px', fontSize: '0.72rem', color: '#fde047', borderColor: 'rgba(251,191,36,0.5)' }}
+                                                                         >
+                                                                             ✨ Vista previa +1 pt
+                                                                         </button>
+                                                                     </div>
+                                                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', marginBottom: '10px' }}>
+                                                                         {[
+                                                                             { id: 'integrated', icon: '✨', name: 'Píldora en el Corazón', desc: 'Discreta · adaptada al tema y hasta el sig. hito' },
+                                                                             { id: 'classic',    icon: '🔔', name: 'Tarjeta Aparte (Clásica)', desc: 'Alerta independiente de puntos (original)' }
+                                                                         ].map(m => {
+                                                                             const active = (overlays.likePointsAlertMode || 'integrated') === m.id;
+                                                                             return (
+                                                                                 <button
+                                                                                     key={m.id}
+                                                                                     type="button"
+                                                                                     onClick={() => {
+                                                                                         setOverlays({ ...overlays, likePointsAlertMode: m.id });
+                                                                                         setTimeout(() => triggerOverlayTest('like_points', undefined, undefined, { localOnly: true, forceMode: m.id }), 60);
+                                                                                     }}
+                                                                                     style={{
+                                                                                         padding: '10px',
+                                                                                         borderRadius: '10px',
+                                                                                         border: active ? '2px solid #fbbf24' : '1px solid rgba(255,255,255,0.1)',
+                                                                                         background: active ? 'rgba(251, 191, 36, 0.16)' : 'rgba(0,0,0,0.28)',
+                                                                                         color: '#fff',
+                                                                                         cursor: 'pointer',
+                                                                                         textAlign: 'left',
+                                                                                         display: 'flex',
+                                                                                         flexDirection: 'column',
+                                                                                         gap: '2px'
+                                                                                     }}
+                                                                                 >
+                                                                                     <span style={{ fontSize: '0.8rem', fontWeight: '700', color: active ? '#fef08a' : '#fff' }}>{m.icon} {m.name}</span>
+                                                                                     <span style={{ fontSize: '0.67rem', color: 'rgba(255,255,255,0.6)' }}>{m.desc}</span>
+                                                                                 </button>
+                                                                             );
+                                                                         })}
+                                                                     </div>
+                                                                     {(overlays.likePointsAlertMode || 'integrated') !== 'classic' && (
+                                                                         <div>
+                                                                             <label style={{ fontWeight: '600', color: 'rgba(255,255,255,0.85)', fontSize: '0.78rem', display: 'block', marginBottom: '6px' }}>📍 Posición de la Píldora (se adapta a tus 5 temas de corazón)</label>
+                                                                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginBottom: '10px' }}>
+                                                                                 {[
+                                                                                     { id: 'inside', icon: '💖', name: '1. Dentro del corazón', desc: 'Entre el avatar y el nombre' },
+                                                                                     { id: 'top',    icon: '👑', name: '2. Arriba del avatar',  desc: 'Corona flotante superior' },
+                                                                                     { id: 'corner', icon: '⭐', name: '3. Sticker en avatar',  desc: 'Compacto en esquina (+1 PT)' },
+                                                                                     { id: 'bottom', icon: '⬇️', name: '4. Debajo del mensaje', desc: 'Cierre inferior del corazón' }
+                                                                                 ].map(p => {
+                                                                                     const active = (overlays.likePointsPillPosition || 'inside') === p.id;
+                                                                                     return (
+                                                                                         <button
+                                                                                             key={p.id}
+                                                                                             type="button"
+                                                                                             onClick={() => setOverlays({ ...overlays, likePointsPillPosition: p.id })}
+                                                                                             style={{
+                                                                                                 padding: '8px 10px',
+                                                                                                 borderRadius: '9px',
+                                                                                                 border: active ? '2px solid #f472b6' : '1px solid rgba(255,255,255,0.1)',
+                                                                                                 background: active ? 'rgba(244, 114, 182, 0.16)' : 'rgba(0,0,0,0.26)',
+                                                                                                 color: '#fff',
+                                                                                                 cursor: 'pointer',
+                                                                                                 textAlign: 'left',
+                                                                                                 display: 'flex',
+                                                                                                 flexDirection: 'column',
+                                                                                                 gap: '2px'
+                                                                                             }}
+                                                                                         >
+                                                                                             <span style={{ fontSize: '0.76rem', fontWeight: '700', color: active ? '#fbcfe8' : '#fff' }}>{p.icon} {p.name}</span>
+                                                                                             <span style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.56)' }}>{p.desc}</span>
+                                                                                         </button>
+                                                                                     );
+                                                                                 })}
+                                                                             </div>
+                                                                             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: 'rgba(255,255,255,0.88)', cursor: 'pointer' }}>
+                                                                                 <input
+                                                                                     type="checkbox"
+                                                                                     checked={overlays.likePointsGoldRing !== undefined ? overlays.likePointsGoldRing : true}
+                                                                                     onChange={(e) => setOverlays({ ...overlays, likePointsGoldRing: e.target.checked })}
+                                                                                 />
+                                                                                 <span>✨ Resaltar borde del avatar en dorado/tema cuando gane punto</span>
+                                                                             </label>
+                                                                         </div>
+                                                                     )}
                                                                  </div>
                                                                  <div style={{ background: 'rgba(255,255,255,0.01)', padding: '12px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.04)', marginBottom: '15px' }}>
                                                                      <label style={{ fontWeight: 'bold', color: '#a855f7', fontSize: '0.85rem' }}>Personalizar Corazón (SVG)</label>

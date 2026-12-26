@@ -1603,6 +1603,9 @@ let overlayAlertsConfig = {
     controlShowAlerts: false,
     minLikesAlert: 100,
     likesAlertMsg: "¡Envió {likes} likes! ❤️",
+    likePointsAlertMode: 'integrated',
+    likePointsPillPosition: 'inside',
+    likePointsGoldRing: true,
     minCoinsAlert: 1,
     giftsAlertMsg: "¡Gracias por {repeatCount}x {giftName}! 🎁",
     enableFollowAlert: true,
@@ -6265,6 +6268,34 @@ function startBot() {
                     isTest: true,
                     timestamp: serverTimestampFn()
                 };
+            } else if (type === 'like_points') {
+                const likePointsMode = String((overlayConfig && overlayConfig.likePointsAlertMode) || 'integrated').trim().toLowerCase();
+                if (likePointsMode === 'classic') {
+                    mockData = {
+                        type: 'points_like',
+                        user: 'SuperLiker',
+                        uniqueId: 'superliker',
+                        profilePic: avatarUrl,
+                        points: 1,
+                        message: '+1 pts por likes ❤️',
+                        isTest: true,
+                        forceClassicPoints: true,
+                        timestamp: serverTimestampFn()
+                    };
+                } else {
+                    const likesCount = Math.floor(Math.random() * 900) + 300;
+                    mockData = {
+                        type: 'like',
+                        user: 'SuperLiker',
+                        uniqueId: 'superliker',
+                        profilePic: avatarUrl,
+                        likes: likesCount,
+                        likePointsEarned: 1,
+                        message: likesMsg.replace(/{user}/g, 'SuperLiker').replace(/{likes}/g, likesCount.toLocaleString()).replace(/{total}/g, (likesCount + 1250).toLocaleString()),
+                        isTest: true,
+                        timestamp: serverTimestampFn()
+                    };
+                }
             } else if (type === 'gift' || type === 'gift_rose') {
                 mockData = {
                     type: 'gift',
@@ -7832,6 +7863,7 @@ function setupListeners() {
             likeBuffer.clear();
             userLikeStatsCache.clear();
             lastLikeAlertMilestone.clear();
+            pendingLikePointsForAlert.clear();
             lastLikeCountMap.clear();
             lastLikeTimeMap.clear();
             lastKnownTotalLikeCount = 0;
@@ -10064,6 +10096,8 @@ const lastLikeCountMap = new Map(); // uid -> último likeCount acumulado report
 const lastLikeTimeMap = new Map();
 // Tracking de hitos de alerta ya disparados (uid -> último hito alertado)
 const lastLikeAlertMilestone = new Map();
+// Puntos de likes ganados en espera del próximo hito de alerta de likes (modo integrado/discreto)
+const pendingLikePointsForAlert = new Map();
 let currentTopLiker = { name: 'N/D', count: 0 };
 let activeLiveRoomId = null;
 let isRecoveringSession = false;
@@ -10407,6 +10441,7 @@ function resetLikeTracking(options = {}) {
         try { sessionLikes.clear(); } catch (_) {}
         try { resetTopLikerAppreciationState(); } catch (_) {}
         try { lastLikeAlertMilestone.clear(); } catch (_) {}
+        try { pendingLikePointsForAlert.clear(); } catch (_) {}
         if (isNewRoom) {
             try { lastLikeCountMap.clear(); } catch (_) {}
             try { lastLikeTimeMap.clear(); } catch (_) {}
@@ -10565,23 +10600,31 @@ likeFlushInterval = setInterval(async () => {
                 
                 console.log(`✨ @${finalName} ganó ${pointsToAdd} puntos! (+${totalLikesInBatch} likes · residuo: ${nextLikeRemainder}/${LIKES_PER_POINT} · total: ${newTotalLikes})`);
                 
-                // Notificar visualmente
-                const notifPayload = {
-                    type: 'points_like',
-                    user: finalName,
-                    points: pointsToAdd,
-                    message: `+${pointsToAdd} pts por likes ❤️`,
-                    timestamp: serverTimestamp()
-                };
-                if (likesNotifBatch) {
-                    const ptsNotifRef = doc(collection(db, 'notifications'));
-                    likesNotifBatch.set(ptsNotifRef, notifPayload);
-                    if (likesNotifBatch === likesBatch) batchOpCount++;
-                    else notifBatchOpCount++;
-                    pendingRtdbNotifs.push({ id: ptsNotifRef.id, payload: notifPayload });
+                // Según el tema elegido en el Dashboard:
+                // - 'classic': emite alerta separada (tarjeta aparte)
+                // - 'integrated' (default): acumula hasta el próximo hito de likes para mostrar la píldora discreta
+                const likePointsMode = String((overlayAlertsConfig && overlayAlertsConfig.likePointsAlertMode) || 'integrated').trim().toLowerCase();
+                if (likePointsMode === 'classic') {
+                    const notifPayload = {
+                        type: 'points_like',
+                        user: finalName,
+                        points: pointsToAdd,
+                        message: `+${pointsToAdd} pts por likes ❤️`,
+                        timestamp: serverTimestamp()
+                    };
+                    if (likesNotifBatch) {
+                        const ptsNotifRef = doc(collection(db, 'notifications'));
+                        likesNotifBatch.set(ptsNotifRef, notifPayload);
+                        if (likesNotifBatch === likesBatch) batchOpCount++;
+                        else notifBatchOpCount++;
+                        pendingRtdbNotifs.push({ id: ptsNotifRef.id, payload: notifPayload });
+                    } else {
+                        await addDoc(collection(db, 'notifications'), notifPayload);
+                        trackFirestoreWrite(1);
+                    }
                 } else {
-                    await addDoc(collection(db, 'notifications'), notifPayload);
-                    trackFirestoreWrite(1);
+                    const prevPendingPts = Number(pendingLikePointsForAlert.get(uid) || 0);
+                    pendingLikePointsForAlert.set(uid, prevPendingPts + pointsToAdd);
                 }
             } else {
                 if (totalLikesInBatch > 50) {
@@ -10623,6 +10666,9 @@ likeFlushInterval = setInterval(async () => {
             if (currentMilestone > lastMilestone && currentMilestone > 0 && db) {
                 lastLikeAlertMilestone.set(uid, currentMilestone);
                 try {
+                    const earnedLikePoints = Number(pendingLikePointsForAlert.get(uid) || 0);
+                    if (earnedLikePoints > 0) pendingLikePointsForAlert.delete(uid);
+
                     let msgTemplate = String(overlayAlertsConfig.likesAlertMsg || "¡{user} ya lleva {total} likes esta noche! ❤️");
                     let customMsg = msgTemplate
                         .replace(/{user}/g, finalName)
@@ -10641,6 +10687,9 @@ likeFlushInterval = setInterval(async () => {
                         profilePic: data.profilePic || '',
                         timestamp: serverTimestamp()
                     };
+                    if (earnedLikePoints > 0) {
+                        milestoneNotif.likePointsEarned = earnedLikePoints;
+                    }
                     if (likesNotifBatch) {
                         const likeNotifRef = doc(collection(db, 'notifications'));
                         likesNotifBatch.set(likeNotifRef, milestoneNotif);
@@ -10669,6 +10718,8 @@ likeFlushInterval = setInterval(async () => {
                 const lastMilestone = lastLikeAlertMilestone.get(uid) || 0;
                 if (currentMilestone > lastMilestone && currentMilestone > 0 && rtdb) {
                     lastLikeAlertMilestone.set(uid, currentMilestone);
+                    const earnedLikePointsFallback = Number(pendingLikePointsForAlert.get(uid) || 0);
+                    if (earnedLikePointsFallback > 0) pendingLikePointsForAlert.delete(uid);
                     const fallbackName = String(data.displayName || uid || 'Usuario');
                     const msgTemplate = String(overlayAlertsConfig.likesAlertMsg || "¡{user} ya lleva {total} likes esta noche! ❤️");
                     const customMsg = msgTemplate
@@ -10676,7 +10727,7 @@ likeFlushInterval = setInterval(async () => {
                         .replace(/{likes}/g, Number(data.likes || 0).toLocaleString())
                         .replace(/{total}/g, sessionTotal.toLocaleString())
                         .replace(/{milestone}/g, currentMilestone.toLocaleString());
-                    mirrorNotificationToRtdb(`like_rtdb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, {
+                    const rtdbLikePayload = {
                         type: 'like',
                         user: fallbackName,
                         uniqueId: uid,
@@ -10685,7 +10736,11 @@ likeFlushInterval = setInterval(async () => {
                         milestone: currentMilestone,
                         message: customMsg,
                         profilePic: data.profilePic || ''
-                    });
+                    };
+                    if (earnedLikePointsFallback > 0) {
+                        rtdbLikePayload.likePointsEarned = earnedLikePointsFallback;
+                    }
+                    mirrorNotificationToRtdb(`like_rtdb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, rtdbLikePayload);
                     console.log(`📣 [RTDB Fallback] Alerta de hito: @${fallbackName} alcanzó ${currentMilestone} likes`);
                 }
             } catch (_) {}

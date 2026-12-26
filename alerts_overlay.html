@@ -338,11 +338,26 @@
                 top: 115px !important; /* Ajustado de 90px para mantener la misma proporción vertical */
                 width: 220px !important;
             }
+            .type-like.has-like-pill-inside .alert-box {
+                top: 125px !important;
+            }
             .type-like .username-container {
                 font-size: calc(var(--like-username-size, 35px) * 0.7) !important;
             }
             .type-like .alert-message {
                 font-size: calc(var(--like-message-size, 20px) * 0.7) !important;
+            }
+            .type-like .like-points-pill {
+                font-size: 10px !important;
+                padding: 3px 8px !important;
+            }
+            .type-like .like-points-pill.pill-pos-top {
+                top: calc(50% - var(--like-heart-size, 190px) * 0.7 * 0.46 - var(--like-heart-size, 190px) * 0.7 * 0.2 - 14px) !important;
+            }
+            .type-like .like-points-pill.pill-pos-corner {
+                top: calc(50% - var(--like-heart-size, 190px) * 0.7 * 0.46 - var(--like-heart-size, 190px) * 0.7 * 0.14) !important;
+                left: calc(50% + var(--like-heart-size, 190px) * 0.7 * 0.16) !important;
+                padding: 2px 7px !important;
             }
         }
 
@@ -901,6 +916,170 @@
             color: #fef9c3 !important;
         }
 
+        /* ================================================================
+           PÍLDORA DISCRETA DE PUNTOS POR LIKES (4 POSICIONES × 5 TEMAS)
+           - pill-pos-inside  (1. Dentro del corazón, entre avatar y nombre)
+           - pill-pos-top     (2. Arriba del avatar)
+           - pill-pos-corner  (3. Sticker compacto en esquina del avatar)
+           - pill-pos-bottom  (4. Debajo del mensaje)
+        ================================================================ */
+        @keyframes likePointsPillEnter {
+            0%   { opacity: 0; transform: var(--pill-base-tf, translate(0, 0)) scale(0.74) translateY(6px); }
+            68%  { opacity: 1; transform: var(--pill-base-tf, translate(0, 0)) scale(1.06) translateY(-1px); }
+            100% { opacity: 1; transform: var(--pill-base-tf, translate(0, 0)) scale(1) translateY(0); }
+        }
+        @keyframes likePointsPillGlow {
+            0%, 100% { filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.55)); }
+            50%      { filter: drop-shadow(0 3px 14px rgba(251, 191, 36, 0.55)); }
+        }
+
+        .type-like.has-like-pill-inside .alert-box {
+            top: 178px !important;
+        }
+
+        .like-points-pill {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: rgba(15, 12, 24, 0.88);
+            border: 1.5px solid rgba(251, 191, 36, 0.9);
+            color: #fef3c7;
+            font-size: 13px;
+            font-weight: 800;
+            letter-spacing: 0.25px;
+            line-height: 1.15;
+            white-space: nowrap;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 25;
+            box-shadow: 0 5px 16px rgba(0, 0, 0, 0.55), 0 0 14px rgba(251, 191, 36, 0.32);
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85) !important;
+            -webkit-text-stroke: unset !important;
+            animation: likePointsPillEnter 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both, likePointsPillGlow 2.4s ease-in-out infinite;
+        }
+        .like-points-pill .pts-accent {
+            color: #fbbf24;
+            font-weight: 900;
+        }
+
+        /* Posición 1: Dentro del corazón (entre avatar y nombre) */
+        .like-points-pill.pill-pos-inside {
+            --pill-base-tf: translate(0, 0);
+            margin-bottom: 2px;
+            z-index: 22;
+        }
+        /* Posición 2: Arriba del avatar (corona flotante) */
+        .like-points-pill.pill-pos-top {
+            position: absolute;
+            top: calc(50% - var(--like-heart-size, 190px) * 0.46 - var(--like-avatar-size, 75px) * 0.5 - 18px);
+            left: 50%;
+            --pill-base-tf: translate(-50%, -50%);
+            transform: var(--pill-base-tf);
+            z-index: 26;
+        }
+        /* Posición 3: Sticker compacto en esquina superior derecha del avatar */
+        .like-points-pill.pill-pos-corner {
+            position: absolute;
+            top: calc(50% - var(--like-heart-size, 190px) * 0.46 - var(--like-avatar-size, 75px) * 0.34);
+            left: calc(50% + var(--like-avatar-size, 75px) * 0.36);
+            --pill-base-tf: translate(-10%, -50%) rotate(-6deg);
+            transform: var(--pill-base-tf);
+            padding: 3px 10px;
+            font-size: 12px;
+            z-index: 26;
+        }
+        /* Posición 4: Debajo del mensaje (cierre inferior) */
+        .like-points-pill.pill-pos-bottom {
+            --pill-base-tf: translate(0, 0);
+            margin-top: 4px;
+            z-index: 22;
+        }
+
+        /* Adaptación a los 4 temas Motion Graphics (+ clásico arriba) */
+        .type-like.like-theme-motion .like-points-pill::after {
+            content: "";
+            position: absolute;
+            inset: 0 auto 0 0;
+            width: 38%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+            pointer-events: none;
+            animation: kineticPillSweep 2.4s ease-in-out infinite;
+        }
+        /* Motion 3D */
+        .type-like.like-theme-kinetic .like-points-pill {
+            background: linear-gradient(125deg, rgba(24, 12, 42, 0.94), rgba(105, 16, 56, 0.94));
+            border-color: rgba(253, 224, 71, 0.92);
+            color: #fffbeb;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.58), 0 0 16px rgba(255, 8, 68, 0.42), 0 0 14px rgba(251, 191, 36, 0.38);
+        }
+        .type-like.like-theme-kinetic .like-points-pill .pts-accent {
+            color: #fde047;
+        }
+        /* Cyber HUD */
+        .type-like.like-theme-cyber .like-points-pill {
+            border-radius: 5px;
+            clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+            background: linear-gradient(90deg, rgba(6, 38, 56, 0.96), rgba(92, 14, 58, 0.96));
+            border-color: #00f0ff;
+            color: #e0f2fe;
+            box-shadow: 0 0 16px rgba(0, 240, 255, 0.55), inset 0 0 8px rgba(253, 224, 71, 0.2);
+            padding-left: 14px;
+            padding-right: 14px;
+        }
+        .type-like.like-theme-cyber .like-points-pill .pts-accent {
+            color: #fde047;
+            text-shadow: 0 0 8px rgba(253, 224, 71, 0.65) !important;
+        }
+        /* Cristal Aurora */
+        .type-like.like-theme-liquid .like-points-pill {
+            background: linear-gradient(125deg, rgba(30, 27, 75, 0.84), rgba(88, 28, 135, 0.82));
+            border-color: rgba(254, 240, 138, 0.82);
+            color: #f5f3ff;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4), 0 0 16px rgba(192, 132, 252, 0.48);
+        }
+        .type-like.like-theme-liquid .like-points-pill .pts-accent {
+            color: #fef08a;
+        }
+        /* Supernova Oro */
+        .type-like.like-theme-solar .like-points-pill {
+            background: linear-gradient(120deg, rgba(120, 53, 15, 0.96), rgba(159, 18, 57, 0.95));
+            border-color: #fef08a;
+            color: #fef9c3;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.52), 0 0 18px rgba(251, 191, 36, 0.68);
+        }
+        .type-like.like-theme-solar .like-points-pill .pts-accent {
+            color: #fde047;
+            text-shadow: 0 0 10px rgba(251, 191, 36, 0.78) !important;
+        }
+
+        /* Aro dorado/especial en el avatar cuando la alerta de likes incluye punto(s) */
+        .type-like.has-like-point-ring .user-avatar {
+            border-color: #fbbf24 !important;
+            box-shadow: 0 0 20px rgba(251, 191, 36, 0.82), 0 4px 16px rgba(0, 0, 0, 0.45) !important;
+        }
+        .type-like.like-theme-kinetic.has-like-point-ring .user-avatar {
+            border-color: #fde047 !important;
+            box-shadow: 0 0 0 3px rgba(255, 8, 68, 0.82), 0 0 22px rgba(251, 191, 36, 0.88) !important;
+        }
+        .type-like.like-theme-cyber.has-like-point-ring .user-avatar {
+            border-color: #fde047 !important;
+            box-shadow: 0 0 18px rgba(0, 240, 255, 0.88), 0 0 0 3px rgba(253, 224, 71, 0.85) !important;
+        }
+        .type-like.like-theme-liquid.has-like-point-ring .user-avatar {
+            border-color: #fef08a !important;
+            box-shadow: 0 0 20px rgba(254, 240, 138, 0.78), 0 0 14px rgba(192, 132, 252, 0.68) !important;
+        }
+        .type-like.like-theme-solar.has-like-point-ring .user-avatar {
+            border-color: #fef08a !important;
+            box-shadow: 0 0 24px rgba(251, 191, 36, 0.95), 0 0 0 3px rgba(249, 115, 22, 0.88) !important;
+        }
+
         @media (prefers-reduced-motion: reduce) {
             .type-like.like-theme-motion .main-heart-svg,
             .kinetic-heart-ring,
@@ -910,7 +1089,9 @@
             .solar-rays,
             .solar-ember,
             .type-like.like-theme-motion .alert-message,
-            .type-like.like-theme-motion .alert-message::after {
+            .type-like.like-theme-motion .alert-message::after,
+            .like-points-pill,
+            .type-like.like-theme-motion .like-points-pill::after {
                 animation: none !important;
             }
         }
@@ -1399,7 +1580,52 @@
         let activeAlertExitTimeout = null;
         let watchdogTimer = null;
         let likeStormInterval = null;
+        let currentLikePointsEarned = 0;
         const HEART_COLORS = ['#ff3366', '#ff66b2', '#b366ff', '#33ccff', '#ffcc33', '#ff9933'];
+
+        function clearLikePointsPill() {
+            $(".like-points-pill").remove();
+            $("#alertWrapper").removeClass("has-like-pill-inside has-like-point-ring");
+        }
+
+        function renderLikePointsPillLive(earnedPts, configOverride) {
+            clearLikePointsPill();
+            const pts = Math.floor(Number(earnedPts || 0));
+            const $wrapper = $("#alertWrapper");
+            if (pts <= 0 || !$wrapper.hasClass("type-like")) return;
+
+            const cfg = configOverride || window.overlayAlertsConfig || {};
+            const urlP = new URLSearchParams(window.location.search);
+            const mode = String(urlP.get('likePointsAlertMode') || cfg.likePointsAlertMode || 'integrated').trim().toLowerCase();
+            if (mode === 'classic') return;
+
+            const rawPos = String(urlP.get('likePointsPillPosition') || cfg.likePointsPillPosition || 'inside').trim().toLowerCase();
+            const pos = ['inside', 'top', 'corner', 'bottom'].includes(rawPos) ? rawPos : 'inside';
+            const useGoldRing = cfg.likePointsGoldRing !== undefined ? Boolean(cfg.likePointsGoldRing) : true;
+
+            const pill = document.createElement('div');
+            pill.className = `like-points-pill pill-pos-${pos}`;
+            if (pos === 'corner') {
+                pill.innerHTML = `⭐ <span class="pts-accent">+${pts} ${pts === 1 ? 'PT' : 'PTS'}</span>`;
+            } else if (pos === 'bottom') {
+                pill.innerHTML = `✨ <span class="pts-accent">+${pts} ${pts === 1 ? 'punto' : 'puntos'}</span> ${pts === 1 ? 'ganado' : 'ganados'}`;
+            } else {
+                pill.innerHTML = `✨ <span class="pts-accent">+${pts} ${pts === 1 ? 'punto' : 'puntos'}</span> por likes`;
+            }
+
+            if (pos === 'top' || pos === 'corner') {
+                $("#mediaContainer").append(pill);
+            } else if (pos === 'inside') {
+                $wrapper.addClass("has-like-pill-inside");
+                $("#usernameContainer").before(pill);
+            } else {
+                $("#alertMessage").after(pill);
+            }
+
+            if (useGoldRing) {
+                $wrapper.addClass("has-like-point-ring");
+            }
+        }
 
         function applyLikeHeartThemeLive(themeName) {
             const activeHeartTheme = (new URLSearchParams(window.location.search).get('likeHeartTheme')) || themeName || 'classic';
@@ -1738,6 +1964,15 @@
                         }
                     } else if (maxInitialDocMs > 0 && docMs > 0 && docMs < maxInitialDocMs) {
                         return;
+                    }
+
+                    // En modo discreto ('integrated'), ocultar notificaciones sueltas de points_like
+                    // (el punto ya viaja integrado en la píldora dentro de la alerta de likes).
+                    if (data.type === 'points_like') {
+                        const _lpMode = String((window.overlayAlertsConfig && window.overlayAlertsConfig.likePointsAlertMode) || 'integrated').trim().toLowerCase();
+                        if (_lpMode !== 'classic' && !data.forceClassicPoints) {
+                            return;
+                        }
                     }
 
                     // Normalizar subtipos de puntos (points_gift, points_like, points_tts) → 'points'
@@ -2453,6 +2688,9 @@
                         $hcInit.attr("data-heart-theme", liveThemeInit);
                         $hcInit.html(buildLikeHeartInnerHtml(liveThemeInit));
                     }
+                    if (isAlertPlaying && $("#alertWrapper").hasClass("type-like") && currentLikePointsEarned > 0) {
+                        renderLikePointsPillLive(currentLikePointsEarned, data);
+                    }
                 } else if (urlType === 'gift') {
                     opacity = data.giftOpacity !== undefined ? data.giftOpacity : 0.76;
                     radius = data.giftRadius !== undefined ? data.giftRadius : 28;
@@ -3093,6 +3331,8 @@
             const $wrapper = $("#alertWrapper");
 
             // Limpiar clases previas de tipo
+            clearLikePointsPill();
+            currentLikePointsEarned = (type === 'like') ? Math.max(0, Math.floor(Number(data.likePointsEarned || data.pointsEarned || 0))) : 0;
             $wrapper.removeClass("type-follow type-gift type-subscribe type-like type-reward type-points anim-enter anim-exit");
             $wrapper.addClass(`type-${type}`);
 
@@ -3308,6 +3548,11 @@
                         $userAvatar.attr("src", data.profilePic).addClass("avatar-sync-pulse").show();
                     } else {
                         $userAvatar.hide();
+                    }
+
+                    // 2b. Si esta alerta de likes incluye punto(s) ganado(s), renderizar píldora discreta adaptada al tema
+                    if (currentLikePointsEarned > 0) {
+                        renderLikePointsPillLive(currentLikePointsEarned, config);
                     }
 
                     // 3. Crear contenedor de corazones flotantes si no existe
@@ -3619,6 +3864,9 @@
                         </svg>
                     `);
                     $mediaContainer.append($badgeContainer);
+                }
+                if (type === 'like' && currentLikePointsEarned > 0) {
+                    renderLikePointsPillLive(currentLikePointsEarned, config);
                 }
             }
 
@@ -3934,6 +4182,7 @@
                     type: 'like',
                     user: "SuperLiker",
                     likes: 1200,
+                    likePointsEarned: 1,
                     message: "¡Envió 1,200 likes! ❤️",
                     profilePic: "https://i.pravatar.cc/100?img=47"
                 };
@@ -3949,8 +4198,16 @@
             if (event.data.action === 'triggerTestAlert') {
                 console.log("[alerts_overlay] Alerta de prueba local recibida:", event.data.payload);
                 const payload = event.data.payload;
-                // Filtrar simulación por tipo si la URL está restringida
-                if (urlType === 'all' || payload.type === urlType) {
+                // Filtrar simulación por tipo si la URL está restringida (permitir probar tarjeta clásica de puntos desde preview de Likes)
+                if (urlType === 'all' || payload.type === urlType || (urlType === 'like' && payload.type === 'points' && payload.fromLikePointsTest)) {
+                    if (payload && payload.replaceActive && isAlertPlaying) {
+                        if (activeAlertTimeout) clearTimeout(activeAlertTimeout);
+                        if (activeAlertExitTimeout) clearTimeout(activeAlertExitTimeout);
+                        if (watchdogTimer) clearTimeout(watchdogTimer);
+                        if (likeStormInterval) { clearInterval(likeStormInterval); likeStormInterval = null; }
+                        alertQueue = [];
+                        isAlertPlaying = false;
+                    }
                     addAlert(payload);
                 }
             } else if (event.data.action === 'updateLiveConfig' || event.data.action === 'updateConfig' || event.data.type === 'updateConfig') {
@@ -4029,6 +4286,9 @@
                             if ($hc.length > 0 && $hc.attr("data-heart-theme") !== liveTheme) {
                                 $hc.attr("data-heart-theme", liveTheme);
                                 $hc.html(buildLikeHeartInnerHtml(liveTheme));
+                            }
+                            if (currentLikePointsEarned > 0) {
+                                renderLikePointsPillLive(currentLikePointsEarned, config);
                             }
                         } else if (type === 'gift') {
                             opacity = config.giftOpacity !== undefined ? config.giftOpacity : 0.76;

@@ -8601,65 +8601,6 @@ function shouldShowStatsTicker() {
         });
       }
 
-      async function renderGamificationModalBasic() {
-        const data = getGamificationData();
-        const currentLevel = getLevelInfo(data.level);
-        const nextLevel = getNextLevelInfo(data.level);
-        const progressPercent = ((data.xp - currentLevel.xpRequired) / (nextLevel.xpRequired - currentLevel.xpRequired)) * 100;
-
-        // Actualizar información del usuario
-        document.getElementById('user-name').textContent = getCurrentUser();
-        document.getElementById('user-level-name').textContent = currentLevel.name;
-        document.getElementById('user-level-number').textContent = `Nivel ${data.level}`;
-        document.getElementById('user-points').textContent = data.points;
-
-        // Actualizar barra de progreso
-        const progressFillEl = document.getElementById('progress-fill');
-        const currentXpEl = document.getElementById('current-xp');
-        const nextLevelXpEl = document.getElementById('next-level-xp');
-
-        if (progressFillEl) progressFillEl.style.width = `${Math.min(progressPercent, 100)}%`;
-        if (currentXpEl) currentXpEl.textContent = data.xp - currentLevel.xpRequired;
-        if (nextLevelXpEl) nextLevelXpEl.textContent = nextLevel.xpRequired - currentLevel.xpRequired;
-
-        // Renderizar logros
-        renderAchievements(data);
-
-        // Renderizar rachas
-        await renderStreaks(data);
-
-        // Renderizar estadísticas personales
-        renderPersonalStats(data);
-
-        // Renderizar géneros favoritos
-        renderFavoriteGenres();
-      }
-
-      function renderAchievements(data) {
-        const container = document.getElementById('achievements-list');
-
-        container.innerHTML = ACHIEVEMENTS.map(achievement => {
-          const isUnlocked = Array.isArray(data.achievements) && data.achievements.includes(achievement.id);
-          const prog = getAchievementProgress(achievement, data.stats);
-
-          return `
-            <div class="achievement-card ${isUnlocked ? 'unlocked' : 'locked'}">
-              <div class="achievement-points">+${achievement.points}</div>
-              <div class="achievement-icon">${achievement.icon}</div>
-              <div class="achievement-title">${achievement.title}</div>
-              <div class="achievement-description">${achievement.description}</div>
-              ${prog ? `
-              <div class="achievement-progress">
-                <div class="progress-bar">
-                  <div class="progress-fill" style="width: ${prog.percent}%;"></div>
-                </div>
-                <div class="progress-text">${prog.current}/${prog.target} ${prog.unit}</div>
-              </div>` : ''}
-            </div>
-          `;
-        }).join('');
-      }
-
       function getAchievementProgress(achievement, stats) {
         const id = achievement.id;
         const safe = (v) => typeof v === 'number' && isFinite(v) ? v : 0;
@@ -8750,46 +8691,6 @@ function shouldShowStatsTicker() {
 
         // Logros de estado (VIP/Z0/Donador) no muestran progreso
         return null;
-      }
-
-      async function renderStreaks(data) {
-        try {
-          const currentUser = getCurrentUser();
-          console.log(`🔥 Renderizando rachas oficiales para ${currentUser}`);
-
-          // Las rachas ya vienen calculadas correctamente y autorizadas desde data.streaks
-          const currentStreak = data.streaks?.current || 0;
-          const bestStreak = data.streaks?.best || 0;
-
-          console.log(`📊 Rachas leídas para ${currentUser}: actual=${currentStreak}, mejor=${bestStreak}`);
-
-          const currentStreakEl = document.getElementById('current-streak');
-          const bestStreakEl = document.getElementById('best-streak');
-
-          if (currentStreakEl) {
-            currentStreakEl.textContent = `${currentStreak} días`;
-          }
-
-          if (bestStreakEl) {
-            bestStreakEl.textContent = `${bestStreak} días`;
-          }
-
-          // Renderizar calendario de actividad
-          await renderStreakCalendar();
-
-        } catch (error) {
-          console.error('Error renderizando rachas:', error);
-
-          // Valores por defecto en caso de error
-          const currentStreakEl = document.getElementById('current-streak');
-          const bestStreakEl = document.getElementById('best-streak');
-
-          if (currentStreakEl) currentStreakEl.textContent = '0 días';
-          if (bestStreakEl) bestStreakEl.textContent = '0 días';
-
-          // Renderizar calendario con datos del usuario actual
-          await renderStreakCalendar();
-        }
       }
 
       // Estado del mes/año mostrado (calendario de rachas)
@@ -8995,25 +8896,6 @@ function shouldShowStatsTicker() {
         } catch (error) {
           console.error('Error generando actividad del usuario:', error);
           return {};
-        }
-      }
-
-      async function renderPersonalStats(data) {
-        try {
-          const user = typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : getCurrentUser();
-          await renderPersonalStatsForUser(data, user);
-        } catch (error) {
-          console.error('Error renderizando estadísticas personales:', error);
-          const elements = [
-            'personal-total-songs',
-            'personal-unique-artists',
-            'personal-active-days',
-            'personal-rank'
-          ];
-          elements.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.textContent = id === 'personal-rank' ? '-' : '0';
-          });
         }
       }
 
@@ -9643,12 +9525,20 @@ function shouldShowStatsTicker() {
         const userNameEl = document.getElementById('user-name');
         const userLevelNameEl = document.getElementById('user-level-name');
         const userLevelNumberEl = document.getElementById('user-level-number');
+        const userLevelPillEl = document.getElementById('user-level-pill');
         const userPointsEl = document.getElementById('user-points');
 
         if (userNameEl) userNameEl.textContent = username;
         if (userLevelNameEl) userLevelNameEl.textContent = currentLevel.name;
         if (userLevelNumberEl) userLevelNumberEl.textContent = `Nivel ${data.level}`;
-        if (userPointsEl) userPointsEl.textContent = data.points;
+        if (userLevelPillEl) userLevelPillEl.textContent = `Nv. ${data.level}`;
+        if (userPointsEl) {
+          if (typeof setAnimatedProfilePoints === 'function') {
+            setAnimatedProfilePoints(userPointsEl, data.points);
+          } else {
+            userPointsEl.textContent = data.points;
+          }
+        }
 
         // --- NUEVO: Mostrar puntos de Likes en el header (Transparencia rápida) ---
         const userLikesPointsEl = document.getElementById('user-likes-points-display');
@@ -9747,6 +9637,10 @@ function shouldShowStatsTicker() {
         };
 
         el.classList.remove('is-vault', 'is-warn');
+        const auraEl = document.getElementById('user-avatar-aura');
+        if (auraEl) {
+          auraEl.dataset.status = (vaultUntilMs > nowMs) ? 'vault' : (isVip ? 'vip' : 'normal');
+        }
         let html = '';
         if (vaultUntilMs > nowMs) {
           el.classList.add('is-vault');
@@ -11356,7 +11250,7 @@ function shouldShowStatsTicker() {
         const sameSelectedUser = String(currentUserAtPaint || '').trim().replace(/^@/, '').toLowerCase() === key.replace(/^@/, '');
         if (bd && typeof bd.total === 'number' && sameSelectedUser) {
           const headerPointsEarly = document.getElementById('user-points');
-          if (headerPointsEarly) headerPointsEarly.textContent = String(Number(bd.total || 0));
+          if (headerPointsEarly) headerPointsEarly.textContent = Math.max(0, Math.round(Number(bd.total || 0))).toLocaleString('es-MX');
           const rewardsPointsEarly = document.getElementById('rewards-user-points');
           if (rewardsPointsEarly) rewardsPointsEarly.textContent = String(Number(bd.total || 0));
           try { renderSeasonShieldNote(u, bd); } catch (_) { }
@@ -11401,7 +11295,7 @@ function shouldShowStatsTicker() {
         setNum('breakdown-total', Number(bd.total || 0));
         bd.playedCount = Number(bd.playedCount || Math.floor(Number(bd.base || 0) / 25));
         const headerPoints = document.getElementById('user-points');
-        if (headerPoints) headerPoints.textContent = String(Number(bd.total || 0));
+        if (headerPoints) headerPoints.textContent = Math.max(0, Math.round(Number(bd.total || 0))).toLocaleString('es-MX');
         const rewardsPoints = document.getElementById('rewards-user-points');
         if (rewardsPoints) rewardsPoints.textContent = String(Number(bd.total || 0));
         const list = document.getElementById('breakdown-detail-list');
@@ -11849,50 +11743,136 @@ function shouldShowStatsTicker() {
         } catch (_) { }
         return '';
       }
+      let _profilePointsRaf = null;
+      function setAnimatedProfilePoints(el, rawTarget) {
+        if (!el) return;
+        const target = Math.max(0, Math.round(Number(rawTarget) || 0));
+        if (_profilePointsRaf) {
+          cancelAnimationFrame(_profilePointsRaf);
+          _profilePointsRaf = null;
+        }
+        const hasMotion = Boolean(document.body && document.body.getAttribute('data-motion'));
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!hasMotion || reduced || target < 10) {
+          el.textContent = target.toLocaleString('es-MX');
+          return;
+        }
+        const start = Math.max(0, Math.floor(target * 0.72));
+        const duration = 460;
+        const t0 = performance.now();
+        const step = (now) => {
+          const p = Math.min(1, (now - t0) / duration);
+          const eased = 1 - Math.pow(1 - p, 3);
+          el.textContent = Math.round(start + (target - start) * eased).toLocaleString('es-MX');
+          if (p < 1) {
+            _profilePointsRaf = requestAnimationFrame(step);
+          } else {
+            _profilePointsRaf = null;
+          }
+        };
+        _profilePointsRaf = requestAnimationFrame(step);
+      }
+
+      function triggerProfilePanelStagger(panelEl) {
+        if (!panelEl) return;
+        const cards = panelEl.querySelectorAll('.achievement-card, .stat-card, .streak-card, .likes-progress-container, .gamez-breakdown-card, .favorite-genres');
+        cards.forEach((card, idx) => {
+          card.classList.remove('zfm-bento-stagger');
+          card.style.animationDelay = `${Math.min(idx, 7) * 35}ms`;
+          void card.offsetWidth;
+          card.classList.add('zfm-bento-stagger');
+        });
+      }
+
+      (function setupProfileZeroPassControls() {
+        const searchBtn = document.getElementById('profile-toggle-search');
+        const badgeBtn = document.getElementById('profile-toggle-badge');
+        const searchDrawer = document.getElementById('profile-drawer-search');
+        const badgeDrawer = document.getElementById('profile-drawer-badge');
+        const badgeSelect = document.getElementById('badge-select');
+        const badgeLabel = document.getElementById('profile-badge-toggle-label');
+        const searchInput = document.getElementById('user-search-filter');
+        const searchDropdown = document.getElementById('user-search-dropdown');
+
+        const setDrawerState = (targetDrawer, targetBtn, open) => {
+          if (!targetDrawer || !targetBtn) return;
+          targetDrawer.hidden = !open;
+          targetBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+
+        if (searchBtn && searchDrawer) {
+          searchBtn.addEventListener('click', () => {
+            const willOpen = searchDrawer.hidden;
+            setDrawerState(searchDrawer, searchBtn, willOpen);
+            if (willOpen) {
+              setDrawerState(badgeDrawer, badgeBtn, false);
+              if (searchInput) setTimeout(() => searchInput.focus(), 40);
+            }
+          });
+        }
+
+        if (badgeBtn && badgeDrawer) {
+          badgeBtn.addEventListener('click', () => {
+            const willOpen = badgeDrawer.hidden;
+            setDrawerState(badgeDrawer, badgeBtn, willOpen);
+            if (willOpen) setDrawerState(searchDrawer, searchBtn, false);
+          });
+        }
+
+        const syncBadgeToggleText = () => {
+          if (!badgeSelect || !badgeLabel) return;
+          const opt = badgeSelect.options[badgeSelect.selectedIndex];
+          const text = opt && badgeSelect.value ? opt.textContent.trim() : '';
+          badgeLabel.textContent = text ? `🎖️ ${text}` : '🎖️ Insignia';
+        };
+        window.__syncProfileBadgeToggle = syncBadgeToggleText;
+        if (badgeSelect) {
+          badgeSelect.addEventListener('change', syncBadgeToggleText);
+          syncBadgeToggleText();
+        }
+
+        if (searchDropdown && searchDrawer && searchBtn) {
+          searchDropdown.addEventListener('click', () => {
+            setTimeout(() => setDrawerState(searchDrawer, searchBtn, false), 120);
+          });
+        }
+      })();
+
       (function setupBreakdownTab() {
+        const updateTabSlider = (btn) => {
+          const slider = document.getElementById('gamification-tab-slider');
+          if (!slider || !btn) return;
+          const idx = Number(btn.getAttribute('data-tab-index') || 0);
+          slider.style.setProperty('--tab-index', String(Number.isFinite(idx) ? idx : 0));
+        };
+        window.__syncProfileTabSlider = () => {
+          const activeBtn = document.querySelector('#gamification-modal .gamification-tab.active');
+          if (activeBtn) updateTabSlider(activeBtn);
+        };
+        window.__syncProfileTabSlider();
+
         document.addEventListener('click', async function (e) {
           const btn = e.target && e.target.closest('.gamification-tab');
           if (!btn) return;
           const tab = btn.getAttribute('data-tab') || '';
           
-          // Actualizar tabs activos
+          // Actualizar tabs activos y slider deslizante
           const tabs = document.querySelectorAll('.gamification-tab');
-          tabs.forEach(t => t.classList.remove('active'));
+          tabs.forEach(t => {
+            t.classList.remove('active');
+            t.setAttribute('aria-selected', 'false');
+          });
           btn.classList.add('active');
+          btn.setAttribute('aria-selected', 'true');
+          updateTabSlider(btn);
 
           const panels = document.querySelectorAll('.gamification-panel');
           panels.forEach(p => p.classList.remove('active'));
           const activePanel = document.getElementById('gamification-' + tab);
-          if (activePanel) activePanel.classList.add('active');
-
-          // Forzar repintado agresivo de títulos para modo oscuro y dispositivos táctiles
-          setTimeout(() => {
-            if (activePanel) {
-              const titles = activePanel.querySelectorAll('h3, h4');
-              const isDarkTheme = document.body.classList.contains('dark-theme');
-
-              titles.forEach(title => {
-                if (isDarkTheme) {
-                  const originalColor = title.style.color;
-                  title.style.color = 'transparent';
-                  requestAnimationFrame(() => {
-                    title.style.color = originalColor || '';
-                    const originalTransform = title.style.transform;
-                    title.style.transform = 'translate3d(0.1px, 0, 0)';
-                    requestAnimationFrame(() => {
-                      title.style.transform = originalTransform || 'translate3d(0, 0, 0)';
-                    });
-                  });
-                } else {
-                  const originalTransform = title.style.transform;
-                  title.style.transform = 'translateZ(0.1px)';
-                  requestAnimationFrame(() => {
-                    title.style.transform = originalTransform || 'translateZ(0)';
-                  });
-                }
-              });
-            }
-          }, 10);
+          if (activePanel) {
+            activePanel.classList.add('active');
+            triggerProfilePanelStagger(activePanel);
+          }
 
           if (tab === 'breakdown') {
             const u = getCurrentProfileUser();
@@ -14473,7 +14453,7 @@ function shouldShowStatsTicker() {
             const container = document.querySelector('.user-autocomplete-container');
             if (targetUser !== getCurrentUser()) {
               userSelect.value = targetUser;
-              if (container) container.style.display = 'none';
+              if (container) container.style.display = 'block';
               if (backBtn) {
                 backBtn.style.display = 'inline-block';
               }
@@ -15149,10 +15129,10 @@ function shouldShowStatsTicker() {
           await switchToUser(e.target.value);
         }
 
-        // Si se selecciona un usuario diferente al actual, ocultar selector y mostrar botón "Cambiar Usuario"
+        // Mantener siempre visible el buscador dentro del drawer colapsable y mostrar el botón de retorno
         if (e.target.value && e.target.value !== getCurrentUser()) {
           if (container) {
-            container.style.display = 'none';
+            container.style.display = 'block';
           }
           if (backBtn) {
             backBtn.style.display = 'inline-block';
@@ -15431,6 +15411,7 @@ function shouldShowStatsTicker() {
         const fallback = getCurrentMembership(username);
         select.value = earned.includes(currentSelected) ? currentSelected : (earned.includes(fallback) ? fallback : '');
         select.disabled = false;
+        try { if (typeof window.__syncProfileBadgeToggle === 'function') window.__syncProfileBadgeToggle(); } catch (_) { }
 
         // Mostrar botón de Estudio de Insignia Personalizada si el usuario ya canjeó custom_badge (o es Admin)
         const studioBtn = document.getElementById('open-custom-badge-studio-btn');
