@@ -2172,6 +2172,18 @@
                 adsWidgetShowIcon: true,
                 adsWidgetShowSub: true,
                 adsWidgetShowTimerBar: true,
+                adsWidgetDiSpring: 'apple',
+                adsWidgetDiShowGoal: true,
+                adsWidgetDiShowTimer: true,
+                adsWidgetDiShowFollows: true,
+                adsWidgetDiShowLikes: true,
+                adsWidgetDiShowShares: true,
+                adsWidgetDiShowWelcomes: true,
+                adsWidgetDiShowPoints: true,
+                adsWidgetDiShowLudo: true,
+                adsWidgetDiShowCard: true,
+                adsWidgetDiShowNowPlaying: false,
+                adsWidgetDiScale: 100,
                 adsWidgetItems: [
                     { icon: '🎧', text: 'ESCUCHA CON AUDÍFONOS 🎧 PARA MEJOR CALIDAD • SONIDO HI-FI EN VIVO', sub: '' },
                     { icon: '🎵', text: 'PIDE TU CANCIÓN EN EL CHAT ESCRIBIENDO !zr artista + canción', sub: '' },
@@ -5238,7 +5250,8 @@
                                     { id: 'mg-glass-pill', icon: '💊', name: '11. Glass Dynamic Pill', desc: 'Cristal Apple con borde especular', color: '#38bdf8' },
                                     { id: 'mg-vector-hud', icon: '📐', name: '12. Vector Frame SVG', desc: 'Marco vectorial auto-dibujado', color: '#818cf8' },
                                     { id: 'mg-mono-noir', icon: '⬛', name: '13. Bitono Minimal Negro', desc: 'Negro puro + Blanco editorial B&W', color: '#e2e8f0' },
-                                    { id: 'mg-mono-white', icon: '⬜', name: '14. Bitono Minimal Blanco', desc: 'Placa blanca + Tinta negra B&W', color: '#ffffff' }
+                                    { id: 'mg-mono-white', icon: '⬜', name: '14. Bitono Minimal Blanco', desc: 'Placa blanca + Tinta negra B&W', color: '#ffffff' },
+                                    { id: 'dynamic-island', icon: '🏝️', name: '15. Isla Dinámica', desc: 'iPhone Liquid 1/2/3 cápsulas 60 FPS', color: '#38bdf8' }
                                 ].map(st => {
                                     const isSelected = (overlays.adsWidgetBannerStyle || 'kinetic-glass') === st.id;
                                     return (
@@ -5379,7 +5392,9 @@
                     ? overlays.adsWidgetLudoMode
                     : 'split-dynamic';
                 const mysteryCardEnabled = overlays.mysteryCardEnabled !== false;
+                const isDynamicIsland = (overlays.adsWidgetBannerStyle || 'kinetic-glass') === 'dynamic-island';
                 const studioTabs = [
+                    { id: 'island', icon: '🏝️', label: isDynamicIsland ? 'Isla Dinámica (ON)' : 'Isla Dinámica' },
                     { id: 'messages', icon: '✍️', label: 'Mensajes y Flujo' },
                     { id: 'ludo', icon: '🎰', label: adsLudoEnabled ? 'Tragamonedas (ON)' : 'Tragamonedas (OFF)' },
                     { id: 'card', icon: '🃏', label: mysteryCardEnabled ? 'Carta (!card)' : 'Carta (OFF)' },
@@ -5557,6 +5572,188 @@
 
                         {/* CONTENIDO DE LA PESTAÑA ACTIVA (Directamente debajo de la Vista Previa) */}
                         <div role="tabpanel">
+                            {adsStudioTab === 'island' && (() => {
+                                const diSpring = overlays.adsWidgetDiSpring || 'apple';
+                                const diScale = Number(overlays.adsWidgetDiScale) || 100;
+                                const fireDiTest = (kind) => {
+                                    if (!isDynamicIsland) {
+                                        updateAdsWidgetConfig({ adsWidgetBannerStyle: 'dynamic-island' });
+                                    }
+                                    setTimeout(() => {
+                                        const ifr = document.getElementById(iframeId);
+                                        if (ifr && ifr.contentWindow) {
+                                            ifr.contentWindow.postMessage({ action: 'triggerDynamicIslandTest', kind }, '*');
+                                        }
+                                    }, isDynamicIsland ? 30 : 140);
+                                };
+                                return (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                        {/* Activador principal */}
+                                        <div style={{
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            flexWrap: 'wrap',
+                                            gap: '10px',
+                                            padding: '12px 14px',
+                                            borderRadius: '12px',
+                                            background: isDynamicIsland
+                                                ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(168, 85, 247, 0.16))'
+                                                : 'rgba(255, 255, 255, 0.04)',
+                                            border: isDynamicIsland
+                                                ? '1.5px solid rgba(56, 189, 248, 0.65)'
+                                                : '1px solid rgba(255, 255, 255, 0.12)'
+                                        }}>
+                                            <div>
+                                                <div style={{ fontWeight: '800', fontSize: '0.92rem', color: '#fff' }}>
+                                                    🏝️ Isla Dinámica Liquid 60 FPS (1, 2 o 3 cápsulas)
+                                                </div>
+                                                <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginTop: '2px' }}>
+                                                    Concentra anuncios, metas, timer, alertas ligeras, bienvenidas y minijuegos con separación líquida tipo iPhone.
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                className={`btn ${isDynamicIsland ? 'btn-primary' : 'btn-secondary'}`}
+                                                style={{ padding: '8px 14px', fontSize: '0.78rem', fontWeight: '800' }}
+                                                onClick={() => {
+                                                    if (isDynamicIsland) {
+                                                        updateAdsWidgetConfig({ adsWidgetBannerStyle: 'kinetic-glass' });
+                                                    } else {
+                                                        updateAdsWidgetConfig({ adsWidgetBannerStyle: 'dynamic-island' });
+                                                        setTimeout(() => fireDiTest('pico3'), 140);
+                                                    }
+                                                }}
+                                            >
+                                                {isDynamicIsland ? '✅ Isla Dinámica Activa (volver a clásico)' : '🏝️ Activar Isla Dinámica'}
+                                            </button>
+                                        </div>
+
+                                        {/* Simulador de corte líquido en la vista previa */}
+                                        <div style={{ padding: '11px 12px', borderRadius: '12px', background: 'rgba(15, 23, 42, 0.55)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+                                            <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#7dd3fc', marginBottom: '8px' }}>
+                                                🎬 Probar Transiciones Líquidas en la Vista Previa (60 FPS)
+                                            </div>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                                {[
+                                                    { kind: 'idle', label: '1 Isla · Reposo' },
+                                                    { kind: 'follow', label: '2 Islas · Follow + Meta' },
+                                                    { kind: 'like_point', label: '2 Islas · Likes +1 PT' },
+                                                    { kind: 'timer_goal', label: '3 Islas · Timer + Meta' },
+                                                    { kind: 'pico3', label: '🔥 3 Islas · Pico Completo' },
+                                                    { kind: 'vip', label: '👋 VIP + !card' },
+                                                    { kind: 'auto', label: '▶ Demo Auto' }
+                                                ].map(btn => (
+                                                    <button
+                                                        key={btn.kind}
+                                                        type="button"
+                                                        className="btn btn-secondary"
+                                                        style={{ padding: '6px 10px', fontSize: '0.74rem', borderColor: btn.kind === 'pico3' ? '#fbbf24' : 'rgba(255,255,255,0.16)', color: btn.kind === 'pico3' ? '#fef08a' : '#fff' }}
+                                                        onClick={() => fireDiTest(btn.kind)}
+                                                    >
+                                                        {btn.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        {/* Elasticidad + Escala */}
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                                            <div style={{ padding: '11px 12px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#e9d5ff', marginBottom: '8px' }}>🫧 Física Spring (Elasticidad)</div>
+                                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                                                    {[
+                                                        { id: 'apple', label: '🍏 Apple' },
+                                                        { id: 'snappy', label: '⚡ Rápida' },
+                                                        { id: 'bouncy', label: '🫧 Elástica' }
+                                                    ].map(sp => {
+                                                        const sel = diSpring === sp.id;
+                                                        return (
+                                                            <button
+                                                                key={sp.id}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    updateAdsWidgetConfig({ adsWidgetDiSpring: sp.id });
+                                                                    fireDiTest('pico3');
+                                                                }}
+                                                                style={{
+                                                                    padding: '7px 6px',
+                                                                    borderRadius: '8px',
+                                                                    cursor: 'pointer',
+                                                                    fontSize: '0.74rem',
+                                                                    fontWeight: '800',
+                                                                    color: '#fff',
+                                                                    background: sel ? 'rgba(168,85,247,0.3)' : 'rgba(0,0,0,0.28)',
+                                                                    border: sel ? '1.5px solid #a855f7' : '1px solid rgba(255,255,255,0.1)'
+                                                                }}
+                                                            >
+                                                                {sp.label}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                            <div style={{ padding: '11px 12px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', fontWeight: '800', color: '#e9d5ff', marginBottom: '8px' }}>
+                                                    <span>🔍 Escala de la Isla</span>
+                                                    <span style={{ color: '#38bdf8' }}>{diScale}%</span>
+                                                </div>
+                                                <input
+                                                    type="range"
+                                                    min="75"
+                                                    max="130"
+                                                    step="5"
+                                                    value={diScale}
+                                                    onChange={(e) => updateAdsWidgetConfig({ adsWidgetDiScale: parseInt(e.target.value, 10) })}
+                                                    style={{ width: '100%' }}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {/* Módulos configurables */}
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+                                            <div style={{ padding: '11px 12px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                                                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#fda4af' }}>🛰️ Satélites Laterales (se desprenden solos)</div>
+                                                {[
+                                                    { key: 'adsWidgetDiShowTimer', def: true, label: '⏱️ Temporizador / Subatón (local)' },
+                                                    { key: 'adsWidgetDiShowGoal', def: true, label: '❤️ Meta activa de Likes / Monedas (local)' },
+                                                    { key: 'adsWidgetDiShowLudo', def: true, label: '🎰 Tragamonedas (!zr ludo)' },
+                                                    { key: 'adsWidgetDiShowCard', def: true, label: '🃏 Carta Misteriosa (!card)' },
+                                                    { key: 'adsWidgetDiShowNowPlaying', def: false, label: '🎵 Canción sonando en Cider (opcional)' }
+                                                ].map(item => (
+                                                    <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.77rem', cursor: 'pointer', margin: 0 }}>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={overlays[item.key] !== undefined ? Boolean(overlays[item.key]) : item.def}
+                                                            onChange={(e) => updateAdsWidgetConfig({ [item.key]: e.target.checked })}
+                                                        />
+                                                        <span>{item.label}</span>
+                                                    </label>
+                                                ))}
+                                            </div>
+                                            <div style={{ padding: '11px 12px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                                                <div style={{ fontSize: '0.78rem', fontWeight: '800', color: '#fde68a' }}>⚡ Eventos Ligeros en Isla Central</div>
+                                                {[
+                                                    { key: 'adsWidgetDiShowFollows', def: true, label: '👤 Nuevos Seguidores (Follow)' },
+                                                    { key: 'adsWidgetDiShowLikes', def: true, label: '❤️ Hitos de Likes (con píldora +1 PT)' },
+                                                    { key: 'adsWidgetDiShowShares', def: true, label: '🔗 Compartidos del Live (Share)' },
+                                                    { key: 'adsWidgetDiShowWelcomes', def: true, label: '👋 Bienvenidas VIP / Usuarios' },
+                                                    { key: 'adsWidgetDiShowPoints', def: true, label: '💰 !puntos, !top y avisos de saldo' }
+                                                ].map(item => (
+                                                    <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.77rem', cursor: 'pointer', margin: 0 }}>
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={overlays[item.key] !== undefined ? Boolean(overlays[item.key]) : item.def}
+                                                            onChange={(e) => updateAdsWidgetConfig({ [item.key]: e.target.checked })}
+                                                        />
+                                                        <span>{item.label}</span>
+                                                    </label>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
                             {adsStudioTab === 'messages' && renderAdsMessageEditorSection()}
                             {adsStudioTab === 'ludo' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -6005,7 +6202,7 @@
                                         <div style={{ marginTop: '8px', fontSize: '0.75rem', color: '#cbd5e1', lineHeight: 1.5 }}>
                                             • Tamaño recomendado en OBS: <strong>900 × 180 px</strong> (o <strong>900 × 210 px</strong> si usas el modo <strong>Doble Piso</strong>).<br />
                                             • Recuerda pulsar <strong>💾 Guardar Diseño</strong> arriba para sincronizar el modo elegido con OBS y Firestore.<br />
-                                            • Parámetros opcionales: <code>?ludoMode=split-dynamic</code>, <code>?ludoMode=dock-expand</code>, <code>?ludoMode=split-always</code> o <code>?ludo=0</code>.
+                                            • Parámetros opcionales: <code>?island=1</code> (Isla Dinámica 60 FPS), <code>?ludoMode=split-dynamic</code>, <code>?ludoMode=dock-expand</code>, <code>?ludoMode=split-always</code> o <code>?ludo=0</code>.
                                         </div>
                                     </div>
                                 </div>
@@ -6533,6 +6730,10 @@
                     'adsWidgetAccent', 'adsWidgetAccentSec', 'adsWidgetShowIcon',
                     'adsWidgetShowSub', 'adsWidgetShowTimerBar', 'adsWidgetItems',
                     'adsWidgetLudoEnabled', 'adsWidgetLudoMode', 'adsWidgetLudoSound',
+                    'adsWidgetDiSpring', 'adsWidgetDiShowGoal', 'adsWidgetDiShowTimer',
+                    'adsWidgetDiShowFollows', 'adsWidgetDiShowLikes', 'adsWidgetDiShowShares',
+                    'adsWidgetDiShowWelcomes', 'adsWidgetDiShowPoints', 'adsWidgetDiShowLudo',
+                    'adsWidgetDiShowCard', 'adsWidgetDiShowNowPlaying', 'adsWidgetDiScale',
                     'mysteryCardEnabled', 'mysteryCardAutoEnabled', 'mysteryCardAutoIntervalMin',
                     'mysteryCardMin', 'mysteryCardMax', 'mysteryCardDurationSec',
                     'mysteryCardEntryCost', 'mysteryCardBasePrize', 'mysteryCardCarryoverEnabled',

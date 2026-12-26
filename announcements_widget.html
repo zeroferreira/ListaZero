@@ -2715,6 +2715,318 @@
         color: #ffffff;
       }
     }
+
+    /* ═══════════════════════════════════════════════════════════════════
+       MODO 15: ISLA DINÁMICA (iPhone Liquid Metaball + Spring 60 FPS GPU)
+       Activa solo cuando data-banner-style="dynamic-island"
+    ═══════════════════════════════════════════════════════════════════ */
+    #di-stage {
+      display: none;
+      position: relative;
+      width: 100%;
+      min-height: 112px;
+      align-items: center;
+      justify-content: center;
+      overflow: visible;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    #widget-stage[data-banner-style="dynamic-island"] #ad-banner,
+    #widget-stage[data-banner-style="dynamic-island"] #ludo-spark-canvas {
+      display: none !important;
+    }
+
+    #widget-stage[data-banner-style="dynamic-island"] #di-stage {
+      display: flex !important;
+    }
+
+    #di-canvas {
+      position: relative;
+      width: 680px;
+      height: 116px;
+      transform-origin: center center;
+      overflow: visible;
+      flex-shrink: 0;
+    }
+
+    .di-aura-layer,
+    .di-content-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .di-aura-blob {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      border-radius: 999px;
+      filter: blur(20px);
+      will-change: transform, opacity;
+      opacity: 0;
+      transform-origin: center center;
+    }
+
+    /* Capa líquida SVG Metaball (solo silueta negra sólida -> 0 blur en texto!) */
+    .di-goo-layer {
+      position: absolute;
+      inset: -18px -28px;
+      filter: url(#zero-island-goo);
+      -webkit-filter: url(#zero-island-goo);
+      pointer-events: none;
+      transform: translateZ(0);
+    }
+
+    .di-goo-pill {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      background: #06060c;
+      will-change: transform, width, height, border-radius;
+      transform-origin: center center;
+    }
+
+    /* Capa cristalina nítida (texto y bordes a resolución nativa Retina) */
+    .di-shell {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      color: #ffffff;
+      font-family: var(--font-active, 'Outfit', system-ui, sans-serif);
+      border: 1.4px solid rgba(255, 255, 255, 0.18);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+      will-change: transform, width, height, border-radius, opacity;
+      transform-origin: center center;
+      background: rgba(8, 8, 15, 0.35);
+    }
+
+    .di-shell::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -65%;
+      width: 42%;
+      height: 100%;
+      background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+      transform: skewX(-18deg);
+      pointer-events: none;
+      animation: diGlassSweep 4.8s ease-in-out infinite;
+    }
+
+    @keyframes diGlassSweep {
+      0%, 60% { left: -65%; opacity: 0; }
+      74%     { opacity: 1; }
+      100%    { left: 135%; opacity: 0; }
+    }
+
+    .di-inner {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.2s ease, transform 0.32s cubic-bezier(0.22, 1.2, 0.36, 1), filter 0.22s ease;
+    }
+
+    .di-inner.di-morph-out {
+      opacity: 0;
+      transform: scale(0.86);
+      filter: blur(6px);
+    }
+
+    .di-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 16px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .di-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+      line-height: 1.15;
+    }
+
+    .di-avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      background: linear-gradient(135deg, #6366f1, #ec4899);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 14px;
+      color: #ffffff;
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+    }
+
+    .di-avatar.gold {
+      border-color: #fbbf24;
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.75);
+    }
+
+    .di-eyebrow {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.75px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .di-title {
+      font-size: 15px;
+      font-weight: 900;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+    }
+
+    .di-sub {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.78);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .di-pill-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 900;
+      white-space: nowrap;
+      flex-shrink: 0;
+      background: rgba(251, 191, 36, 0.2);
+      border: 1px solid rgba(251, 191, 36, 0.8);
+      color: #fef08a;
+    }
+
+    .di-eq-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      flex-shrink: 0;
+    }
+
+    .di-eq-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 12px;
+    }
+
+    .di-eq-bars span {
+      width: 2.5px;
+      height: 12px;
+      border-radius: 2px;
+      background: linear-gradient(180deg, var(--accent-secondary, #06b6d4), var(--accent-primary, #a855f7));
+      animation: diEqPulse 0.78s ease-in-out infinite;
+    }
+
+    .di-eq-bars span:nth-child(2) { animation-delay: 0.16s; }
+    .di-eq-bars span:nth-child(3) { animation-delay: 0.32s; }
+
+    @keyframes diEqPulse {
+      0%, 100% { transform: scaleY(0.32); }
+      50%      { transform: scaleY(1); }
+    }
+
+    .di-goal-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+
+    .di-goal-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #f43f5e, #fbbf24);
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .di-slot-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .di-slot-cell {
+      width: 24px;
+      height: 26px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(251, 191, 36, 0.52);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .di-slot-cell.spinning {
+      animation: diReelHop 0.45s ease-in-out infinite;
+    }
+
+    .di-slot-cell.spinning:nth-child(2) { animation-delay: 0.11s; }
+    .di-slot-cell.spinning:nth-child(3) { animation-delay: 0.22s; }
+
+    @keyframes diReelHop {
+      0%, 100% { transform: translateY(0); }
+      50%      { transform: translateY(-2.5px); }
+    }
+
+    .di-card-mini {
+      width: 28px;
+      height: 36px;
+      border-radius: 7px;
+      background: linear-gradient(180deg, #7c3aed, #312e81);
+      border: 1.5px solid rgba(253, 224, 71, 0.85);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 900;
+      color: #fef08a;
+      flex-shrink: 0;
+      box-shadow: 0 3px 10px rgba(124, 58, 237, 0.45);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .di-shell::after,
+      .di-eq-bars span,
+      .di-slot-cell.spinning {
+        animation: none !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -2874,6 +3186,40 @@
         </div>
       </div>
     </div>
+
+    <!-- MODO 15: ISLA DINÁMICA (iPhone Liquid Metaball + Spring 60 FPS) -->
+    <svg width="0" height="0" style="position:absolute; pointer-events:none;" aria-hidden="true">
+      <defs>
+        <filter id="zero-island-goo" x="-20%" y="-40%" width="140%" height="180%" color-interpolation-filters="sRGB">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="8.5" result="blur" />
+          <feColorMatrix in="blur" mode="matrix"
+            values="1 0 0 0 0
+                    0 1 0 0 0
+                    0 0 1 0 0
+                    0 0 0 26 -11" result="goo" />
+          <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+        </filter>
+      </defs>
+    </svg>
+    <div id="di-stage" role="status" aria-live="polite">
+      <div id="di-canvas">
+        <div class="di-aura-layer">
+          <div id="di-aura-left" class="di-aura-blob"></div>
+          <div id="di-aura-center" class="di-aura-blob"></div>
+          <div id="di-aura-right" class="di-aura-blob"></div>
+        </div>
+        <div class="di-goo-layer">
+          <div id="di-goo-left" class="di-goo-pill"></div>
+          <div id="di-goo-center" class="di-goo-pill"></div>
+          <div id="di-goo-right" class="di-goo-pill"></div>
+        </div>
+        <div class="di-content-layer">
+          <div id="di-shell-left" class="di-shell"><div id="di-inner-left" class="di-inner"></div></div>
+          <div id="di-shell-center" class="di-shell"><div id="di-inner-center" class="di-inner"></div></div>
+          <div id="di-shell-right" class="di-shell"><div id="di-inner-right" class="di-inner"></div></div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Controles Flotantes (Visibles al pasar el mouse) -->
@@ -2938,6 +3284,7 @@
           <option value="mg-vector-hud">📐 12. Vector Frame SVG</option>
           <option value="mg-mono-noir">⬛ 13. Bitono Minimal Negro</option>
           <option value="mg-mono-white">⬜ 14. Bitono Minimal Blanco</option>
+          <option value="dynamic-island">🏝️ 15. Isla Dinámica (iPhone Liquid)</option>
         </select>
       </div>
       <div class="cfg-row">
@@ -3146,7 +3493,8 @@
         'mg-glass-pill',
         'mg-vector-hud',
         'mg-mono-noir',
-        'mg-mono-white'
+        'mg-mono-white',
+        'dynamic-island'
       ];
 
       const BANNER_STYLE_LABELS = {
@@ -3163,7 +3511,8 @@
         'mg-glass-pill': '💊 Motion Graphics: Glass Dynamic Pill',
         'mg-vector-hud': '📐 Motion Graphics: Vector Frame SVG',
         'mg-mono-noir': '⬛ Bitono Minimal Negro (B&W)',
-        'mg-mono-white': '⬜ Bitono Minimal Blanco (B&W)'
+        'mg-mono-white': '⬜ Bitono Minimal Blanco (B&W)',
+        'dynamic-island': '🏝️ Isla Dinámica (iPhone Liquid 60 FPS)'
       };
 
       const FLOW_MODES = ['rtl-marquee', 'rtl-continuous', 'rtl-slide'];
@@ -3280,6 +3629,18 @@
         adsWidgetLudoMode: 'split-dynamic',
         adsWidgetLudoSound: false,
         adsWidgetLudoLogoUrl: '',
+        adsWidgetDiSpring: 'apple',
+        adsWidgetDiShowGoal: true,
+        adsWidgetDiShowTimer: true,
+        adsWidgetDiShowFollows: true,
+        adsWidgetDiShowLikes: true,
+        adsWidgetDiShowShares: true,
+        adsWidgetDiShowWelcomes: true,
+        adsWidgetDiShowPoints: true,
+        adsWidgetDiShowLudo: true,
+        adsWidgetDiShowCard: true,
+        adsWidgetDiShowNowPlaying: false,
+        adsWidgetDiScale: 100,
         adsWidgetItems: DEFAULT_ADS
       };
 
@@ -3339,6 +3700,8 @@
       // URL Overrides
       const uStyle = String(urlParams.get('style') || urlParams.get('bannerStyle') || '').trim().toLowerCase();
       if (BANNER_STYLES.includes(uStyle)) currentConfig.adsWidgetBannerStyle = uStyle;
+      const uIsland = String(urlParams.get('island') || '').trim().toLowerCase();
+      if (uIsland === '1' || uIsland === 'true' || uIsland === 'on') currentConfig.adsWidgetBannerStyle = 'dynamic-island';
 
       const uFlow = String(urlParams.get('flow') || urlParams.get('flowMode') || '').trim().toLowerCase();
       if (FLOW_MODES.includes(uFlow)) currentConfig.adsWidgetFlowMode = uFlow;
@@ -4020,6 +4383,7 @@
 
         syncDrawerControls();
         renderCurrentAnnouncement(restartAnim);
+        if (typeof syncDynamicIslandMode === 'function') syncDynamicIslandMode();
       }
 
       // ─── 1-Line Messages List Editor ───
@@ -4348,7 +4712,13 @@
         const ludoSeenIds = new Set();
 
         function isCapsuleNotifType(t) {
-          return t === 'ludo_spin' || t === 'ludo_denied' || t === 'points' || t === 'roulette_ticket_denied' || t === 'rank_status' || t === 'top_liker_thanks';
+          if (t === 'ludo_spin' || t === 'ludo_denied' || t === 'points' || t === 'roulette_ticket_denied' || t === 'rank_status' || t === 'top_liker_thanks') {
+            return true;
+          }
+          if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') {
+            return t === 'follow' || t === 'like' || t === 'share' || t === 'join';
+          }
+          return false;
         }
 
         function processRtdbAlertsPayload(raw) {
@@ -4785,6 +5155,7 @@
         const wasOpen = mysteryCardIsOpen;
         mysteryCardIsOpen = false;
         mysteryCardCurrent = null;
+        if (typeof diOnMysteryCardUpdate === 'function') diOnMysteryCardUpdate({ status: 'idle' });
         mysteryCardLastEventId = '';
         mysteryCardLastHeadlineKey = '';
         bannerEl.classList.remove('card-open', 'card-flipped', 'card-shake', 'card-urgent', 'card-state-won', 'card-state-expired');
@@ -4859,6 +5230,7 @@
         const justOpened = !mysteryCardIsOpen;
         mysteryCardIsOpen = true;
         mysteryCardCurrent = { ...data, endsAt: effectiveEndsAt || data.endsAt };
+        if (typeof diOnMysteryCardUpdate === 'function') diOnMysteryCardUpdate(mysteryCardCurrent);
 
         // Pausar visualmente Ludo si estaba abierto (la cola ludoEventQueue se conserva intacta)
         if (ludoIsPlaying) {
@@ -5221,6 +5593,10 @@
 
       function enqueueCapsuleLudoEvent(evt) {
         if (!evt) return;
+        if (currentConfig.adsWidgetBannerStyle === 'dynamic-island' && typeof diHandleNotification === 'function') {
+          diHandleNotification(evt);
+          return;
+        }
         const isPointsAlert = evt.type === 'points' || evt.type === 'roulette_ticket_denied' || evt.type === 'rank_status' || evt.type === 'top_liker_thanks';
         if (!isPointsAlert && currentConfig.adsWidgetLudoEnabled === false) return;
         if (!isPointsAlert && !globalLudoEnabled && !evt.isTest && !isPreviewMode) return;
@@ -5736,11 +6112,831 @@
         }
       };
 
+      // ═══════════════════════════════════════════════════════════════
+      // MOTOR ISLA DINÁMICA (iPhone Liquid Metaball + Spring 60 FPS GPU)
+      // ═══════════════════════════════════════════════════════════════
+      const DI_SPRING_PRESETS = {
+        apple:  { kPos: 290, dPos: 23, kSize: 320, dSize: 25 },
+        snappy: { kPos: 440, dPos: 32, kSize: 470, dSize: 34 },
+        bouncy: { kPos: 255, dPos: 17, kSize: 280, dSize: 18 }
+      };
+
+      const diCanvasEl = document.getElementById('di-canvas');
+      function diMakeSpring(v, k, d) { return { val: v, vel: 0, target: v, k, d }; }
+      function diStepSpring(s, dt) {
+        const steps = dt > 0.008 ? 2 : 1;
+        const h = dt / steps;
+        for (let i = 0; i < steps; i++) {
+          const f = -s.k * (s.val - s.target) - s.d * s.vel;
+          s.vel += f * h;
+          s.val += s.vel * h;
+        }
+        return s.val;
+      }
+      function diCreateRig(slot, w, h) {
+        return {
+          slot,
+          goo: document.getElementById('di-goo-' + slot),
+          shell: document.getElementById('di-shell-' + slot),
+          inner: document.getElementById('di-inner-' + slot),
+          aura: document.getElementById('di-aura-' + slot),
+          x: diMakeSpring(0, 290, 23),
+          w: diMakeSpring(w, 320, 25),
+          h: diMakeSpring(h, 320, 25),
+          r: diMakeSpring(h / 2, 310, 25),
+          op: diMakeSpring(slot === 'center' ? 1 : 0, 260, 26),
+          contentKey: '',
+          borderColor: 'rgba(168, 85, 247, 0.6)',
+          auraColor: 'rgba(168, 85, 247, 0.42)'
+        };
+      }
+
+      const diRigs = {
+        left:   diCreateRig('left', 34, 34),
+        center: diCreateRig('center', 370, 48),
+        right:  diCreateRig('right', 34, 34)
+      };
+
+      let diRafId = null;
+      let diLastTs = 0;
+      let diPollTimer = null;
+      let diClockTimer = null;
+      let diAdTimer = null;
+      let diAdIndex = 0;
+      let diEventQueue = [];
+      let diActiveCenterEvent = null;
+      let diCenterEventTimer = null;
+      let diActiveLudoSat = null;
+      let diLudoSatTimer = null;
+      let diCardSatState = null;
+      let diLiveTimerState = null;
+      let diLiveGoalState = null;
+      let diLiveGoalConfig = null;
+      let diLastGoalCfgFetchMs = 0;
+      let diLiveNowPlaying = null;
+      let diAutoDemoTimer = null;
+      let diAutoDemoIdx = 0;
+      let diPrevSatCount = 0;
+
+      function diEsc(s) {
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function diInitials(name) {
+        const clean = String(name || 'ZF').replace(/^@/, '').trim();
+        return clean ? clean.slice(0, 2).toUpperCase() : 'ZF';
+      }
+
+      function diAvatarHtml(pic, name, isGold) {
+        const cls = isGold ? 'di-avatar gold' : 'di-avatar';
+        const safePic = String(pic || '').trim();
+        if (safePic && /^https?:\/\//i.test(safePic)) {
+          return `<img class="${cls}" src="${diEsc(safePic)}" alt="" onerror="this.outerHTML='<div class=&quot;${cls}&quot;>${diEsc(diInitials(name))}</div>'" />`;
+        }
+        return `<div class="${cls}">${diEsc(diInitials(name))}</div>`;
+      }
+
+      function diFormatClock(ms) {
+        const sec = Math.max(0, Math.ceil(Number(ms || 0) / 1000));
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+
+      function diSwapInner(rig, key, html) {
+        if (!rig || !rig.inner) return;
+        if (rig.contentKey === key) {
+          // Si la clave de layout no cambió pero hay texto dinámico (reloj/meta), actualizar sin parpadear
+          if (html && rig.inner.dataset.lastHtml !== html) {
+            rig.inner.innerHTML = html;
+            rig.inner.dataset.lastHtml = html;
+          }
+          return;
+        }
+        rig.contentKey = key || '';
+        if (!html) {
+          rig.inner.classList.add('di-morph-out');
+          setTimeout(() => {
+            if (rig.contentKey === '') {
+              rig.inner.innerHTML = '';
+              rig.inner.dataset.lastHtml = '';
+            }
+          }, 140);
+          return;
+        }
+        rig.inner.classList.add('di-morph-out');
+        setTimeout(() => {
+          if (rig.contentKey !== key) return;
+          rig.inner.innerHTML = html;
+          rig.inner.dataset.lastHtml = html;
+          requestAnimationFrame(() => rig.inner.classList.remove('di-morph-out'));
+        }, 85);
+      }
+
+      function diFitCanvas() {
+        if (!diCanvasEl || !stageEl) return;
+        const availW = stageEl.clientWidth || window.innerWidth || 680;
+        const userScale = Math.max(0.7, Math.min(1.35, (Number(currentConfig.adsWidgetDiScale) || 100) / 100));
+        const fitW = Math.min(1.15, (availW - 16) / 680);
+        const finalScale = Math.max(0.45, Math.min(fitW, userScale));
+        diCanvasEl.style.transform = `scale(${finalScale.toFixed(3)})`;
+      }
+
+      function diApplySpringPreset() {
+        const presetKey = String(currentConfig.adsWidgetDiSpring || 'apple');
+        const p = DI_SPRING_PRESETS[presetKey] || DI_SPRING_PRESETS.apple;
+        ['left', 'center', 'right'].forEach(slot => {
+          const rig = diRigs[slot];
+          rig.x.k = p.kPos; rig.x.d = p.dPos;
+          rig.w.k = p.kSize; rig.w.d = p.dSize;
+          rig.h.k = p.kSize; rig.h.d = p.dSize;
+        });
+      }
+
+      function diWakeRaf() {
+        if (diRafId || currentConfig.adsWidgetBannerStyle !== 'dynamic-island') return;
+        diLastTs = performance.now();
+        diRafId = requestAnimationFrame(diTick);
+      }
+
+      function diTick(now) {
+        if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island') {
+          diRafId = null;
+          return;
+        }
+        const dt = Math.min(0.04, Math.max(0.001, (now - diLastTs) / 1000));
+        diLastTs = now;
+        let moving = false;
+
+        ['left', 'center', 'right'].forEach(slot => {
+          const rig = diRigs[slot];
+          const x = diStepSpring(rig.x, dt);
+          const w = Math.max(26, diStepSpring(rig.w, dt));
+          const h = Math.max(26, diStepSpring(rig.h, dt));
+          const r = Math.max(13, diStepSpring(rig.r, dt));
+          const op = Math.max(0, Math.min(1, diStepSpring(rig.op, dt)));
+
+          if (
+            Math.abs(rig.x.val - rig.x.target) > 0.15 || Math.abs(rig.x.vel) > 0.5 ||
+            Math.abs(rig.w.val - rig.w.target) > 0.15 || Math.abs(rig.w.vel) > 0.5 ||
+            Math.abs(rig.h.val - rig.h.target) > 0.15 || Math.abs(rig.h.vel) > 0.5 ||
+            Math.abs(rig.op.val - rig.op.target) > 0.005 || Math.abs(rig.op.vel) > 0.02
+          ) {
+            moving = true;
+          }
+
+          const stretchX = 1 + Math.min(0.075, Math.abs(rig.x.vel) * 0.00011);
+          const stretchY = 1 / Math.sqrt(stretchX);
+          const tf = `translate3d(calc(-50% + ${x.toFixed(2)}px), -50%, 0) scale3d(${stretchX.toFixed(4)}, ${stretchY.toFixed(4)}, 1)`;
+
+          if (rig.goo) {
+            rig.goo.style.width = `${w.toFixed(1)}px`;
+            rig.goo.style.height = `${h.toFixed(1)}px`;
+            rig.goo.style.borderRadius = `${r.toFixed(1)}px`;
+            rig.goo.style.transform = tf;
+            rig.goo.style.opacity = op > 0.04 ? '1' : '0';
+          }
+          if (rig.shell) {
+            rig.shell.style.width = `${w.toFixed(1)}px`;
+            rig.shell.style.height = `${h.toFixed(1)}px`;
+            rig.shell.style.borderRadius = `${r.toFixed(1)}px`;
+            rig.shell.style.transform = tf;
+            rig.shell.style.opacity = op.toFixed(3);
+            rig.shell.style.borderColor = rig.borderColor;
+          }
+          if (rig.aura) {
+            rig.aura.style.width = `${(w * 0.92).toFixed(1)}px`;
+            rig.aura.style.height = `${(h * 0.84).toFixed(1)}px`;
+            rig.aura.style.background = rig.auraColor;
+            rig.aura.style.transform = `translate3d(calc(-50% + ${x.toFixed(2)}px), -50%, 0)`;
+            rig.aura.style.opacity = (op * 0.52).toFixed(3);
+          }
+        });
+
+        if (moving) {
+          diRafId = requestAnimationFrame(diTick);
+        } else {
+          diRafId = null;
+        }
+      }
+
+      function diBuildTimerSat() {
+        if (currentConfig.adsWidgetDiShowTimer === false || !diLiveTimerState) return null;
+        const st = diLiveTimerState;
+        const rem = st.state === 'running' && st.endsAt
+          ? Math.max(0, Number(st.endsAt) - Date.now())
+          : (st.state === 'paused' ? Math.max(0, Number(st.remainingOnPause || st.remainingMs || 0)) : 0);
+        if (rem <= 0) return null;
+        const pausedTag = st.state === 'paused' ? 'PAUSA' : (st.label ? String(st.label).slice(0, 10).toUpperCase() : 'TIMER');
+        return {
+          w: 118, h: 60, r: 30,
+          border: 'rgba(34, 211, 238, 0.78)',
+          aura: 'rgba(6, 182, 212, 0.44)',
+          key: 'sat_timer',
+          html: `
+            <div class="di-col" style="align-items:center; padding:0 12px; width:100%;">
+              <div class="di-eyebrow" style="color:#67e8f9;">⏱️ ${diEsc(pausedTag)}</div>
+              <div class="di-title" style="font-family:'JetBrains Mono',monospace; font-size:16px; font-variant-numeric:tabular-nums;">${diFormatClock(rem)}</div>
+            </div>`
+        };
+      }
+
+      function diBuildGoalSat() {
+        if (currentConfig.adsWidgetDiShowGoal === false || !diLiveGoalState) return null;
+        const g = diLiveGoalState;
+        const cfg = diLiveGoalConfig || {};
+        const type = String(g.goalType || cfg.goalType || cfg.type || 'likes').toLowerCase();
+        let current = 0;
+        let target = 0;
+        let icon = '❤️';
+        let label = 'META';
+        if (type === 'coins' || type === 'gifts') {
+          current = Number(g.sessionCoins || 0);
+          target = Number(g.target || cfg.coinsTarget || cfg.target || 500);
+          icon = '🪙';
+          label = 'MONEDAS';
+        } else if (type === 'follows' || type === 'followers') {
+          current = Number(g.sessionFollows || 0);
+          target = Number(g.target || cfg.followsTarget || cfg.target || 50);
+          icon = '👤';
+          label = 'FOLLOWS';
+        } else {
+          current = Number(g.sessionLikes || 0);
+          target = Number(g.target || cfg.likesTarget || cfg.target || 10000);
+          icon = '❤️';
+          label = 'META';
+        }
+        if (target <= 0 || (!g._isDemo && current <= 0 && !cfg.enabled)) return null;
+        const pct = Math.max(0, Math.min(100, Math.round((current / target) * 100)));
+        return {
+          w: 152, h: 60, r: 30,
+          border: 'rgba(251, 113, 133, 0.78)',
+          aura: 'rgba(244, 63, 94, 0.42)',
+          key: 'sat_goal',
+          html: `
+            <div class="di-col" style="padding:0 14px; width:100%; gap:4px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                <span class="di-eyebrow" style="color:#fda4af;">${icon} ${diEsc(label)}</span>
+                <span style="font-size:12px; font-weight:900; color:#fff; font-variant-numeric:tabular-nums;">${pct}%</span>
+              </div>
+              <div class="di-goal-track"><div class="di-goal-fill" style="width:${pct}%;"></div></div>
+            </div>`
+        };
+      }
+
+      function diBuildRightActivitySat() {
+        // Prioridad 1: Tragamonedas (!zr ludo) activa
+        if (currentConfig.adsWidgetDiShowLudo !== false && diActiveLudoSat) {
+          const l = diActiveLudoSat;
+          const isWin = l.payout > 0;
+          const cells = (l.icons || ['🍒', '💎', '7️⃣']).map(ic =>
+            `<span class="di-slot-cell ${l.spinning ? 'spinning' : ''}">${diEsc(ic)}</span>`
+          ).join('');
+          const tag = l.spinning
+            ? '⚡ !zr ludo'
+            : (isWin ? `🏆 +${Number(l.payout).toLocaleString()} PTS` : '🎰 SIN PREMIO');
+          return {
+            w: 138, h: 62, r: 31,
+            border: isWin ? 'rgba(250, 204, 21, 0.9)' : 'rgba(168, 85, 247, 0.78)',
+            aura: isWin ? 'rgba(250, 204, 21, 0.48)' : 'rgba(168, 85, 247, 0.44)',
+            key: `sat_ludo_${l.id}`,
+            html: `
+              <div class="di-col" style="align-items:center; padding:0 10px; gap:4px; width:100%;">
+                <div class="di-slot-row">${cells}</div>
+                <div class="di-eyebrow" style="color:${isWin ? '#fde047' : '#e9d5ff'};">${diEsc(tag)}</div>
+              </div>`
+          };
+        }
+        // Prioridad 2: Carta Misteriosa (!card) activa
+        if (currentConfig.adsWidgetDiShowCard !== false && diCardSatState && diCardSatState.status === 'active') {
+          const c = diCardSatState;
+          const rem = c.endsAt ? Math.max(0, Number(c.endsAt) - Date.now()) : 0;
+          const minN = Number(c.minNumber || 1);
+          const maxN = Number(c.maxNumber || 30);
+          const pot = Number(c.currentPot || c.basePrize || 100);
+          return {
+            w: 168, h: 62, r: 31,
+            border: 'rgba(192, 132, 252, 0.85)',
+            aura: 'rgba(139, 92, 246, 0.46)',
+            key: `sat_card_${c.roundId || 'active'}`,
+            html: `
+              <div class="di-row" style="padding:0 12px; gap:9px;">
+                <div class="di-card-mini">?</div>
+                <div class="di-col">
+                  <div class="di-eyebrow" style="color:#ddd6fe;">!card ${minN}–${maxN}</div>
+                  <div class="di-sub" style="color:#fde047; font-weight:900;">🏆 ${pot.toLocaleString()} · ${diFormatClock(rem)}</div>
+                </div>
+              </div>`
+          };
+        }
+        // Prioridad 3: Now Playing (Cider) si está activado
+        if (currentConfig.adsWidgetDiShowNowPlaying === true && diLiveNowPlaying && diLiveNowPlaying.title) {
+          return {
+            w: 176, h: 56, r: 28,
+            border: 'rgba(56, 189, 248, 0.7)',
+            aura: 'rgba(56, 189, 248, 0.36)',
+            key: `sat_music_${diLiveNowPlaying.title}`,
+            html: `
+              <div class="di-row" style="padding:0 12px; gap:8px;">
+                <span class="di-eq-bars" style="flex-shrink:0;"><span></span><span></span><span></span></span>
+                <div class="di-col">
+                  <div class="di-eyebrow" style="color:#7dd3fc;">🎵 SONANDO</div>
+                  <div class="di-sub" style="color:#fff;">${diEsc(diLiveNowPlaying.title)}</div>
+                </div>
+              </div>`
+          };
+        }
+        return null;
+      }
+
+      function diBuildCenterSpec(hasSatellites) {
+        if (diActiveCenterEvent) {
+          const ev = diActiveCenterEvent;
+          const compactW = hasSatellites ? 305 : 390;
+          if (ev.kind === 'follow') {
+            return {
+              w: compactW, h: 62, r: 31,
+              border: 'rgba(236, 72, 153, 0.86)', aura: 'rgba(236, 72, 153, 0.48)',
+              key: `ev_${ev.uid}`,
+              html: `
+                <div class="di-row">
+                  ${diAvatarHtml(ev.pic, ev.user, false)}
+                  <div class="di-col">
+                    <div class="di-eyebrow" style="color:#f9a8d4;">👤 NUEVO SEGUIDOR</div>
+                    <div class="di-title">${diEsc(ev.user)}</div>
+                  </div>
+                </div>`
+            };
+          }
+          if (ev.kind === 'like') {
+            const pts = Number(ev.likePointsEarned || 0);
+            const pill = pts > 0 ? `<span class="di-pill-tag">✨ +${pts} ${pts === 1 ? 'PT' : 'PTS'}</span>` : '';
+            return {
+              w: compactW, h: 62, r: 31,
+              border: pts > 0 ? 'rgba(251, 191, 36, 0.88)' : 'rgba(251, 113, 133, 0.85)',
+              aura: pts > 0 ? 'rgba(251, 191, 36, 0.48)' : 'rgba(244, 63, 94, 0.46)',
+              key: `ev_${ev.uid}`,
+              html: `
+                <div class="di-row">
+                  ${diAvatarHtml(ev.pic, ev.user, pts > 0)}
+                  <div class="di-col" style="flex:1;">
+                    <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+                      <span class="di-title">${diEsc(ev.user)}</span>
+                      ${pill}
+                    </div>
+                    <div class="di-sub">${diEsc(ev.sub || '❤️ ¡Tormenta de likes!')}</div>
+                  </div>
+                </div>`
+            };
+          }
+          if (ev.kind === 'share') {
+            return {
+              w: compactW, h: 60, r: 30,
+              border: 'rgba(16, 185, 129, 0.82)', aura: 'rgba(16, 185, 129, 0.42)',
+              key: `ev_${ev.uid}`,
+              html: `
+                <div class="di-row">
+                  ${diAvatarHtml(ev.pic, ev.user, false)}
+                  <div class="di-col">
+                    <div class="di-eyebrow" style="color:#6ee7b7;">🔗 COMPARTIÓ EL LIVE</div>
+                    <div class="di-title">${diEsc(ev.user)}</div>
+                  </div>
+                </div>`
+            };
+          }
+          if (ev.kind === 'join') {
+            return {
+              w: hasSatellites ? 320 : 410, h: hasSatellites ? 64 : 74, r: 32,
+              border: 'rgba(56, 189, 248, 0.86)', aura: 'rgba(56, 189, 248, 0.5)',
+              key: `ev_${ev.uid}`,
+              html: `
+                <div class="di-row">
+                  ${diAvatarHtml(ev.pic, ev.user, true)}
+                  <div class="di-col">
+                    <div class="di-eyebrow" style="color:#7dd3fc;">👋 ${diEsc(ev.badge || 'BIENVENIDA AL LIVE')}</div>
+                    <div class="di-title">${diEsc(ev.user)}</div>
+                    ${ev.sub ? `<div class="di-sub" style="color:#fde68a;">${diEsc(ev.sub)}</div>` : ''}
+                  </div>
+                </div>`
+            };
+          }
+          // Puntos / Rank / Top Liker / Denegados
+          const accentColor = ev.tone === 'denied' ? 'rgba(244, 63, 94, 0.88)' : (ev.tone === 'rank' ? 'rgba(56, 189, 248, 0.88)' : 'rgba(251, 191, 36, 0.88)');
+          const auraColor = ev.tone === 'denied' ? 'rgba(244, 63, 94, 0.46)' : (ev.tone === 'rank' ? 'rgba(56, 189, 248, 0.46)' : 'rgba(251, 191, 36, 0.48)');
+          return {
+            w: compactW + 15, h: 62, r: 31,
+            border: accentColor, aura: auraColor,
+            key: `ev_${ev.uid}`,
+            html: `
+              <div class="di-row" style="justify-content:space-between;">
+                <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+                  <span style="font-size:20px; flex-shrink:0;">${diEsc(ev.icon || '💰')}</span>
+                  <div class="di-col">
+                    <div class="di-title">${diEsc(ev.user)}</div>
+                    <div class="di-sub">${diEsc(ev.sub || '')}</div>
+                  </div>
+                </div>
+                ${ev.pill ? `<span class="di-pill-tag">${diEsc(ev.pill)}</span>` : ''}
+              </div>`
+          };
+        }
+
+        // Estado reposo: Anuncio actual de adsWidgetItems
+        const items = Array.isArray(currentConfig.adsWidgetItems) && currentConfig.adsWidgetItems.length > 0
+          ? currentConfig.adsWidgetItems
+          : DEFAULT_ADS;
+        const ad = items[diAdIndex % items.length] || items[0];
+        const accentRgb = hexToRgbTuple(currentConfig.adsWidgetAccent || '#a855f7', '168, 85, 247');
+        return {
+          w: hasSatellites ? 320 : 440,
+          h: hasSatellites ? 56 : 50,
+          r: hasSatellites ? 28 : 25,
+          border: `rgba(${accentRgb}, 0.68)`,
+          aura: `rgba(${accentRgb}, 0.42)`,
+          key: `ad_${diAdIndex % items.length}_${String(ad.text || '').slice(0, 18)}`,
+          html: `
+            <div class="di-row" style="gap:10px;">
+              <div class="di-eq-wrap">
+                <span style="font-size:14px; line-height:1;">${diEsc(ad.icon || '🎧')}</span>
+                <span class="di-eq-bars"><span></span><span></span><span></span></span>
+              </div>
+              <div class="di-title" style="font-size:13.5px; font-weight:800;">${diEsc(ad.text || 'ZERO FM EN VIVO')}</div>
+            </div>`
+        };
+      }
+
+      function diComposeLayout() {
+        if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island') return;
+        diApplySpringPreset();
+
+        const timerSat = diBuildTimerSat();
+        const goalSat = diBuildGoalSat();
+        const rightActSat = diBuildRightActivitySat();
+
+        // Asignación inteligente (máx 3 cápsulas simultáneas):
+        // Izquierda: Timer (prioridad) o Meta si no hay timer
+        // Derecha: Minijuego (!zr ludo / !card) o Now Playing, o Meta si Timer ya ocupa la izquierda
+        let leftSat = timerSat || goalSat || null;
+        let rightSat = rightActSat || (timerSat && goalSat ? goalSat : null);
+
+        const satCount = (leftSat ? 1 : 0) + (rightSat ? 1 : 0);
+        const centerSpec = diBuildCenterSpec(satCount > 0);
+        const gap = 14;
+
+        // Centrar simétricamente el grupo activo (1, 2 o 3 cápsulas)
+        let leftX = -32;
+        let centerX = 0;
+        let rightX = 32;
+
+        if (leftSat && rightSat) {
+          const totalW = leftSat.w + gap + centerSpec.w + gap + rightSat.w;
+          const startX = -totalW / 2;
+          leftX = startX + leftSat.w / 2;
+          centerX = startX + leftSat.w + gap + centerSpec.w / 2;
+          rightX = startX + leftSat.w + gap + centerSpec.w + gap + rightSat.w / 2;
+        } else if (leftSat) {
+          const totalW = leftSat.w + gap + centerSpec.w;
+          const startX = -totalW / 2;
+          leftX = startX + leftSat.w / 2;
+          centerX = startX + leftSat.w + gap + centerSpec.w / 2;
+          rightX = centerX + 26;
+        } else if (rightSat) {
+          const totalW = centerSpec.w + gap + rightSat.w;
+          const startX = -totalW / 2;
+          centerX = startX + centerSpec.w / 2;
+          rightX = startX + centerSpec.w + gap + rightSat.w / 2;
+          leftX = centerX - 26;
+        }
+
+        // Impulso orgánico en altura central cuando se separa o absorbe un satélite
+        if (satCount !== diPrevSatCount) {
+          diRigs.center.h.vel += satCount > diPrevSatCount ? 75 : -55;
+          diPrevSatCount = satCount;
+        }
+
+        const applyRig = (rig, spec, targetX) => {
+          if (spec) {
+            rig.x.target = targetX;
+            rig.w.target = spec.w;
+            rig.h.target = spec.h;
+            rig.r.target = spec.r;
+            rig.op.target = 1;
+            rig.borderColor = spec.border;
+            rig.auraColor = spec.aura;
+            diSwapInner(rig, spec.key, spec.html);
+          } else {
+            rig.x.target = targetX;
+            rig.w.target = 34;
+            rig.h.target = 34;
+            rig.r.target = 17;
+            rig.op.target = 0;
+            diSwapInner(rig, '', '');
+          }
+        };
+
+        applyRig(diRigs.left, leftSat, leftX);
+        applyRig(diRigs.center, centerSpec, centerX);
+        applyRig(diRigs.right, rightSat, rightX);
+        diWakeRaf();
+      }
+
+      function diProcessCenterQueue() {
+        if (diActiveCenterEvent || diEventQueue.length === 0) return;
+        const next = diEventQueue.shift();
+        diActiveCenterEvent = next;
+        diComposeLayout();
+        if (diCenterEventTimer) clearTimeout(diCenterEventTimer);
+        diCenterEventTimer = setTimeout(() => {
+          diActiveCenterEvent = null;
+          diComposeLayout();
+          if (diEventQueue.length > 0) {
+            setTimeout(diProcessCenterQueue, 240);
+          }
+        }, next.durationMs || 4000);
+      }
+
+      function diPushCenterEvent(evObj) {
+        if (diEventQueue.length >= 16) diEventQueue.shift();
+        diEventQueue.push(evObj);
+        diProcessCenterQueue();
+      }
+
+      function diOnMysteryCardUpdate(cardData) {
+        diCardSatState = cardData && cardData.status === 'active' ? cardData : null;
+        if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') {
+          if (cardData && cardData.status === 'won') {
+            diPushCenterEvent({
+              uid: `card_win_${Date.now()}`,
+              kind: 'points',
+              icon: '🏆',
+              user: String((cardData.winner && cardData.winner.user) || 'Ganador !card'),
+              sub: `¡ADIVINÓ LA CARTA #${cardData.secretNumber || ''}!`,
+              pill: `+${Number(cardData.currentPot || 0).toLocaleString()} PTS`,
+              durationMs: 4800
+            });
+          }
+          diComposeLayout();
+        }
+      }
+
+      function diHandleNotification(evt) {
+        if (!evt || !evt.type) return;
+        const t = String(evt.type).toLowerCase();
+        const user = String(evt.user || evt.uniqueId || 'Usuario').trim();
+        const uid = `${t}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+        if (t === 'ludo_spin') {
+          if (currentConfig.adsWidgetDiShowLudo === false) return;
+          const reels = Array.isArray(evt.reels) && evt.reels.length === 3
+            ? evt.reels.map(r => {
+                const sym = resolveLudoSymbol(r);
+                return sym.isBrandLogo ? 'Ø' : sym.icon;
+              })
+            : ['🍒', '💎', '7️⃣'];
+          const payout = Math.max(0, Math.floor(Number(evt.payout || 0)));
+          const satId = uid;
+          diActiveLudoSat = { id: satId, icons: ['🎰', '⚡', '🎰'], payout: 0, spinning: true };
+          diComposeLayout();
+          if (diLudoSatTimer) clearTimeout(diLudoSatTimer);
+          diLudoSatTimer = setTimeout(() => {
+            if (!diActiveLudoSat || diActiveLudoSat.id !== satId) return;
+            diActiveLudoSat = { id: satId + '_res', icons: reels, payout, spinning: false };
+            diComposeLayout();
+            diLudoSatTimer = setTimeout(() => {
+              diActiveLudoSat = null;
+              diComposeLayout();
+            }, 3400);
+          }, 1650);
+          return;
+        }
+
+        if (t === 'follow' && currentConfig.adsWidgetDiShowFollows !== false) {
+          diPushCenterEvent({ uid, kind: 'follow', user, pic: evt.profilePic || '', durationMs: 3600 });
+        } else if (t === 'like' && currentConfig.adsWidgetDiShowLikes !== false) {
+          const pts = Number(evt.likePointsEarned || evt.pointsEarned || 0);
+          const likesTxt = evt.milestone
+            ? `${Number(evt.milestone).toLocaleString('es-MX')} likes esta noche ❤️`
+            : (evt.message || '¡Tormenta de likes! ❤️');
+          diPushCenterEvent({ uid, kind: 'like', user, pic: evt.profilePic || '', likePointsEarned: pts, sub: likesTxt, durationMs: pts > 0 ? 4400 : 3500 });
+        } else if (t === 'share' && currentConfig.adsWidgetDiShowShares !== false) {
+          diPushCenterEvent({ uid, kind: 'share', user, pic: evt.profilePic || '', durationMs: 3400 });
+        } else if (t === 'join' && currentConfig.adsWidgetDiShowWelcomes !== false) {
+          const roles = Array.isArray(evt.roles) ? evt.roles : [];
+          const badge = roles.includes('vip') ? 'BIENVENIDA VIP ⭐' : (roles.includes('moderator') ? 'MODERADOR 🛡️' : (roles.includes('subscriber') ? 'SUSCRIPTOR ⚡' : 'BIENVENIDA AL LIVE'));
+          diPushCenterEvent({ uid, kind: 'join', user, pic: evt.profilePic || '', badge, sub: evt.message || '', durationMs: 3800 });
+        } else if (currentConfig.adsWidgetDiShowPoints !== false && (t === 'points' || t === 'rank_status' || t === 'top_liker_thanks' || t === 'ludo_denied' || t === 'roulette_ticket_denied')) {
+          if (t === 'points') {
+            const ptsNum = Math.max(0, Math.floor(Number(evt.points || 0)));
+            diPushCenterEvent({ uid, kind: 'points', icon: '💰', user, sub: 'SALDO DISPONIBLE', pill: `${ptsNum.toLocaleString()} PTS`, durationMs: 3500 });
+          } else if (t === 'rank_status') {
+            diPushCenterEvent({ uid, kind: 'points', tone: 'rank', icon: String(evt.icon || '🏆'), user, sub: String(evt.sub || 'POSICIÓN EN EL TOP'), pill: String(evt.pill || (evt.rank ? `#${evt.rank}` : 'TOP')), durationMs: 4000 });
+          } else if (t === 'top_liker_thanks') {
+            diPushCenterEvent({ uid, kind: 'like', user, pic: evt.profilePic || '', likePointsEarned: 0, sub: String(evt.message || '👑 #1 en Likes esta noche ❤️'), durationMs: 4600 });
+          } else {
+            diPushCenterEvent({ uid, kind: 'points', tone: 'denied', icon: '🚫', user, sub: String(evt.message || 'PUNTOS INSUFICIENTES'), pill: 'SIN SALDO', durationMs: 3000 });
+          }
+        }
+      }
+
+      async function diPollLocalBotEndpoints() {
+        if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island' || isPreviewMode) return;
+        const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
+        try {
+          if (currentConfig.adsWidgetDiShowTimer !== false) {
+            const tRes = await fetch(`${apiBase}/api/timer/state`, { cache: 'no-store' });
+            if (tRes.ok) diLiveTimerState = await tRes.json();
+          } else {
+            diLiveTimerState = null;
+          }
+        } catch (_) {}
+
+        try {
+          if (currentConfig.adsWidgetDiShowGoal !== false) {
+            const now = Date.now();
+            if (!diLiveGoalConfig || (now - diLastGoalCfgFetchMs) > 60000) {
+              diLastGoalCfgFetchMs = now;
+              const gcRes = await fetch(`${apiBase}/api/goals/config`, { cache: 'no-store' });
+              if (gcRes.ok) diLiveGoalConfig = await gcRes.json();
+            }
+            const gRes = await fetch(`${apiBase}/api/goals/state`, { cache: 'no-store' });
+            if (gRes.ok) diLiveGoalState = await gRes.json();
+          } else {
+            diLiveGoalState = null;
+          }
+        } catch (_) {}
+
+        try {
+          if (currentConfig.adsWidgetDiShowNowPlaying === true) {
+            const cRes = await fetch(`${apiBase}/api/cider/now-playing`, { cache: 'no-store' });
+            if (cRes.ok) {
+              const cData = await cRes.json();
+              const tr = (cData && cData.info) || (cData && cData.track) || cData || null;
+              diLiveNowPlaying = tr && (tr.name || tr.title) ? { title: String(tr.name || tr.title) } : null;
+            }
+          } else {
+            diLiveNowPlaying = null;
+          }
+        } catch (_) {}
+
+        diComposeLayout();
+      }
+
+      function diStopAutoDemo() {
+        if (diAutoDemoTimer) { clearInterval(diAutoDemoTimer); diAutoDemoTimer = null; }
+      }
+
+      window.triggerDynamicIslandTest = function (kind = 'pico3') {
+        diStopAutoDemo();
+        const k = String(kind || 'pico3').toLowerCase();
+        if (k === 'idle') {
+          diActiveCenterEvent = null;
+          diEventQueue = [];
+          diActiveLudoSat = null;
+          diCardSatState = null;
+          diLiveTimerState = null;
+          diLiveGoalState = null;
+          diComposeLayout();
+          return;
+        }
+        if (k === 'auto') {
+          const seq = ['idle', 'follow', 'like_point', 'pico3', 'vip'];
+          diAutoDemoIdx = 0;
+          window.triggerDynamicIslandTest(seq[0]);
+          diAutoDemoTimer = setInterval(() => {
+            diAutoDemoIdx = (diAutoDemoIdx + 1) % seq.length;
+            const step = seq[diAutoDemoIdx];
+            if (step === 'idle') {
+              diActiveCenterEvent = null; diActiveLudoSat = null; diCardSatState = null; diLiveTimerState = null; diLiveGoalState = null;
+              diComposeLayout();
+            } else if (step === 'follow') {
+              diLiveTimerState = null; diActiveLudoSat = null; diCardSatState = null;
+              diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
+              diActiveCenterEvent = { uid: 'd_f_' + Date.now(), kind: 'follow', user: 'LunaMusic_99', pic: '' };
+              diComposeLayout();
+            } else if (step === 'like_point') {
+              diLiveTimerState = null; diActiveLudoSat = null; diCardSatState = null;
+              diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 8200, target: 10000 };
+              diActiveCenterEvent = { uid: 'd_l_' + Date.now(), kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️' };
+              diComposeLayout();
+            } else if (step === 'pico3') {
+              diLiveTimerState = { state: 'running', endsAt: Date.now() + 862000, label: 'LIVE' };
+              diLiveGoalState = null;
+              diActiveLudoSat = { id: 'd_ludo_' + Date.now(), icons: ['🍒', '💎', '7️⃣'], payout: 150, spinning: true };
+              diActiveCenterEvent = { uid: 'd_p3_' + Date.now(), kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️' };
+              diComposeLayout();
+            } else if (step === 'vip') {
+              diLiveTimerState = null; diLiveGoalState = null; diActiveLudoSat = null;
+              diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 200, endsAt: Date.now() + 48000 };
+              diActiveCenterEvent = { uid: 'd_v_' + Date.now(), kind: 'join', user: '@CarlosDJ', badge: 'BIENVENIDA VIP ⭐', sub: 'Rango Leyenda · +12,400 pts' };
+              diComposeLayout();
+            }
+          }, 2600);
+          return;
+        }
+        if (k === 'follow') {
+          diLiveTimerState = null; diActiveLudoSat = null; diCardSatState = null;
+          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
+          diActiveCenterEvent = null;
+          diPushCenterEvent({ uid: 't_f_' + Date.now(), kind: 'follow', user: 'LunaMusic_99', durationMs: 4200 });
+          return;
+        }
+        if (k === 'like_point') {
+          diLiveTimerState = null; diActiveLudoSat = null; diCardSatState = null;
+          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 8500, target: 10000 };
+          diActiveCenterEvent = null;
+          diPushCenterEvent({ uid: 't_l_' + Date.now(), kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️', durationMs: 4600 });
+          return;
+        }
+        if (k === 'vip') {
+          diLiveTimerState = null; diLiveGoalState = null; diActiveLudoSat = null;
+          diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 200, endsAt: Date.now() + 48000 };
+          diActiveCenterEvent = null;
+          diPushCenterEvent({ uid: 't_v_' + Date.now(), kind: 'join', user: '@CarlosDJ', badge: 'BIENVENIDA VIP ⭐', sub: 'Rango Leyenda · +12,400 pts', durationMs: 4600 });
+          return;
+        }
+        if (k === 'timer_goal') {
+          diActiveCenterEvent = null; diActiveLudoSat = null; diCardSatState = null;
+          diLiveTimerState = { state: 'running', endsAt: Date.now() + 862000, label: 'SUBATÓN' };
+          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
+          diComposeLayout();
+          return;
+        }
+        if (k === 'card') {
+          diLiveTimerState = null; diLiveGoalState = null; diActiveLudoSat = null; diActiveCenterEvent = null;
+          diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 260, endsAt: Date.now() + 55000 };
+          diComposeLayout();
+          return;
+        }
+        // 'pico3' por defecto: 3 cápsulas simultáneas
+        diLiveTimerState = { state: 'running', endsAt: Date.now() + 862000, label: 'LIVE' };
+        diLiveGoalState = null;
+        diCardSatState = null;
+        diActiveLudoSat = { id: 't_ludo_' + Date.now(), icons: ['🍒', '💎', '7️⃣'], payout: 150, spinning: true };
+        diActiveCenterEvent = null;
+        diPushCenterEvent({ uid: 't_p3_' + Date.now(), kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️', durationMs: 5200 });
+        if (diLudoSatTimer) clearTimeout(diLudoSatTimer);
+        diLudoSatTimer = setTimeout(() => {
+          if (diActiveLudoSat) {
+            diActiveLudoSat = { ...diActiveLudoSat, spinning: false };
+            diComposeLayout();
+          }
+        }, 1600);
+      };
+
+      function syncDynamicIslandMode() {
+        const active = currentConfig.adsWidgetBannerStyle === 'dynamic-island';
+        if (!active) {
+          diStopAutoDemo();
+          if (diRafId) { cancelAnimationFrame(diRafId); diRafId = null; }
+          if (diPollTimer) { clearInterval(diPollTimer); diPollTimer = null; }
+          if (diClockTimer) { clearInterval(diClockTimer); diClockTimer = null; }
+          if (diAdTimer) { clearInterval(diAdTimer); diAdTimer = null; }
+          return;
+        }
+        diFitCanvas();
+        diComposeLayout();
+        if (!diClockTimer) {
+          diClockTimer = setInterval(() => {
+            if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island') return;
+            if ((diLiveTimerState && diLiveTimerState.state === 'running') || (diCardSatState && diCardSatState.status === 'active')) {
+              diComposeLayout();
+            }
+          }, 1000);
+        }
+        if (!diAdTimer) {
+          const rotMs = Math.max(4500, Math.min(20000, (Number(currentConfig.adsWidgetHold) || 10) * 1000));
+          diAdTimer = setInterval(() => {
+            if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island' || diActiveCenterEvent) return;
+            diAdIndex++;
+            diComposeLayout();
+          }, rotMs);
+        }
+        if (!isPreviewMode && !diPollTimer) {
+          diPollLocalBotEndpoints();
+          diPollTimer = setInterval(diPollLocalBotEndpoints, 2500);
+        }
+      }
+
+      window.addEventListener('resize', () => {
+        if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') diFitCanvas();
+      });
+
       // Live Dashboard postMessage & BroadcastChannel Receiver
       window.addEventListener('message', (event) => {
         if (!event.data) return;
-        if (event.data.action === 'nextAnnouncement' || event.data.action === 'simulateAnnouncement') {
-          nextAnnouncementNow();
+        if (event.data.action === 'triggerDynamicIslandTest') {
+          window.triggerDynamicIslandTest(event.data.kind || 'pico3');
+        } else if (event.data.action === 'nextAnnouncement' || event.data.action === 'simulateAnnouncement') {
+          if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') {
+            diAdIndex++;
+            diComposeLayout();
+          } else {
+            nextAnnouncementNow();
+          }
         } else if (event.data.action === 'previewTransition') {
           previewTransitionNow();
         } else if (event.data.action === 'triggerTestLudo') {
@@ -5758,7 +6954,9 @@
       if (bcChannel) {
         bcChannel.onmessage = (ev) => {
           if (!ev.data) return;
-          if (ev.data.action === 'previewTransition') {
+          if (ev.data.action === 'triggerDynamicIslandTest') {
+            window.triggerDynamicIslandTest(ev.data.kind || 'pico3');
+          } else if (ev.data.action === 'previewTransition') {
             previewTransitionNow();
           } else if (ev.data.action === 'triggerTestLudo') {
             if (mysteryCardIsOpen) clearMysteryCardVisuals();
@@ -5793,6 +6991,10 @@
       if (typeof ResizeObserver !== 'undefined' && viewportEl) {
         let lastVpW = viewportEl.clientWidth || 0;
         const vpObserver = new ResizeObserver(() => {
+          if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') {
+            diFitCanvas();
+            return;
+          }
           const nextW = viewportEl.clientWidth || 0;
           if (nextW > 0 && Math.abs(nextW - lastVpW) > 6) {
             lastVpW = nextW;
