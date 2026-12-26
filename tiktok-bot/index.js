@@ -7959,12 +7959,20 @@ function setupListeners() {
 
             if (db && typeof addDoc === 'function' && typeof collection === 'function' && overlayAlertsConfig && overlayAlertsConfig.welcomeOverlayEnabled !== false) {
                 const welcomeLevels = extractUserLevels(data);
-                const isSubscriber = Boolean(welcomeLevels.isSubscriber);
+                const lowerUidCheck = uid.replace(/^@/, '').toLowerCase();
+                const normNickCheck = String(nickname || '').trim().toLowerCase();
+                const isInBadgeSet = (setObj) => Boolean(setObj && (setObj.has(uid) || setObj.has(lowerUidCheck) || (normNickCheck && setObj.has(normNickCheck))));
+                const isSuperFanBadge = isInBadgeSet(badgeSets && badgeSets.superfan);
+                const isSubscriber = Boolean(welcomeLevels.isSubscriber || isSuperFanBadge);
                 const isModerator = Boolean(data.isModerator);
                 const isFollower = Boolean(data.isFollower || (data.followInfo && (data.followInfo.followStatus === 1 || data.followInfo.followStatus === 2)));
-                const isStreamer = uid.replace(/^@/, '').toLowerCase() === String(TIKTOK_USERNAME || '').replace(/^@/, '').toLowerCase();
+                const isStreamer = lowerUidCheck === String(TIKTOK_USERNAME || '').replace(/^@/, '').toLowerCase();
+                const hasVipBadge = isInBadgeSet(badgeSets && badgeSets.vip) || isInBadgeSet(badgeSets && badgeSets.z0Vip);
+                const hasTempVip = typeof tempVipUsers !== 'undefined' && (tempVipUsers.has(uid) || tempVipUsers.has(lowerUidCheck));
+                const isVipJoin = Boolean(hasVipBadge || hasTempVip);
+                const isPriorityJoin = Boolean(isStreamer || isModerator || isSubscriber || isSuperFanBadge || isVipJoin);
 
-                // Permitir para todos por defecto, salvo que el usuario active filtros específicos
+                // Permitir para todos por defecto, salvo que el usuario active filtros específicos (VIPs y SuperFans siempre pasan si la Isla o Subs están activos)
                 let allowed = false;
                 if (overlayAlertsConfig.welcomeOverlayAllowAll !== false) {
                     allowed = true; // Por defecto TODOS los usuarios son bienvenidos
@@ -7972,13 +7980,13 @@ function setupListeners() {
                     if (overlayAlertsConfig.welcomeOverlayAllowFollowers === true && isFollower) {
                         allowed = true;
                     }
-                    if (overlayAlertsConfig.welcomeOverlayAllowSubscribers === true && isSubscriber) {
+                    if (overlayAlertsConfig.welcomeOverlayAllowSubscribers === true && (isSubscriber || isSuperFanBadge || isVipJoin)) {
                         allowed = true;
                     }
                     if (overlayAlertsConfig.welcomeOverlayAllowModerators === true && isModerator) {
                         allowed = true;
                     }
-                    if (isStreamer) {
+                    if (isStreamer || (overlayAlertsConfig.adsWidgetBannerStyle === 'dynamic-island' && isPriorityJoin)) {
                         allowed = true;
                     }
                 }
@@ -8004,11 +8012,11 @@ function setupListeners() {
                         recentWelcomedUsers.set(lowerUid, nowMs);
 
                         // Protección anti-avalancha: máximo 6 notificaciones de bienvenida en 10 segundos
-                        // para que una oleada de bots/viewers no dispare decenas de lecturas en cascada.
+                        // (VIPs, SuperFans y Moderadores nunca se descartan por avalancha de viewers comunes)
                         while (recentJoinWaveTimestamps.length > 0 && (nowMs - recentJoinWaveTimestamps[0]) > 10000) {
                             recentJoinWaveTimestamps.shift();
                         }
-                        if (recentJoinWaveTimestamps.length >= MAX_JOIN_NOTIFS_PER_10S) {
+                        if (!isPriorityJoin && recentJoinWaveTimestamps.length >= MAX_JOIN_NOTIFS_PER_10S) {
                             botHealthTelemetry.joinBurstSkipped++;
                             return;
                         }
@@ -8029,15 +8037,10 @@ function setupListeners() {
                         const roles = [];
                         if (isStreamer) roles.push('streamer');
                         if (isModerator) roles.push('moderator');
+                        if (isSuperFanBadge || welcomeLevels.isSubscriber) roles.push('superfan');
                         if (isSubscriber) roles.push('subscriber');
-                        
-                        const hasVipBadge = badgeSets && badgeSets.vip && (badgeSets.vip.has(uid) || badgeSets.z0Vip.has(uid));
-                        const hasTempVip = typeof tempVipUsers !== 'undefined' && tempVipUsers.has(uid);
-                        if (hasVipBadge || hasTempVip) {
-                            roles.push('vip');
-                        }
-                        
-                        if (badgeSets && badgeSets.donador && badgeSets.donador.has(uid)) {
+                        if (isVipJoin) roles.push('vip');
+                        if (isInBadgeSet(badgeSets && badgeSets.donador)) {
                             roles.push('donador');
                         }
                         if (isFollower) roles.push('follower');
@@ -8052,6 +8055,7 @@ function setupListeners() {
                             profilePic: avatarUrl,
                             message: '¡Entró al Live!',
                             roles: roles,
+                            memberLevel: Number(welcomeLevels.memberLevel || 0),
                             timestamp: serverTimestamp()
                         });
                         trackFirestoreWrite(1);

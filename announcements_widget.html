@@ -3741,16 +3741,21 @@
         adsWidgetDiSpring: 'apple',
         adsWidgetDiSkin: 'neon-glass',
         adsWidgetDiShowGoal: true,
+        adsWidgetDiGoalMode: 'smart',
         adsWidgetDiShowTimer: true,
         adsWidgetDiShowFollows: true,
         adsWidgetDiShowLikes: true,
         adsWidgetDiShowShares: true,
         adsWidgetDiShowWelcomes: true,
+        adsWidgetDiWelcomeFilter: 'vip',
         adsWidgetDiShowRewards: true,
+        adsWidgetDiShowGifts: true,
+        adsWidgetDiShowSubs: true,
         adsWidgetDiShowPoints: true,
         adsWidgetDiShowLudo: true,
         adsWidgetDiShowCard: true,
         adsWidgetDiShowNowPlaying: false,
+        adsWidgetDiCiderMode: 'peek',
         adsWidgetDiScale: 100,
         adsWidgetItems: DEFAULT_ADS
       };
@@ -4842,7 +4847,7 @@
             return true;
           }
           if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') {
-            return t === 'follow' || t === 'like' || t === 'share' || t === 'join' || t === 'reward';
+            return t === 'follow' || t === 'like' || t === 'share' || t === 'join' || t === 'reward' || t === 'gift' || t === 'subscribe';
           }
           return false;
         }
@@ -4936,26 +4941,31 @@
 
             // Escuchar Bienvenidas (liveOverlays/welcome) + satélites en tiempo real para Isla Dinámica (funciona en TikTok Studio y en los 3 perfiles)
             firebase.database().ref('liveOverlays/welcome').on('value', (snap) => {
+              diSatWsLastMs.welcome = Date.now();
               const val = snap && typeof snap.val === 'function' ? snap.val() : null;
               processRtdbWelcomePayload(val);
             }, () => {});
 
             firebase.database().ref('liveOverlays/timerConfig').on('value', (snap) => {
+              diSatWsLastMs.timer = Date.now();
               const val = snap && typeof snap.val === 'function' ? snap.val() : null;
               if (typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('timer', val);
             }, () => {});
 
             firebase.database().ref('liveOverlays/goalConfig').on('value', (snap) => {
+              diSatWsLastMs.goalConfig = Date.now();
               const val = snap && typeof snap.val === 'function' ? snap.val() : null;
               if (typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('goalConfig', val);
             }, () => {});
 
             firebase.database().ref('liveOverlays/general').on('value', (snap) => {
+              diSatWsLastMs.goalState = Date.now();
               const val = snap && typeof snap.val === 'function' ? snap.val() : null;
               if (typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('goalState', val);
             }, () => {});
 
             firebase.database().ref('liveOverlays/ciderNowPlaying').on('value', (snap) => {
+              diSatWsLastMs.cider = Date.now();
               const val = snap && typeof snap.val === 'function' ? snap.val() : null;
               if (typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('cider', val);
             }, () => {});
@@ -4965,9 +4975,10 @@
           rtdbAlertsWsAttached = false;
         }
 
-        // Respaldo REST siempre activo con cache-buster ?t= (el navegador embebido de TikTok Live Studio a veces cachea GETs sin query)
+        // Respaldo REST siempre activo con cache-buster ?t= (el navegador embebido de TikTok Live Studio a veces cachea GETs sin query o duerme el WebSocket)
         let lastRestAlertsCfgPollMs = 0;
         let lastRestAlertsPollMs = 0;
+        let lastRestDiSatPollMs = 0;
         async function pollMysteryCardRest() {
           try {
             const now = Date.now();
@@ -4993,6 +5004,27 @@
                 const alVal = await alRes.json();
                 processRtdbAlertsPayload(alVal);
               }
+            }
+            // Respaldo REST para satélites de Isla Dinámica si WebSocket RTDB no ha entregado datos recientemente
+            if (cardRtdbBase && currentConfig.adsWidgetBannerStyle === 'dynamic-island' && (now - lastRestDiSatPollMs) >= 7500) {
+              lastRestDiSatPollMs = now;
+              const satJobs = [];
+              if (!diSatWsLastMs.timer || (now - diSatWsLastMs.timer) > 15000) {
+                satJobs.push(fetch(`${cardRtdbBase}/liveOverlays/timerConfig.json?t=${now}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => { if (v && typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('timer', v); }).catch(() => {}));
+              }
+              if (!diSatWsLastMs.goalConfig || (now - diSatWsLastMs.goalConfig) > 25000) {
+                satJobs.push(fetch(`${cardRtdbBase}/liveOverlays/goalConfig.json?t=${now}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => { if (v && typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('goalConfig', v); }).catch(() => {}));
+              }
+              if (!diSatWsLastMs.goalState || (now - diSatWsLastMs.goalState) > 15000) {
+                satJobs.push(fetch(`${cardRtdbBase}/liveOverlays/general.json?t=${now}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => { if (v && typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('goalState', v); }).catch(() => {}));
+              }
+              if (!diSatWsLastMs.welcome || (now - diSatWsLastMs.welcome) > 15000) {
+                satJobs.push(fetch(`${cardRtdbBase}/liveOverlays/welcome.json?t=${now}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => { if (v) processRtdbWelcomePayload(v); }).catch(() => {}));
+              }
+              if (!window.ZERO_FM_IS_GAMING && currentConfig.adsWidgetDiShowNowPlaying === true && (!diSatWsLastMs.cider || (now - diSatWsLastMs.cider) > 15000)) {
+                satJobs.push(fetch(`${cardRtdbBase}/liveOverlays/ciderNowPlaying.json?t=${now}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => { if (v && typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('cider', v); }).catch(() => {}));
+              }
+              if (satJobs.length > 0) await Promise.all(satJobs);
             }
           } catch (_) {}
           const nextRestPollMs = (cardWsReceivedAny && rtdbAlertsWsAttached && !mysteryCardIsOpen) ? 12000 : (mysteryCardIsOpen ? 1500 : 2500);
@@ -6337,11 +6369,28 @@
       let diLiveGoalConfig = null;
       let diLastGoalCfgFetchMs = 0;
       let diLiveNowPlaying = null;
+      let diCiderPeekUntilMs = 0;
+      let diCiderPeekTimer = null;
+      let diLastCiderTrackKey = '';
+      let diGoalLastCount = null;
+      let diGoalLastType = '';
+      let diGoalPeekUntilMs = 0;
+      let diGoalPeekTimer = null;
+      let diGoalCelebratedKey = '';
+      let diSavedLiveSnapshot = null;
+      const diSatWsLastMs = { timer: 0, goalConfig: 0, goalState: 0, welcome: 0, cider: 0 };
       let diAutoDemoTimer = null;
       let diAutoDemoIdx = 0;
       let diTestRestoreTimer = null;
       let diPrevLeftActive = false;
       let diPrevRightActive = false;
+
+      function diFmtCompact(n) {
+        const v = Math.max(0, Number(n) || 0);
+        if (v >= 1000000) return (v / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+        if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
+        return v.toLocaleString('es-MX');
+      }
 
       function diEsc(s) {
         return String(s == null ? '' : s)
@@ -6436,38 +6485,109 @@
       function diComputeGoalMeta() {
         if (currentConfig.adsWidgetDiShowGoal === false || !diLiveGoalState) return null;
         const g = diLiveGoalState;
-        const cfg = diLiveGoalConfig || {};
-        const type = String(g.goalType || cfg.goalType || cfg.type || 'likes').toLowerCase();
-        const typeCfg = (cfg && typeof cfg[type] === 'object' && cfg[type]) ? cfg[type] : {};
+        const cfg = diLiveGoalConfig || null;
+        const isDemo = Boolean(g._isDemo);
+
+        let type = '';
+        let typeCfg = {};
+        if (isDemo) {
+          type = String(g.goalType || 'likes').toLowerCase();
+        } else {
+          // Solo mostrar si existe una meta REALMENTE activada (enabled === true) en goalOverlayConfig
+          if (!cfg || typeof cfg !== 'object') return null;
+          const pref = String(cfg.goalType || cfg.type || '').toLowerCase();
+          const hasNested = ['likes', 'coins', 'follows', 'shares'].some(t => cfg[t] && typeof cfg[t] === 'object');
+          if (hasNested) {
+            if (pref && cfg[pref] && cfg[pref].enabled === true) {
+              type = pref;
+            } else {
+              const firstActive = ['likes', 'coins', 'follows', 'shares'].find(t => cfg[t] && cfg[t].enabled === true);
+              if (!firstActive) return null;
+              type = firstActive;
+            }
+            typeCfg = cfg[type] || {};
+          } else {
+            if (cfg.enabled !== true) return null;
+            type = pref || 'likes';
+          }
+        }
+
         let current = 0;
         let target = 0;
         let icon = '❤️';
         let label = 'META';
         if (type === 'coins' || type === 'gifts') {
-          current = Number(g.sessionCoins || 0);
-          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || cfg.coinsTarget || cfg.goalTarget || cfg.target || 500);
+          current = Math.max(0, Number(g.sessionCoins || 0));
+          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || (cfg && (cfg.coinsTarget || cfg.goalTarget || cfg.target)) || 500);
           icon = '🪙';
           label = 'MONEDAS';
         } else if (type === 'follows' || type === 'followers') {
-          current = Number(g.sessionFollows || 0);
-          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || cfg.followsTarget || cfg.goalTarget || cfg.target || 50);
+          current = Math.max(0, Number(g.sessionFollows || 0));
+          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || (cfg && (cfg.followsTarget || cfg.goalTarget || cfg.target)) || 50);
           icon = '👤';
           label = 'FOLLOWS';
         } else if (type === 'shares') {
-          current = Number(g.sessionShares || 0);
-          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || cfg.sharesTarget || cfg.goalTarget || cfg.target || 50);
+          current = Math.max(0, Number(g.sessionShares || 0));
+          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || (cfg && (cfg.sharesTarget || cfg.goalTarget || cfg.target)) || 50);
           icon = '🔗';
           label = 'SHARES';
         } else {
-          current = Number(g.sessionLikes || 0);
-          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || cfg.likesTarget || cfg.goalTarget || cfg.target || 10000);
+          const useStreamLikes = Boolean(typeCfg.useStreamLikes || (cfg && cfg.useStreamLikes));
+          current = Math.max(0, Number(useStreamLikes ? (g.streamTotalLikes || g.sessionLikes || 0) : (g.sessionLikes || 0)));
+          target = Number(g.target || typeCfg.goalTarget || typeCfg.target || (cfg && (cfg.likesTarget || cfg.goalTarget || cfg.target)) || 10000);
           icon = '❤️';
-          label = 'META';
+          label = 'META LIKES';
         }
-        const isEnabled = Boolean(g._isDemo || current > 0 || cfg.enabled || typeCfg.enabled);
-        if (target <= 0 || !isEnabled) return null;
+        if (target <= 0) return null;
         const pct = Math.max(0, Math.min(100, Math.round((current / target) * 100)));
-        return { type, icon, label, pct };
+
+        // Detección inteligente de progreso real y celebración al llegar al 100%
+        if (!isDemo) {
+          const goalSig = `${type}:${target}`;
+          if (diGoalLastType !== goalSig) {
+            diGoalLastType = goalSig;
+            diGoalLastCount = current;
+            if (pct < 100 && diGoalCelebratedKey === goalSig) diGoalCelebratedKey = '';
+          } else if (diGoalLastCount !== null && current > diGoalLastCount) {
+            const prevPct = Math.round((diGoalLastCount / target) * 100);
+            diGoalLastCount = current;
+            diGoalPeekUntilMs = Date.now() + 9500;
+            if (diGoalPeekTimer) clearTimeout(diGoalPeekTimer);
+            diGoalPeekTimer = setTimeout(() => {
+              if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') diCheckPollSigAndCompose();
+            }, 9700);
+            // ¡Celebración dorada al cruzar el 100%!
+            if (pct >= 100 && prevPct < 100 && diGoalCelebratedKey !== goalSig) {
+              diGoalCelebratedKey = goalSig;
+              diPushCenterEvent({
+                uid: `goal_win_${Date.now()}`,
+                priority: 92,
+                kind: 'goal_reached',
+                user: `¡META DE ${label} CUMPLIDA!`,
+                sub: `${diFmtCompact(current)} / ${diFmtCompact(target)} alcanzado 🎉`,
+                rightSat: {
+                  w: 196, h: 74, r: 37,
+                  b1: '#34d399', b2: '#fbbf24',
+                  border: 'rgba(52, 211, 153, 0.92)',
+                  aura: 'rgba(16, 185, 129, 0.52)',
+                  orb1: 'rgba(16, 185, 129, 0.58)', orb2: 'rgba(251, 191, 36, 0.48)',
+                  eyebrow: '🏆 OBJETIVO', eyebrowColor: '#a7f3d0',
+                  value: '100% ✅', valueColor: '#fde047'
+                },
+                durationMs: 5600
+              });
+            }
+          }
+          // Modo inteligente ("smart" peek): solo aparece si está avanzando, en recta final (>=75%) o recién cumplida
+          const goalMode = String(currentConfig.adsWidgetDiGoalMode || 'smart').toLowerCase();
+          if (goalMode !== 'always') {
+            const peeking = Date.now() < diGoalPeekUntilMs;
+            const finalStretch = pct >= 75 && pct < 100;
+            if (!peeking && !finalStretch) return null;
+          }
+        }
+
+        return { type, icon, label, current, target, pct };
       }
 
       function diBuildTimerSat() {
@@ -6494,16 +6614,19 @@
       function diBuildGoalSat() {
         const meta = diComputeGoalMeta();
         if (!meta) return null;
+        const isHot = meta.pct >= 80;
         return {
-          w: 220, h: 70, r: 35,
-          border: 'rgba(251, 113, 133, 0.8)',
-          aura: 'rgba(244, 63, 94, 0.42)',
+          w: 232, h: 70, r: 35,
+          b1: isHot ? '#fbbf24' : '#fb7185',
+          b2: isHot ? '#f43f5e' : '#a855f7',
+          border: isHot ? 'rgba(251, 191, 36, 0.9)' : 'rgba(251, 113, 133, 0.8)',
+          aura: isHot ? 'rgba(251, 191, 36, 0.48)' : 'rgba(244, 63, 94, 0.42)',
           key: `sat_goal_${meta.type}`,
           html: `
-            <div class="di-col" style="padding:0 18px; width:100%; gap:6px;">
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                <span class="di-eyebrow" style="color:#fda4af;">${meta.icon} ${diEsc(meta.label)}</span>
-                <span id="di-goal-pct" style="font-size:15px; font-weight:900; color:#fff; font-variant-numeric:tabular-nums;">${meta.pct}%</span>
+            <div class="di-col" style="padding:0 16px; width:100%; gap:5px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                <span class="di-eyebrow" style="color:${isHot ? '#fde047' : '#fda4af'};">${meta.icon} <span id="di-goal-ratio">${diFmtCompact(meta.current)}/${diFmtCompact(meta.target)}</span></span>
+                <span id="di-goal-pct" style="font-size:14px; font-weight:900; color:#fff; font-variant-numeric:tabular-nums;">${meta.pct}%</span>
               </div>
               <div class="di-goal-track"><div id="di-goal-fill" class="di-goal-fill" style="transform:scaleX(${(meta.pct / 100).toFixed(3)});"></div></div>
             </div>`
@@ -6511,10 +6634,31 @@
       }
 
       function diBuildRightActivitySat() {
-        // Prioridad 0: Canje de Recompensa recién activado (divide la cápsula con estatus/costo)
+        // Prioridad 0: Cápsula compañera del evento estrella activo (Canje, Regalo, SuperFan, Entrada VIP, Meta Cumplida)
+        if (diActiveCenterEvent && diActiveCenterEvent.rightSat) {
+          const rs = diActiveCenterEvent.rightSat;
+          return {
+            w: rs.w || 228,
+            h: rs.h || 74,
+            r: rs.r || 37,
+            b1: rs.b1 || '#fbbf24',
+            b2: rs.b2 || '#ec4899',
+            border: rs.border || 'rgba(251, 191, 36, 0.9)',
+            aura: rs.aura || 'rgba(251, 191, 36, 0.5)',
+            orb1: rs.orb1 || 'rgba(251, 191, 36, 0.55)',
+            orb2: rs.orb2 || 'rgba(236, 72, 153, 0.48)',
+            key: `sat_ev_${diActiveCenterEvent.uid}_${diActiveCenterEvent.comboVer || 0}`,
+            html: `
+              <div class="di-col" style="align-items:center; padding:0 15px; width:100%; gap:2px;">
+                <div class="di-eyebrow" style="color:${rs.eyebrowColor || '#f5d0fe'};">${diEsc(rs.eyebrow || '✨ DESTACADO')}</div>
+                <div class="di-title" style="font-size:${rs.fontSize || 20}px; color:${rs.valueColor || '#fde047'}; text-shadow:0 0 12px rgba(251,191,36,0.7);">${diEsc(rs.value || '')}</div>
+              </div>`
+          };
+        }
+        // Prioridad 1: Canje de Recompensa recién activado (compatibilidad directa)
         if (currentConfig.adsWidgetDiShowRewards !== false && diActiveRewardSat) {
           const rw = diActiveRewardSat;
-          const costText = rw.cost > 0 ? `-${Number(rw.cost).toLocaleString()} PTS` : '🎁 CANJEADO';
+          const costText = rw.label || (rw.cost > 0 ? `-${Number(rw.cost).toLocaleString()} PTS` : '🎁 CANJEADO');
           return {
             w: 244, h: 74, r: 37,
             b1: '#fbbf24', b2: '#ec4899',
@@ -6525,11 +6669,11 @@
             html: `
               <div class="di-col" style="align-items:center; padding:0 16px; width:100%; gap:2px;">
                 <div class="di-eyebrow" style="color:#f5d0fe;">✨ CANJE ACTIVO</div>
-                <div class="di-title" style="font-size:21px; color:#fde047; text-shadow:0 0 12px rgba(251,191,36,0.75);">${diEsc(costText)}</div>
+                <div class="di-title" style="font-size:20px; color:#fde047; text-shadow:0 0 12px rgba(251,191,36,0.75);">${diEsc(costText)}</div>
               </div>`
           };
         }
-        // Prioridad 1: Tragamonedas (!zr ludo) activa
+        // Prioridad 2: Tragamonedas (!zr ludo) activa
         if (currentConfig.adsWidgetDiShowLudo !== false && diActiveLudoSat) {
           const l = diActiveLudoSat;
           const isWin = l.payout > 0;
@@ -6554,44 +6698,54 @@
               </div>`
           };
         }
-        // Prioridad 2: Carta Misteriosa (!card) activa
+        // Prioridad 3: Carta Misteriosa (!card) activa (auto-descartada si expiró)
         if (currentConfig.adsWidgetDiShowCard !== false && diCardSatState && diCardSatState.status === 'active') {
           const c = diCardSatState;
           const rem = c.endsAt ? Math.max(0, Number(c.endsAt) - Date.now()) : 0;
-          const minN = Number(c.minNumber || 1);
-          const maxN = Number(c.maxNumber || 30);
-          const pot = Number(c.currentPot || c.basePrize || 100);
-          return {
-            w: 236, h: 70, r: 35,
-            border: 'rgba(192, 132, 252, 0.88)',
-            aura: 'rgba(139, 92, 246, 0.46)',
-            key: `sat_card_${c.roundId || 'active'}`,
-            html: `
-              <div class="di-row" style="padding:0 16px; gap:11px;">
-                <div class="di-card-mini">?</div>
-                <div class="di-col">
-                  <div class="di-eyebrow" style="color:#ddd6fe;">!card ${minN}–${maxN}</div>
-                  <div class="di-sub" style="color:#fde047; font-weight:900;">🏆 ${pot.toLocaleString()} · <span id="di-card-clock">${diFormatClock(rem)}</span></div>
-                </div>
-              </div>`
-          };
+          if (!c.endsAt || rem > 0) {
+            const minN = Number(c.minNumber || 1);
+            const maxN = Number(c.maxNumber || 30);
+            const pot = Number(c.currentPot || c.basePrize || 100);
+            return {
+              w: 236, h: 70, r: 35,
+              border: 'rgba(192, 132, 252, 0.88)',
+              aura: 'rgba(139, 92, 246, 0.46)',
+              key: `sat_card_${c.roundId || 'active'}`,
+              html: `
+                <div class="di-row" style="padding:0 16px; gap:11px;">
+                  <div class="di-card-mini">?</div>
+                  <div class="di-col">
+                    <div class="di-eyebrow" style="color:#ddd6fe;">!card ${minN}–${maxN}</div>
+                    <div class="di-sub" style="color:#fde047; font-weight:900;">🏆 ${pot.toLocaleString()} · <span id="di-card-clock">${diFormatClock(rem)}</span></div>
+                  </div>
+                </div>`
+            };
+          }
         }
-        // Prioridad 3: Now Playing (Cider) si está activado
-        if (currentConfig.adsWidgetDiShowNowPlaying === true && diLiveNowPlaying && diLiveNowPlaying.title) {
-          return {
-            w: 236, h: 68, r: 34,
-            border: 'rgba(56, 189, 248, 0.74)',
-            aura: 'rgba(56, 189, 248, 0.38)',
-            key: `sat_music_${diLiveNowPlaying.title}`,
-            html: `
-              <div class="di-row" style="padding:0 16px; gap:10px;">
-                <span class="di-eq-bars" style="flex-shrink:0;"><span></span><span></span><span></span></span>
-                <div class="di-col">
-                  <div class="di-eyebrow" style="color:#7dd3fc;">🎵 SONANDO</div>
-                  <div class="di-sub" style="color:#fff;">${diEsc(diLiveNowPlaying.title)}</div>
-                </div>
-              </div>`
-          };
+        // Prioridad 4: Now Playing (Cider) — solo en perfiles de Música (auto-oculto en Game Z)
+        if (!window.ZERO_FM_IS_GAMING && currentConfig.adsWidgetDiShowNowPlaying === true && diLiveNowPlaying && diLiveNowPlaying.title) {
+          const ciderMode = String(currentConfig.adsWidgetDiCiderMode || 'peek').toLowerCase();
+          const ciderAllowed = ciderMode === 'always' || Date.now() < diCiderPeekUntilMs;
+          if (ciderAllowed) {
+            const subMeta = diLiveNowPlaying.requester
+              ? `🎵 PEDIDA · ${diLiveNowPlaying.requester}`
+              : (diLiveNowPlaying.artist ? `🎵 ${diLiveNowPlaying.artist}` : '🎵 SONANDO');
+            return {
+              w: 248, h: 68, r: 34,
+              b1: '#38bdf8', b2: '#a855f7',
+              border: 'rgba(56, 189, 248, 0.78)',
+              aura: 'rgba(56, 189, 248, 0.4)',
+              key: `sat_music_${diLiveNowPlaying.title}_${diLiveNowPlaying.requester || ''}`,
+              html: `
+                <div class="di-row" style="padding:0 16px; gap:10px;">
+                  <span class="di-eq-bars" style="flex-shrink:0;"><span></span><span></span><span></span></span>
+                  <div class="di-col">
+                    <div class="di-eyebrow" style="color:#7dd3fc;">${diEsc(subMeta)}</div>
+                    <div class="di-sub" style="color:#fff;">${diEsc(diLiveNowPlaying.title)}</div>
+                  </div>
+                </div>`
+            };
+          }
         }
         return null;
       }
@@ -6600,6 +6754,59 @@
         const w = Math.max(360, Math.round(targetWidth || DI_TOTAL_WIDTH));
         if (diActiveCenterEvent) {
           const ev = diActiveCenterEvent;
+          if (ev.kind === 'subscribe') {
+            return {
+              w, h: 76, r: 38,
+              b1: '#fbbf24', b2: '#a855f7',
+              border: 'rgba(251, 191, 36, 0.96)', aura: 'rgba(251, 191, 36, 0.56)',
+              orb1: 'rgba(251, 191, 36, 0.65)', orb2: 'rgba(168, 85, 247, 0.55)',
+              key: `ev_${ev.uid}`,
+              html: `
+                <div class="di-row">
+                  ${diAvatarHtml(ev.pic, ev.user, true)}
+                  <div class="di-col" style="flex:1;">
+                    <div class="di-eyebrow" style="color:#fde047;">👑 ¡NUEVO SUPERFAN EN EL LIVE!</div>
+                    <div class="di-title" style="font-size:21px; text-shadow:0 0 14px rgba(251,191,36,0.65);">${diEsc(ev.user)}</div>
+                  </div>
+                </div>`
+            };
+          }
+          if (ev.kind === 'gift') {
+            const countTxt = ev.repeatCount > 1 ? ` ×${ev.repeatCount}` : '';
+            return {
+              w, h: 74, r: 37,
+              b1: '#06b6d4', b2: '#fbbf24',
+              border: 'rgba(56, 189, 248, 0.92)', aura: 'rgba(6, 182, 212, 0.52)',
+              orb1: 'rgba(6, 182, 212, 0.58)', orb2: 'rgba(251, 191, 36, 0.5)',
+              key: `ev_${ev.uid}_${ev.comboVer || 0}`,
+              html: `
+                <div class="di-row">
+                  ${diAvatarHtml(ev.pic, ev.user, ev.coins >= 50)}
+                  <div class="di-col" style="flex:1;">
+                    <div class="di-eyebrow" style="color:#67e8f9;">💎 REGALO · ${diEsc(ev.user)}</div>
+                    <div class="di-title" style="font-size:20px;">${diEsc(ev.giftName || 'Regalo')}${diEsc(countTxt)}</div>
+                  </div>
+                </div>`
+            };
+          }
+          if (ev.kind === 'goal_reached') {
+            return {
+              w, h: 74, r: 37,
+              b1: '#34d399', b2: '#fbbf24',
+              border: 'rgba(52, 211, 153, 0.94)', aura: 'rgba(16, 185, 129, 0.54)',
+              orb1: 'rgba(16, 185, 129, 0.62)', orb2: 'rgba(251, 191, 36, 0.52)',
+              key: `ev_${ev.uid}`,
+              html: `
+                <div class="di-row">
+                  <div class="di-avatar gold" style="background:linear-gradient(135deg,#10b981,#f59e0b); font-size:22px;">🏆</div>
+                  <div class="di-col" style="flex:1;">
+                    <div class="di-eyebrow" style="color:#a7f3d0;">🎉 ¡LO LOGRAMOS EN EQUIPO!</div>
+                    <div class="di-title" style="font-size:20px; color:#fde047;">${diEsc(ev.user)}</div>
+                    ${ev.sub ? `<div class="di-sub" style="color:#d1fae5;">${diEsc(ev.sub)}</div>` : ''}
+                  </div>
+                </div>`
+            };
+          }
           if (ev.kind === 'reward') {
             return {
               w, h: 74, r: 37,
@@ -6613,6 +6820,24 @@
                   <div class="di-col" style="flex:1;">
                     <div class="di-eyebrow" style="color:#fde047;">🏆 RECOMPENSA CANJEADA · ${diEsc(ev.user)}</div>
                     <div class="di-title" style="font-size:20px; text-shadow:0 0 14px rgba(251,191,36,0.55);">${diEsc(ev.rewardName || ev.sub || 'Recompensa VIP ✨')}</div>
+                  </div>
+                </div>`
+            };
+          }
+          if (ev.kind === 'vip_join') {
+            return {
+              w, h: 76, r: 38,
+              b1: ev.b1 || '#fbbf24', b2: ev.b2 || '#a855f7',
+              border: 'rgba(251, 191, 36, 0.92)', aura: 'rgba(251, 191, 36, 0.52)',
+              orb1: 'rgba(251, 191, 36, 0.6)', orb2: 'rgba(168, 85, 247, 0.52)',
+              key: `ev_${ev.uid}`,
+              html: `
+                <div class="di-row">
+                  ${diAvatarHtml(ev.pic, ev.user, true)}
+                  <div class="di-col" style="flex:1;">
+                    <div class="di-eyebrow" style="color:#fde047;">${diEsc(ev.badge || '👑 LLEGÓ UN VIP AL LIVE')}</div>
+                    <div class="di-title" style="font-size:20px; text-shadow:0 0 14px rgba(251,191,36,0.55);">${diEsc(ev.user)}</div>
+                    ${ev.sub ? `<div class="di-sub" style="color:#f5d0fe;">${diEsc(ev.sub)}</div>` : ''}
                   </div>
                 </div>`
             };
@@ -6854,24 +7079,88 @@
         applyRig(diRigs.right, rightSat, rightX);
       }
 
-      function diProcessCenterQueue() {
-        if (diActiveCenterEvent || diEventQueue.length === 0) return;
-        const next = diEventQueue.shift();
-        diActiveCenterEvent = next;
-        diComposeLayout();
+      function diScheduleCenterDismiss(ms) {
         if (diCenterEventTimer) clearTimeout(diCenterEventTimer);
         diCenterEventTimer = setTimeout(() => {
           diActiveCenterEvent = null;
           diComposeLayout();
           if (diEventQueue.length > 0) {
-            setTimeout(diProcessCenterQueue, 240);
+            setTimeout(diProcessCenterQueue, 220);
           }
-        }, next.durationMs || 4000);
+        }, ms || 4000);
+      }
+
+      function diProcessCenterQueue() {
+        if (diActiveCenterEvent || diEventQueue.length === 0) return;
+        const next = diEventQueue.shift();
+        diActiveCenterEvent = next;
+        diComposeLayout();
+        diScheduleCenterDismiss(next.durationMs || 4000);
       }
 
       function diPushCenterEvent(evObj) {
-        if (diEventQueue.length >= 16) diEventQueue.shift();
-        diEventQueue.push(evObj);
+        const prio = Number(evObj.priority || 50);
+        evObj.priority = prio;
+
+        // Fusión inteligente de combos en vivo (mismo usuario mandando regalos o likes seguidos sin spamear 5 tarjetas)
+        if (evObj.comboKey) {
+          if (diActiveCenterEvent && diActiveCenterEvent.comboKey === evObj.comboKey) {
+            if (evObj.kind === 'gift') {
+              diActiveCenterEvent.coins = (Number(diActiveCenterEvent.coins || 0) + Number(evObj.coins || 0));
+              diActiveCenterEvent.repeatCount = (Number(diActiveCenterEvent.repeatCount || 1) + Number(evObj.repeatCount || 1));
+              diActiveCenterEvent.comboVer = (diActiveCenterEvent.comboVer || 0) + 1;
+              if (diActiveCenterEvent.rightSat) {
+                const ptsEst = Math.floor(diActiveCenterEvent.coins / 10);
+                diActiveCenterEvent.rightSat.eyebrow = ptsEst > 0 ? `✨ +${ptsEst} PTS` : `🔥 COMBO ×${diActiveCenterEvent.repeatCount}`;
+                diActiveCenterEvent.rightSat.value = `🪙 ${diActiveCenterEvent.coins.toLocaleString()}`;
+              }
+            } else if (evObj.kind === 'like') {
+              diActiveCenterEvent.likePointsEarned = Math.max(Number(diActiveCenterEvent.likePointsEarned || 0), 0) + Math.max(Number(evObj.likePointsEarned || 0), 0);
+              if (evObj.sub) diActiveCenterEvent.sub = evObj.sub;
+              diActiveCenterEvent.uid = evObj.uid;
+            }
+            diComposeLayout();
+            diScheduleCenterDismiss(evObj.durationMs || 4200);
+            return;
+          }
+          const queuedMatch = diEventQueue.find(q => q.comboKey === evObj.comboKey);
+          if (queuedMatch) {
+            if (evObj.kind === 'gift') {
+              queuedMatch.coins = Number(queuedMatch.coins || 0) + Number(evObj.coins || 0);
+              queuedMatch.repeatCount = Number(queuedMatch.repeatCount || 1) + Number(evObj.repeatCount || 1);
+              if (queuedMatch.rightSat) {
+                const ptsEst = Math.floor(queuedMatch.coins / 10);
+                queuedMatch.rightSat.eyebrow = ptsEst > 0 ? `✨ +${ptsEst} PTS` : `🔥 COMBO ×${queuedMatch.repeatCount}`;
+                queuedMatch.rightSat.value = `🪙 ${queuedMatch.coins.toLocaleString()}`;
+              }
+            } else if (evObj.kind === 'like') {
+              queuedMatch.likePointsEarned = Number(queuedMatch.likePointsEarned || 0) + Number(evObj.likePointsEarned || 0);
+              if (evObj.sub) queuedMatch.sub = evObj.sub;
+            }
+            return;
+          }
+        }
+
+        // Insertar por prioridad real (eventos estrella se cuelan delante de eventos rutinarios)
+        if (diEventQueue.length >= 16) {
+          let lowIdx = diEventQueue.length - 1;
+          for (let i = 0; i < diEventQueue.length; i++) {
+            if ((diEventQueue[i].priority || 50) <= (diEventQueue[lowIdx].priority || 50)) lowIdx = i;
+          }
+          if (prio > (diEventQueue[lowIdx].priority || 50)) {
+            diEventQueue.splice(lowIdx, 1);
+          } else {
+            return;
+          }
+        }
+        let insIdx = diEventQueue.length;
+        for (let i = 0; i < diEventQueue.length; i++) {
+          if (prio > (diEventQueue[i].priority || 50)) {
+            insIdx = i;
+            break;
+          }
+        }
+        diEventQueue.splice(insIdx, 0, evObj);
         diProcessCenterQueue();
       }
 
@@ -6881,6 +7170,7 @@
           if (cardData && cardData.status === 'won') {
             diPushCenterEvent({
               uid: `card_win_${Date.now()}`,
+              priority: 90,
               kind: 'points',
               icon: '🏆',
               user: String((cardData.winner && cardData.winner.user) || 'Ganador !card'),
@@ -6897,6 +7187,7 @@
         if (!evt || !evt.type) return;
         const t = String(evt.type).toLowerCase();
         const user = String(evt.user || evt.uniqueId || 'Usuario').trim();
+        const userNorm = String(evt.uniqueId || user).replace(/^@/, '').trim().toLowerCase();
         const uid = `${t}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
         if (t === 'ludo_spin') {
@@ -6924,45 +7215,173 @@
           return;
         }
 
+        if (t === 'subscribe' && currentConfig.adsWidgetDiShowSubs !== false) {
+          const mLvl = Number(evt.memberLevel || evt.subMonth || 0);
+          diPushCenterEvent({
+            uid,
+            priority: 100,
+            kind: 'subscribe',
+            user,
+            pic: evt.profilePic || '',
+            rightSat: {
+              w: 224, h: 76, r: 38,
+              b1: '#fbbf24', b2: '#a855f7',
+              border: 'rgba(251, 191, 36, 0.96)', aura: 'rgba(251, 191, 36, 0.56)',
+              orb1: 'rgba(251, 191, 36, 0.65)', orb2: 'rgba(168, 85, 247, 0.55)',
+              eyebrow: mLvl > 0 ? `⭐ NIVEL ${mLvl}` : '✨ BIENVENIDO AL CLUB',
+              eyebrowColor: '#fef08a',
+              value: '👑 SUPERFAN',
+              valueColor: '#fff',
+              fontSize: 19
+            },
+            durationMs: 5600
+          });
+          return;
+        }
+
         if (t === 'reward' && currentConfig.adsWidgetDiShowRewards !== false) {
+          const subtype = String(evt.subtype || '').toLowerCase();
           const rewardName = String(evt.rewardName || evt.reward || evt.message || 'Recompensa VIP ✨').trim();
-          const cost = Math.max(0, Math.floor(Number(evt.cost || evt.points || 0)));
-          diActiveRewardSat = { id: uid, cost };
-          if (diRewardSatTimer) clearTimeout(diRewardSatTimer);
-          diRewardSatTimer = setTimeout(() => {
-            if (diActiveRewardSat && diActiveRewardSat.id === uid) {
-              diActiveRewardSat = null;
-              diComposeLayout();
-            }
-          }, 5200);
-          diPushCenterEvent({ uid, kind: 'reward', user, pic: evt.profilePic || '', rewardName, durationMs: 5200 });
+          const cost = Math.max(0, Math.floor(Math.abs(Number(evt.cost || evt.points || 0))));
+          let rightEyebrow = '✨ CANJE ACTIVO';
+          let rightVal = cost > 0 ? `-${cost.toLocaleString()} PTS` : '🎁 CANJEADO';
+          if (subtype === 'roulette_ticket') {
+            const sp = Number(evt.spinsAdded || 1);
+            rightEyebrow = cost > 0 ? `🎡 -${cost.toLocaleString()} PTS` : '🎡 RULETA';
+            rightVal = `+${sp} ${sp === 1 ? 'ESPACIO' : 'ESPACIOS'}`;
+          } else if (subtype === 'points_vault') {
+            rightEyebrow = cost > 0 ? `-${cost.toLocaleString()} PTS` : '🛡️ PROTEGIDO';
+            rightVal = '🛡️ BÓVEDA';
+          }
+          diPushCenterEvent({
+            uid,
+            priority: 95,
+            kind: 'reward',
+            user,
+            pic: evt.profilePic || '',
+            rewardName,
+            rightSat: {
+              w: 238, h: 74, r: 37,
+              b1: '#fbbf24', b2: '#ec4899',
+              border: 'rgba(251, 191, 36, 0.92)', aura: 'rgba(251, 191, 36, 0.5)',
+              orb1: 'rgba(251, 191, 36, 0.55)', orb2: 'rgba(236, 72, 153, 0.5)',
+              eyebrow: rightEyebrow, eyebrowColor: '#f5d0fe',
+              value: rightVal, valueColor: '#fde047', fontSize: 20
+            },
+            durationMs: 5200
+          });
+          return;
+        }
+
+        if (t === 'gift' && currentConfig.adsWidgetDiShowGifts !== false) {
+          const coins = Math.max(1, Math.floor(Number(evt.coins || 1)));
+          const repeatCount = Math.max(1, Math.floor(Number(evt.repeatCount || 1)));
+          const giftName = String(evt.giftName || (evt.isQuiereme ? 'Quiéreme 💙' : 'Regalo')).trim();
+          const ptsEst = Math.floor(coins / 10);
+          diPushCenterEvent({
+            uid,
+            priority: coins >= 50 ? 86 : 74,
+            comboKey: `gift:${userNorm}:${giftName.toLowerCase()}`,
+            kind: 'gift',
+            user,
+            pic: evt.profilePic || '',
+            giftName,
+            coins,
+            repeatCount,
+            comboVer: 1,
+            rightSat: {
+              w: 214, h: 74, r: 37,
+              b1: coins >= 50 ? '#fbbf24' : '#06b6d4', b2: '#a855f7',
+              border: coins >= 50 ? 'rgba(251, 191, 36, 0.92)' : 'rgba(56, 189, 248, 0.9)',
+              aura: coins >= 50 ? 'rgba(251, 191, 36, 0.5)' : 'rgba(6, 182, 212, 0.48)',
+              orb1: 'rgba(6, 182, 212, 0.55)', orb2: 'rgba(251, 191, 36, 0.5)',
+              eyebrow: ptsEst > 0 ? `✨ +${ptsEst} PTS` : (repeatCount > 1 ? `🔥 RACHA ×${repeatCount}` : '💎 APOYO AL LIVE'),
+              eyebrowColor: '#a5f3fc',
+              value: `🪙 ${coins.toLocaleString()}`,
+              valueColor: '#fde047',
+              fontSize: 20
+            },
+            durationMs: coins >= 50 ? 5000 : 4000
+          });
           return;
         }
 
         if (t === 'follow' && currentConfig.adsWidgetDiShowFollows !== false) {
-          diPushCenterEvent({ uid, kind: 'follow', user, pic: evt.profilePic || '', durationMs: 3600 });
+          diPushCenterEvent({ uid, priority: 55, kind: 'follow', user, pic: evt.profilePic || '', durationMs: 3600 });
         } else if (t === 'like' && currentConfig.adsWidgetDiShowLikes !== false) {
           const pts = Number(evt.likePointsEarned || evt.pointsEarned || 0);
           const likesTxt = evt.milestone
             ? `${Number(evt.milestone).toLocaleString('es-MX')} likes esta noche ❤️`
             : (evt.message || '¡Tormenta de likes! ❤️');
-          diPushCenterEvent({ uid, kind: 'like', user, pic: evt.profilePic || '', likePointsEarned: pts, sub: likesTxt, durationMs: pts > 0 ? 4400 : 3500 });
+          diPushCenterEvent({
+            uid,
+            priority: pts > 0 ? 66 : 46,
+            comboKey: `like:${userNorm}`,
+            kind: 'like',
+            user,
+            pic: evt.profilePic || '',
+            likePointsEarned: pts,
+            sub: likesTxt,
+            durationMs: pts > 0 ? 4400 : 3500
+          });
         } else if (t === 'share' && currentConfig.adsWidgetDiShowShares !== false) {
-          diPushCenterEvent({ uid, kind: 'share', user, pic: evt.profilePic || '', durationMs: 3400 });
+          diPushCenterEvent({ uid, priority: 48, kind: 'share', user, pic: evt.profilePic || '', durationMs: 3400 });
         } else if (t === 'join' && currentConfig.adsWidgetDiShowWelcomes !== false) {
-          const roles = Array.isArray(evt.roles) ? evt.roles : [];
-          const badge = roles.includes('vip') ? 'BIENVENIDA VIP ⭐' : (roles.includes('moderator') ? 'MODERADOR 🛡️' : (roles.includes('subscriber') ? 'SUSCRIPTOR ⚡' : 'BIENVENIDA AL LIVE'));
-          diPushCenterEvent({ uid, kind: 'join', user, pic: evt.profilePic || '', badge, sub: evt.message || '', durationMs: 3800 });
+          const roles = Array.isArray(evt.roles) ? evt.roles.map(r => String(r).toLowerCase()) : [];
+          const isSuperFan = roles.includes('superfan') || roles.includes('subscriber');
+          const isVip = roles.includes('vip');
+          const isMod = roles.includes('moderator');
+          const isStreamer = roles.includes('streamer');
+          const isSpecial = isSuperFan || isVip || isMod || isStreamer;
+          const welcomeFilter = String(currentConfig.adsWidgetDiWelcomeFilter || 'vip').toLowerCase();
+          if (welcomeFilter !== 'all' && !isSpecial) return;
+
+          if (isSpecial) {
+            const mLvl = Number(evt.memberLevel || 0);
+            const roleBadge = isSuperFan
+              ? '👑 LLEGÓ UN SUPERFAN AL LIVE'
+              : (isVip ? '⭐ LLEGÓ UN VIP AL LIVE' : (isMod ? '🛡️ LLEGÓ UN MODERADOR' : '🎙️ HOST EN SALA'));
+            const rightValue = isSuperFan
+              ? (mLvl > 0 ? `👑 SF · NV.${mLvl}` : '👑 SUPERFAN')
+              : (isVip ? '⭐ VIP' : (isMod ? '🛡️ MOD' : '🎙️ HOST'));
+            const subLine = evt.message && evt.message !== '¡Entró al Live!'
+              ? evt.message
+              : (window.ZERO_FM_IS_GAMING ? '¡Bienvenido de vuelta a Game Z! 🎮' : '¡Bienvenido de vuelta a Zero FM! 🎧');
+            diPushCenterEvent({
+              uid,
+              priority: isSuperFan ? 88 : 82,
+              kind: 'vip_join',
+              user,
+              pic: evt.profilePic || '',
+              badge: roleBadge,
+              sub: subLine,
+              b1: isSuperFan ? '#fbbf24' : (isVip ? '#f59e0b' : '#38bdf8'),
+              b2: isSuperFan ? '#ec4899' : '#a855f7',
+              rightSat: {
+                w: 214, h: 76, r: 38,
+                b1: isSuperFan ? '#fbbf24' : (isVip ? '#f59e0b' : '#38bdf8'),
+                b2: isSuperFan ? '#ec4899' : '#a855f7',
+                border: 'rgba(251, 191, 36, 0.92)',
+                aura: 'rgba(251, 191, 36, 0.5)',
+                orb1: 'rgba(251, 191, 36, 0.6)', orb2: 'rgba(168, 85, 247, 0.5)',
+                eyebrow: '✨ ¡EN EL LIVE!', eyebrowColor: '#fde68a',
+                value: rightValue, valueColor: '#fff', fontSize: 19
+              },
+              durationMs: 4800
+            });
+          } else {
+            diPushCenterEvent({ uid, priority: 42, kind: 'join', user, pic: evt.profilePic || '', badge: 'BIENVENIDA AL LIVE', sub: evt.message || '', durationMs: 3400 });
+          }
         } else if (currentConfig.adsWidgetDiShowPoints !== false && (t === 'points' || t === 'rank_status' || t === 'top_liker_thanks' || t === 'ludo_denied' || t === 'roulette_ticket_denied')) {
           if (t === 'points') {
             const ptsNum = Math.max(0, Math.floor(Number(evt.points || 0)));
-            diPushCenterEvent({ uid, kind: 'points', icon: '💰', user, sub: 'SALDO DISPONIBLE', pill: `${ptsNum.toLocaleString()} PTS`, durationMs: 3500 });
+            diPushCenterEvent({ uid, priority: 54, kind: 'points', icon: '💰', user, sub: 'SALDO DISPONIBLE', pill: `${ptsNum.toLocaleString()} PTS`, durationMs: 3500 });
           } else if (t === 'rank_status') {
-            diPushCenterEvent({ uid, kind: 'points', tone: 'rank', icon: String(evt.icon || '🏆'), user, sub: String(evt.sub || 'POSICIÓN EN EL TOP'), pill: String(evt.pill || (evt.rank ? `#${evt.rank}` : 'TOP')), durationMs: 4000 });
+            diPushCenterEvent({ uid, priority: 58, kind: 'points', tone: 'rank', icon: String(evt.icon || '🏆'), user, sub: String(evt.sub || 'POSICIÓN EN EL TOP'), pill: String(evt.pill || (evt.rank ? `#${evt.rank}` : 'TOP')), durationMs: 4000 });
           } else if (t === 'top_liker_thanks') {
-            diPushCenterEvent({ uid, kind: 'like', user, pic: evt.profilePic || '', likePointsEarned: 0, sub: String(evt.message || '👑 #1 en Likes esta noche ❤️'), durationMs: 4600 });
+            diPushCenterEvent({ uid, priority: 68, kind: 'like', user, pic: evt.profilePic || '', likePointsEarned: 0, sub: String(evt.message || '👑 #1 en Likes esta noche ❤️'), durationMs: 4600 });
           } else {
-            diPushCenterEvent({ uid, kind: 'points', tone: 'denied', icon: '🚫', user, sub: String(evt.message || 'PUNTOS INSUFICIENTES'), pill: 'SIN SALDO', durationMs: 3000 });
+            diPushCenterEvent({ uid, priority: 50, kind: 'points', tone: 'denied', icon: '🚫', user, sub: String(evt.message || 'PUNTOS INSUFICIENTES'), pill: 'SIN SALDO', durationMs: 3000 });
           }
         }
       }
@@ -6983,20 +7402,49 @@
         // Si la meta ya está pintada y solo cambió su %, actualizar in-place sin re-lanzar layout
         if (goalMeta) {
           const pctEl = document.getElementById('di-goal-pct');
+          const ratioEl = document.getElementById('di-goal-ratio');
           const fillEl = document.getElementById('di-goal-fill');
           if (pctEl && fillEl) {
             pctEl.textContent = `${goalMeta.pct}%`;
+            if (ratioEl) ratioEl.textContent = `${diFmtCompact(goalMeta.current)}/${diFmtCompact(goalMeta.target)}`;
             fillEl.style.transform = `scaleX(${(goalMeta.pct / 100).toFixed(3)})`;
           }
         }
+        const ciderVisible = Boolean(
+          !window.ZERO_FM_IS_GAMING &&
+          currentConfig.adsWidgetDiShowNowPlaying === true &&
+          diLiveNowPlaying && diLiveNowPlaying.title &&
+          (String(currentConfig.adsWidgetDiCiderMode || 'peek').toLowerCase() === 'always' || Date.now() < diCiderPeekUntilMs)
+        );
         const nextPollSig = JSON.stringify([
           diLiveTimerState ? [diLiveTimerState.state, Math.floor((diLiveTimerState.endsAt || 0) / 1000), diLiveTimerState.remainingOnPause || 0, diLiveTimerState.label || ''] : null,
           goalMeta ? [goalMeta.type, true] : null,
-          diLiveNowPlaying ? diLiveNowPlaying.title : ''
+          ciderVisible ? `${diLiveNowPlaying.title}|${diLiveNowPlaying.requester || ''}` : ''
         ]);
         if (nextPollSig !== diLastPollSig) {
           diLastPollSig = nextPollSig;
           diComposeLayout();
+        }
+      }
+
+      function diUpdateCiderTrack(tr) {
+        const trackName = tr && (tr.song || tr.name || tr.title) ? String(tr.song || tr.name || tr.title).trim() : '';
+        if (trackName && tr.isPlaying !== false) {
+          const artist = tr.artist ? String(tr.artist).trim() : '';
+          const requester = tr.requester ? String(tr.requester).trim() : '';
+          const nextKey = `${trackName}|${artist}|${requester}`;
+          diLiveNowPlaying = { title: trackName, artist, requester };
+          if (nextKey !== diLastCiderTrackKey) {
+            diLastCiderTrackKey = nextKey;
+            diCiderPeekUntilMs = Date.now() + 7000;
+            if (diCiderPeekTimer) clearTimeout(diCiderPeekTimer);
+            diCiderPeekTimer = setTimeout(() => {
+              if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') diCheckPollSigAndCompose();
+            }, 7200);
+          }
+        } else {
+          diLiveNowPlaying = null;
+          diLastCiderTrackKey = '';
         }
       }
 
@@ -7009,8 +7457,7 @@
           diLiveGoalState = (val && typeof val === 'object') ? val : null;
         } else if (kind === 'cider') {
           const tr = (val && val.nowPlaying) || val || null;
-          const trackName = tr && (tr.song || tr.name || tr.title) ? String(tr.song || tr.name || tr.title).trim() : '';
-          diLiveNowPlaying = (trackName && tr.isPlaying !== false) ? { title: trackName } : null;
+          diUpdateCiderTrack(tr);
         }
         if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') {
           diCheckPollSigAndCompose();
@@ -7047,13 +7494,12 @@
         } catch (_) {}
 
         try {
-          if (currentConfig.adsWidgetDiShowNowPlaying === true) {
+          if (!window.ZERO_FM_IS_GAMING && currentConfig.adsWidgetDiShowNowPlaying === true) {
             const cRes = await fetch(`${apiBase}/api/cider/now-playing`, { cache: 'no-store' });
             if (cRes.ok) {
               const cData = await cRes.json();
               const tr = (cData && cData.nowPlaying) || (cData && cData.info) || (cData && cData.track) || cData || null;
-              const trackName = tr && (tr.song || tr.name || tr.title) ? String(tr.song || tr.name || tr.title).trim() : '';
-              diLiveNowPlaying = (trackName && tr.isPlaying !== false) ? { title: trackName } : null;
+              diUpdateCiderTrack(tr);
             }
           } else {
             diLiveNowPlaying = null;
@@ -7068,7 +7514,29 @@
         if (diTestRestoreTimer) { clearTimeout(diTestRestoreTimer); diTestRestoreTimer = null; }
       }
 
-      function diResetAllTestTransient() {
+      function diCaptureLiveSnapshotOnce() {
+        if (diSavedLiveSnapshot) return;
+        diSavedLiveSnapshot = {
+          timer: diLiveTimerState,
+          goal: diLiveGoalState,
+          goalCfg: diLiveGoalConfig,
+          card: diCardSatState,
+          nowPlaying: diLiveNowPlaying
+        };
+      }
+
+      function diRestoreLiveSnapshot() {
+        if (!diSavedLiveSnapshot) return;
+        const snap = diSavedLiveSnapshot;
+        diSavedLiveSnapshot = null;
+        diLiveTimerState = snap.timer;
+        diLiveGoalState = snap.goal;
+        diLiveGoalConfig = snap.goalCfg;
+        diCardSatState = snap.card;
+        diLiveNowPlaying = snap.nowPlaying;
+      }
+
+      function diResetAllTestTransient(restoreLive = false) {
         diStopAutoDemo();
         if (diCenterEventTimer) { clearTimeout(diCenterEventTimer); diCenterEventTimer = null; }
         if (diLudoSatTimer) { clearTimeout(diLudoSatTimer); diLudoSatTimer = null; }
@@ -7077,12 +7545,17 @@
         diActiveCenterEvent = null;
         diActiveLudoSat = null;
         diActiveRewardSat = null;
-        diCardSatState = null;
-        diLiveTimerState = null;
-        diLiveGoalState = null;
+        if (restoreLive) {
+          diRestoreLiveSnapshot();
+        } else {
+          diCardSatState = null;
+          diLiveTimerState = null;
+          diLiveGoalState = null;
+        }
       }
 
       function diApplyDemoSceneStep(step, autoReturnMs = 0) {
+        if (step !== 'idle') diCaptureLiveSnapshotOnce();
         if (diCenterEventTimer) { clearTimeout(diCenterEventTimer); diCenterEventTimer = null; }
         if (diLudoSatTimer) { clearTimeout(diLudoSatTimer); diLudoSatTimer = null; }
         if (diRewardSatTimer) { clearTimeout(diRewardSatTimer); diRewardSatTimer = null; }
@@ -7097,12 +7570,25 @@
 
         const now = Date.now();
         if (step === 'idle') {
+          diRestoreLiveSnapshot();
           diComposeLayout();
           return;
         }
         if (step === 'reward') {
-          diActiveRewardSat = { id: 't_rw_' + now, cost: 1000 };
-          diActiveCenterEvent = { uid: 't_rw_' + now, kind: 'reward', user: '@Zero_VIP', rewardName: 'Destacar Canción VIP (NEXT V2) ⚡' };
+          diActiveCenterEvent = {
+            uid: 't_rw_' + now, kind: 'reward', user: '@Zero_VIP', rewardName: 'Destacar Canción VIP (NEXT V2) ⚡',
+            rightSat: { w: 238, h: 74, r: 37, b1: '#fbbf24', b2: '#ec4899', border: 'rgba(251, 191, 36, 0.92)', aura: 'rgba(251, 191, 36, 0.5)', orb1: 'rgba(251, 191, 36, 0.55)', orb2: 'rgba(236, 72, 153, 0.5)', eyebrow: '✨ CANJE ACTIVO', eyebrowColor: '#f5d0fe', value: '-1,000 PTS', valueColor: '#fde047', fontSize: 20 }
+          };
+        } else if (step === 'gift') {
+          diActiveCenterEvent = {
+            uid: 't_gf_' + now, kind: 'gift', user: 'LunaMusic_99', giftName: 'Galaxy 🌌', coins: 1000, repeatCount: 2, comboVer: 1,
+            rightSat: { w: 214, h: 74, r: 37, b1: '#fbbf24', b2: '#a855f7', border: 'rgba(251, 191, 36, 0.92)', aura: 'rgba(251, 191, 36, 0.5)', orb1: 'rgba(6, 182, 212, 0.55)', orb2: 'rgba(251, 191, 36, 0.5)', eyebrow: '✨ +100 PTS', eyebrowColor: '#a5f3fc', value: '🪙 1,000', valueColor: '#fde047', fontSize: 20 }
+          };
+        } else if (step === 'subscribe') {
+          diActiveCenterEvent = {
+            uid: 't_sub_' + now, kind: 'subscribe', user: '@CarlosDJ',
+            rightSat: { w: 224, h: 76, r: 38, b1: '#fbbf24', b2: '#a855f7', border: 'rgba(251, 191, 36, 0.96)', aura: 'rgba(251, 191, 36, 0.56)', orb1: 'rgba(251, 191, 36, 0.65)', orb2: 'rgba(168, 85, 247, 0.55)', eyebrow: '⭐ NIVEL 8', eyebrowColor: '#fef08a', value: '👑 SUPERFAN', valueColor: '#fff', fontSize: 19 }
+          };
         } else if (step === 'follow') {
           diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
           diActiveCenterEvent = { uid: 't_f_' + now, kind: 'follow', user: 'LunaMusic_99', pic: '' };
@@ -7110,8 +7596,11 @@
           diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 8500, target: 10000 };
           diActiveCenterEvent = { uid: 't_l_' + now, kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️' };
         } else if (step === 'vip') {
-          diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 200, endsAt: now + 48000 };
-          diActiveCenterEvent = { uid: 't_v_' + now, kind: 'join', user: '@CarlosDJ', badge: 'BIENVENIDA VIP ⭐', sub: 'Rango Leyenda · +12,400 pts' };
+          diActiveCenterEvent = {
+            uid: 't_v_' + now, kind: 'vip_join', user: '@CarlosDJ', badge: '👑 LLEGÓ UN SUPERFAN AL LIVE', sub: '¡Bienvenido de vuelta a Zero FM! 🎧',
+            b1: '#fbbf24', b2: '#ec4899',
+            rightSat: { w: 214, h: 76, r: 38, b1: '#fbbf24', b2: '#ec4899', border: 'rgba(251, 191, 36, 0.92)', aura: 'rgba(251, 191, 36, 0.5)', orb1: 'rgba(251, 191, 36, 0.6)', orb2: 'rgba(168, 85, 247, 0.5)', eyebrow: '✨ ¡EN EL LIVE!', eyebrowColor: '#fde68a', value: '👑 SUPERFAN', valueColor: '#fff', fontSize: 19 }
+          };
         } else if (step === 'timer_goal') {
           diLiveTimerState = { state: 'running', endsAt: now + 862000, label: 'SUBATÓN' };
           diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
@@ -7133,7 +7622,7 @@
 
         diComposeLayout();
 
-        // Tras mostrar la transición de prueba, volver limpiamente a 1 Isla (Reposo Pro) para ver también el cierre
+        // Tras mostrar la transición de prueba, restaurar el estado real limpiamente
         if (autoReturnMs > 0) {
           diTestRestoreTimer = setTimeout(() => {
             diApplyDemoSceneStep('idle', 0);
@@ -7144,25 +7633,28 @@
       window.triggerDynamicIslandTest = function (kind = 'pico3') {
         const k = String(kind || 'pico3').toLowerCase();
         if (k === 'idle') {
-          diResetAllTestTransient();
+          diResetAllTestTransient(true);
           diComposeLayout();
           return;
         }
         if (k === 'showcase') {
-          // Usado por el botón global "🎬 Probar": muestra 1 -> 2 (Canje) -> 3 (Pico) -> 1 (Reposo)
-          diResetAllTestTransient();
+          // Usado por el botón global "🎬 Probar": muestra Canje -> SuperFan VIP -> Pico 3 -> Reposo
+          diResetAllTestTransient(false);
           diApplyDemoSceneStep('reward', 0);
           diTestRestoreTimer = setTimeout(() => {
-            diApplyDemoSceneStep('pico3', 0);
+            diApplyDemoSceneStep('vip', 0);
             diTestRestoreTimer = setTimeout(() => {
-              diApplyDemoSceneStep('idle', 0);
-            }, 2600);
+              diApplyDemoSceneStep('pico3', 0);
+              diTestRestoreTimer = setTimeout(() => {
+                diApplyDemoSceneStep('idle', 0);
+              }, 2600);
+            }, 2300);
           }, 2300);
           return;
         }
         if (k === 'auto') {
-          diResetAllTestTransient();
-          const seq = ['reward', 'pico3', 'vip', 'follow', 'idle'];
+          diResetAllTestTransient(false);
+          const seq = ['reward', 'gift', 'vip', 'pico3', 'idle'];
           diAutoDemoIdx = 0;
           diApplyDemoSceneStep(seq[0], 0);
           diAutoDemoTimer = setInterval(() => {
@@ -7171,8 +7663,8 @@
           }, 2600);
           return;
         }
-        diResetAllTestTransient();
-        const durMap = { reward: 4800, follow: 4200, like_point: 4600, vip: 4600, timer_goal: 5200, card: 5200, pico3: 5200 };
+        diResetAllTestTransient(false);
+        const durMap = { reward: 4800, gift: 4800, subscribe: 5000, follow: 4200, like_point: 4600, vip: 4800, timer_goal: 5200, card: 5200, pico3: 5200 };
         diApplyDemoSceneStep(k, durMap[k] || 4800);
       };
 
@@ -7204,6 +7696,10 @@
               const remC = Math.max(0, Number(diCardSatState.endsAt) - Date.now());
               const elC = document.getElementById('di-card-clock');
               if (elC) elC.textContent = diFormatClock(remC);
+              if (Date.now() > Number(diCardSatState.endsAt) + 1500) {
+                diCardSatState = null;
+                diComposeLayout();
+              }
             }
           }, 1000);
         }
