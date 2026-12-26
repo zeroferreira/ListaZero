@@ -470,7 +470,8 @@ const RTDB_OVERLAY_DOC_MAP = {
     'systemConfig/goalOverlayConfig': 'liveOverlays/goalConfig',
     'systemConfig/overlayAlertsConfig': 'liveOverlays/alertsConfig',
     'systemConfig/lastEventsConfig': 'liveOverlays/lastEventsConfig',
-    'systemConfig/rewardsConfig': 'liveOverlays/rewardsConfig'
+    'systemConfig/rewardsConfig': 'liveOverlays/rewardsConfig',
+    'systemConfig/timerConfig': 'liveOverlays/timerConfig'
 };
 let _lastCiderRtdbPushMs = 0;
 let _lastCiderRtdbSig = '';
@@ -1113,7 +1114,8 @@ async function seedOverlaysToRtdbOnBoot() {
             ['globalStats', 'topGifters', 'globalStats/topGifters'],
             ['systemConfig', 'goalOverlayConfig', 'systemConfig/goalOverlayConfig'],
             ['systemConfig', 'overlayAlertsConfig', 'systemConfig/overlayAlertsConfig'],
-            ['systemConfig', 'lastEventsConfig', 'systemConfig/lastEventsConfig']
+            ['systemConfig', 'lastEventsConfig', 'systemConfig/lastEventsConfig'],
+            ['systemConfig', 'timerConfig', 'systemConfig/timerConfig']
         ];
         await Promise.all(pairs.map(async ([col, id, pathKey]) => {
             try {
@@ -4390,11 +4392,17 @@ function startBot() {
                 projectId: fbConfig.projectId || '',
                 configHash: configHash
             };
+            const isGamingProf = Boolean(
+                (fbConfig && fbConfig.projectId === 'zer0-gaming') ||
+                /(?:game|jueg|gaming)/i.test(String(activeProfile || ''))
+            );
             const script = [
                 `window.ZERO_FM_FIREBASE = ${JSON.stringify(fbConfig)};`,
                 `window.firebaseConfig = window.ZERO_FM_FIREBASE;`,
                 `var firebaseConfig = window.ZERO_FM_FIREBASE;`,
                 `window.ZERO_FM_PROFILE = ${JSON.stringify(profileMeta)};`,
+                `window.ZERO_FM_IS_GAMING = ${JSON.stringify(isGamingProf)};`,
+                `window.ZERO_FM_STORAGE_PREFIX = ${JSON.stringify(isGamingProf ? 'gamez_' : '')};`,
                 `(function(){`,
                 `  var PROFILE_NAME = ${JSON.stringify(activeProfile)};`,
                 `  var CONFIG_HASH = ${JSON.stringify(configHash)};`,

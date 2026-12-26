@@ -4758,8 +4758,34 @@
           });
         }
 
+        let rtdbWelcomeInitialLoaded = false;
+        function processRtdbWelcomePayload(raw) {
+          const docs = (raw && typeof raw === 'object')
+            ? Object.entries(raw)
+                .filter(([k, v]) => k && v && typeof v === 'object')
+                .map(([k, v]) => ({ id: 'w_' + (v.id || k), data: { ...v, type: v.type || 'join' }, docMs: Number(v.ts) || Date.parse(v.timestamp || '') || 0 }))
+                .sort((a, b) => a.docMs - b.docMs)
+            : [];
+          if (!rtdbWelcomeInitialLoaded) {
+            rtdbWelcomeInitialLoaded = true;
+            docs.forEach(d => ludoSeenIds.add(d.id));
+            return;
+          }
+          if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island' || currentConfig.adsWidgetDiShowWelcomes === false) return;
+          docs.forEach(item => {
+            if (ludoSeenIds.has(item.id)) return;
+            ludoSeenIds.add(item.id);
+            if (ludoSeenIds.size > 400) {
+              const first = ludoSeenIds.values().next().value;
+              ludoSeenIds.delete(first);
+            }
+            if (item.docMs > 0 && item.docMs < ludoOverlayStartMs - 120000) return;
+            enqueueCapsuleLudoEvent(item.data);
+          });
+        }
+
         try {
-          if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
+          if (typeof firebase !== 'undefined' && typeof firebase.database === 'function' && cfg && cfg.databaseURL) {
             const rtdbRef = firebase.database().ref('liveOverlays/mysteryCard');
             rtdbRef.on('value', (snap) => {
               cardWsReceivedAny = true;
@@ -4789,6 +4815,32 @@
             }, () => {
               rtdbAlertsWsAttached = false;
             });
+
+            // Escuchar Bienvenidas (liveOverlays/welcome) + satélites en tiempo real para Isla Dinámica (funciona en TikTok Studio y en los 3 perfiles)
+            firebase.database().ref('liveOverlays/welcome').on('value', (snap) => {
+              const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+              processRtdbWelcomePayload(val);
+            }, () => {});
+
+            firebase.database().ref('liveOverlays/timerConfig').on('value', (snap) => {
+              const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+              if (typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('timer', val);
+            }, () => {});
+
+            firebase.database().ref('liveOverlays/goalConfig').on('value', (snap) => {
+              const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+              if (typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('goalConfig', val);
+            }, () => {});
+
+            firebase.database().ref('liveOverlays/general').on('value', (snap) => {
+              const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+              if (typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('goalState', val);
+            }, () => {});
+
+            firebase.database().ref('liveOverlays/ciderNowPlaying').on('value', (snap) => {
+              const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+              if (typeof diApplyRemoteSatellite === 'function') diApplyRemoteSatellite('cider', val);
+            }, () => {});
           }
         } catch (_) {
           mysteryCardRtdbSdkAttached = false;
@@ -6770,8 +6822,51 @@
         }
       }
 
+      const diIsLocalBotHost = (() => {
+        try {
+          const h = String(window.location.hostname || '').toLowerCase();
+          return (
+            window.location.protocol === 'file:' ||
+            h === 'localhost' || h === '127.0.0.1' || h === '::1' ||
+            h.endsWith('.local') || /^192\.168\./.test(h) || /^10\./.test(h)
+          );
+        } catch (_) { return false; }
+      })();
+
+      function diCheckPollSigAndCompose() {
+        const nextPollSig = JSON.stringify([
+          diLiveTimerState ? [diLiveTimerState.state, Math.floor((diLiveTimerState.endsAt || 0) / 1000), diLiveTimerState.remainingOnPause || 0, diLiveTimerState.label || ''] : null,
+          diLiveGoalState ? [diLiveGoalState.sessionLikes || 0, diLiveGoalState.sessionCoins || 0, diLiveGoalState.sessionFollows || 0, diLiveGoalState.sessionShares || 0] : null,
+          diLiveGoalConfig ? [diLiveGoalConfig.goalType || '', diLiveGoalConfig.goalTarget || diLiveGoalConfig.target || 0, Boolean(diLiveGoalConfig.enabled)] : null,
+          diLiveNowPlaying ? diLiveNowPlaying.title : ''
+        ]);
+        if (nextPollSig !== diLastPollSig) {
+          diLastPollSig = nextPollSig;
+          diComposeLayout();
+        }
+      }
+
+      function diApplyRemoteSatellite(kind, val) {
+        if (kind === 'timer') {
+          diLiveTimerState = (val && typeof val === 'object') ? val : null;
+        } else if (kind === 'goalConfig') {
+          diLiveGoalConfig = (val && typeof val === 'object') ? val : null;
+        } else if (kind === 'goalState') {
+          diLiveGoalState = (val && typeof val === 'object') ? val : null;
+        } else if (kind === 'cider') {
+          const tr = (val && val.nowPlaying) || val || null;
+          const trackName = tr && (tr.song || tr.name || tr.title) ? String(tr.song || tr.name || tr.title).trim() : '';
+          diLiveNowPlaying = (trackName && tr.isPlaying !== false) ? { title: trackName } : null;
+        }
+        if (currentConfig.adsWidgetBannerStyle === 'dynamic-island') {
+          diCheckPollSigAndCompose();
+        }
+      }
+
       async function diPollLocalBotEndpoints() {
         if (currentConfig.adsWidgetBannerStyle !== 'dynamic-island' || isPreviewMode) return;
+        // En Vercel / GitTok Studio (no localhost) los satélites llegan por RTDB WebSocket sin hacer /api/* (0 errores 404)
+        if (!diIsLocalBotHost) return;
         const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
         try {
           if (currentConfig.adsWidgetDiShowTimer !== false) {
@@ -6803,7 +6898,7 @@
             if (cRes.ok) {
               const cData = await cRes.json();
               const tr = (cData && cData.nowPlaying) || (cData && cData.info) || (cData && cData.track) || cData || null;
-              const trackName = tr && (tr.name || tr.title) ? String(tr.name || tr.title).trim() : '';
+              const trackName = tr && (tr.song || tr.name || tr.title) ? String(tr.song || tr.name || tr.title).trim() : '';
               diLiveNowPlaying = (trackName && tr.isPlaying !== false) ? { title: trackName } : null;
             }
           } else {
@@ -6811,16 +6906,7 @@
           }
         } catch (_) {}
 
-        const nextPollSig = JSON.stringify([
-          diLiveTimerState ? [diLiveTimerState.state, Math.floor((diLiveTimerState.endsAt || 0) / 1000), diLiveTimerState.remainingOnPause || 0, diLiveTimerState.label || ''] : null,
-          diLiveGoalState ? [diLiveGoalState.sessionLikes || 0, diLiveGoalState.sessionCoins || 0, diLiveGoalState.sessionFollows || 0, diLiveGoalState.sessionShares || 0] : null,
-          diLiveGoalConfig ? [diLiveGoalConfig.goalType || '', diLiveGoalConfig.goalTarget || diLiveGoalConfig.target || 0, Boolean(diLiveGoalConfig.enabled)] : null,
-          diLiveNowPlaying ? diLiveNowPlaying.title : ''
-        ]);
-        if (nextPollSig !== diLastPollSig) {
-          diLastPollSig = nextPollSig;
-          diComposeLayout();
-        }
+        diCheckPollSigAndCompose();
       }
 
       function diStopAutoDemo() {
@@ -6967,7 +7053,7 @@
             diComposeLayout();
           }, rotMs);
         }
-        if (!isPreviewMode && !diPollTimer) {
+        if (!isPreviewMode && diIsLocalBotHost && !diPollTimer) {
           diPollLocalBotEndpoints();
           diPollTimer = setInterval(diPollLocalBotEndpoints, 2500);
         }
