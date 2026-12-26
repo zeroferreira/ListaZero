@@ -2810,6 +2810,11 @@
       position: absolute;
       top: 50%;
       left: 50%;
+      width: 56px;
+      height: 56px;
+      border-radius: 28px;
+      opacity: 0;
+      transform: translate3d(-50%, -50%, 0) scale3d(0.42, 0.72, 1);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -4328,6 +4333,10 @@
       }
 
       function previewTransitionNow() {
+        if (currentConfig.adsWidgetBannerStyle === 'dynamic-island' && typeof window.triggerDynamicIslandTest === 'function') {
+          window.triggerDynamicIslandTest('showcase');
+          return;
+        }
         if (cycleTimer) {
           clearTimeout(cycleTimer);
           cycleTimer = null;
@@ -6330,6 +6339,7 @@
       let diLiveNowPlaying = null;
       let diAutoDemoTimer = null;
       let diAutoDemoIdx = 0;
+      let diTestRestoreTimer = null;
       let diPrevLeftActive = false;
       let diPrevRightActive = false;
 
@@ -6756,9 +6766,9 @@
           - (rightSat ? rightSat.w + gap : 0);
         const centerSpec = diBuildCenterSpec(centerTargetW, satCount > 0);
 
-        let leftX = -(DI_TOTAL_WIDTH / 2 - 24);
+        let leftX = -(centerSpec.w / 2 - 42);
         let centerX = 0;
-        let rightX = (DI_TOTAL_WIDTH / 2 - 24);
+        let rightX = (centerSpec.w / 2 - 42);
 
         if (leftSat && rightSat) {
           const startX = -DI_TOTAL_WIDTH / 2;
@@ -6769,12 +6779,12 @@
           const startX = -DI_TOTAL_WIDTH / 2;
           leftX = startX + leftSat.w / 2;
           centerX = startX + leftSat.w + gap + centerSpec.w / 2;
-          rightX = DI_TOTAL_WIDTH / 2 - 24;
+          rightX = centerX + centerSpec.w / 2 - 42;
         } else if (rightSat) {
           const startX = -DI_TOTAL_WIDTH / 2;
           centerX = startX + centerSpec.w / 2;
           rightX = startX + centerSpec.w + gap + rightSat.w / 2;
-          leftX = -DI_TOTAL_WIDTH / 2 + 24;
+          leftX = centerX - centerSpec.w / 2 + 42;
         }
 
         // Disparar destello energético GPU en la grieta al separarse/fusionarse un satélite
@@ -7055,121 +7065,115 @@
 
       function diStopAutoDemo() {
         if (diAutoDemoTimer) { clearInterval(diAutoDemoTimer); diAutoDemoTimer = null; }
+        if (diTestRestoreTimer) { clearTimeout(diTestRestoreTimer); diTestRestoreTimer = null; }
+      }
+
+      function diResetAllTestTransient() {
+        diStopAutoDemo();
+        if (diCenterEventTimer) { clearTimeout(diCenterEventTimer); diCenterEventTimer = null; }
+        if (diLudoSatTimer) { clearTimeout(diLudoSatTimer); diLudoSatTimer = null; }
+        if (diRewardSatTimer) { clearTimeout(diRewardSatTimer); diRewardSatTimer = null; }
+        diEventQueue = [];
+        diActiveCenterEvent = null;
+        diActiveLudoSat = null;
+        diActiveRewardSat = null;
+        diCardSatState = null;
+        diLiveTimerState = null;
+        diLiveGoalState = null;
+      }
+
+      function diApplyDemoSceneStep(step, autoReturnMs = 0) {
+        if (diCenterEventTimer) { clearTimeout(diCenterEventTimer); diCenterEventTimer = null; }
+        if (diLudoSatTimer) { clearTimeout(diLudoSatTimer); diLudoSatTimer = null; }
+        if (diRewardSatTimer) { clearTimeout(diRewardSatTimer); diRewardSatTimer = null; }
+        if (diTestRestoreTimer) { clearTimeout(diTestRestoreTimer); diTestRestoreTimer = null; }
+        diEventQueue = [];
+        diActiveCenterEvent = null;
+        diActiveLudoSat = null;
+        diActiveRewardSat = null;
+        diCardSatState = null;
+        diLiveTimerState = null;
+        diLiveGoalState = null;
+
+        const now = Date.now();
+        if (step === 'idle') {
+          diComposeLayout();
+          return;
+        }
+        if (step === 'reward') {
+          diActiveRewardSat = { id: 't_rw_' + now, cost: 1000 };
+          diActiveCenterEvent = { uid: 't_rw_' + now, kind: 'reward', user: '@Zero_VIP', rewardName: 'Destacar Canción VIP (NEXT V2) ⚡' };
+        } else if (step === 'follow') {
+          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
+          diActiveCenterEvent = { uid: 't_f_' + now, kind: 'follow', user: 'LunaMusic_99', pic: '' };
+        } else if (step === 'like_point') {
+          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 8500, target: 10000 };
+          diActiveCenterEvent = { uid: 't_l_' + now, kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️' };
+        } else if (step === 'vip') {
+          diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 200, endsAt: now + 48000 };
+          diActiveCenterEvent = { uid: 't_v_' + now, kind: 'join', user: '@CarlosDJ', badge: 'BIENVENIDA VIP ⭐', sub: 'Rango Leyenda · +12,400 pts' };
+        } else if (step === 'timer_goal') {
+          diLiveTimerState = { state: 'running', endsAt: now + 862000, label: 'SUBATÓN' };
+          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
+        } else if (step === 'card') {
+          diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 260, endsAt: now + 55000 };
+        } else {
+          // 'pico3'
+          const lid = 't_ludo_' + now;
+          diLiveTimerState = { state: 'running', endsAt: now + 862000, label: 'LIVE' };
+          diActiveLudoSat = { id: lid, icons: ['🍒', '💎', '7️⃣'], payout: 150, spinning: true };
+          diActiveCenterEvent = { uid: 't_p3_' + now, kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️' };
+          diLudoSatTimer = setTimeout(() => {
+            if (diActiveLudoSat && diActiveLudoSat.id === lid) {
+              diActiveLudoSat = { ...diActiveLudoSat, spinning: false };
+              diComposeLayout();
+            }
+          }, 1500);
+        }
+
+        diComposeLayout();
+
+        // Tras mostrar la transición de prueba, volver limpiamente a 1 Isla (Reposo Pro) para ver también el cierre
+        if (autoReturnMs > 0) {
+          diTestRestoreTimer = setTimeout(() => {
+            diApplyDemoSceneStep('idle', 0);
+          }, autoReturnMs);
+        }
       }
 
       window.triggerDynamicIslandTest = function (kind = 'pico3') {
-        diStopAutoDemo();
         const k = String(kind || 'pico3').toLowerCase();
         if (k === 'idle') {
-          diActiveCenterEvent = null;
-          diEventQueue = [];
-          diActiveLudoSat = null;
-          diActiveRewardSat = null;
-          diCardSatState = null;
-          diLiveTimerState = null;
-          diLiveGoalState = null;
+          diResetAllTestTransient();
           diComposeLayout();
           return;
         }
-        if (k === 'reward') {
-          diLiveTimerState = null; diLiveGoalState = null; diActiveLudoSat = null; diCardSatState = null;
-          const rid = 't_rw_' + Date.now();
-          diActiveRewardSat = { id: rid, cost: 1000 };
-          if (diRewardSatTimer) clearTimeout(diRewardSatTimer);
-          diRewardSatTimer = setTimeout(() => {
-            if (diActiveRewardSat && diActiveRewardSat.id === rid) {
-              diActiveRewardSat = null;
-              diComposeLayout();
-            }
-          }, 5200);
-          diActiveCenterEvent = null;
-          diPushCenterEvent({ uid: rid, kind: 'reward', user: '@Zero_VIP', rewardName: 'Destacar Canción VIP (NEXT V2) ⚡', durationMs: 5200 });
+        if (k === 'showcase') {
+          // Usado por el botón global "🎬 Probar": muestra 1 -> 2 (Canje) -> 3 (Pico) -> 1 (Reposo)
+          diResetAllTestTransient();
+          diApplyDemoSceneStep('reward', 0);
+          diTestRestoreTimer = setTimeout(() => {
+            diApplyDemoSceneStep('pico3', 0);
+            diTestRestoreTimer = setTimeout(() => {
+              diApplyDemoSceneStep('idle', 0);
+            }, 2600);
+          }, 2300);
           return;
         }
         if (k === 'auto') {
-          const seq = ['idle', 'reward', 'follow', 'pico3', 'vip'];
+          diResetAllTestTransient();
+          const seq = ['reward', 'pico3', 'vip', 'follow', 'idle'];
           diAutoDemoIdx = 0;
-          window.triggerDynamicIslandTest(seq[0]);
+          diApplyDemoSceneStep(seq[0], 0);
           diAutoDemoTimer = setInterval(() => {
             diAutoDemoIdx = (diAutoDemoIdx + 1) % seq.length;
-            const step = seq[diAutoDemoIdx];
-            if (step === 'idle') {
-              diActiveCenterEvent = null; diActiveLudoSat = null; diActiveRewardSat = null; diCardSatState = null; diLiveTimerState = null; diLiveGoalState = null;
-              diComposeLayout();
-            } else if (step === 'reward') {
-              diLiveTimerState = null; diLiveGoalState = null; diActiveLudoSat = null; diCardSatState = null;
-              diActiveRewardSat = { id: 'd_rw_' + Date.now(), cost: 1000 };
-              diActiveCenterEvent = { uid: 'd_rw_' + Date.now(), kind: 'reward', user: '@Zero_VIP', rewardName: 'Destacar Canción VIP (NEXT V2) ⚡' };
-              diComposeLayout();
-            } else if (step === 'follow') {
-              diLiveTimerState = null; diActiveLudoSat = null; diActiveRewardSat = null; diCardSatState = null;
-              diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
-              diActiveCenterEvent = { uid: 'd_f_' + Date.now(), kind: 'follow', user: 'LunaMusic_99', pic: '' };
-              diComposeLayout();
-            } else if (step === 'pico3') {
-              diActiveRewardSat = null;
-              diLiveTimerState = { state: 'running', endsAt: Date.now() + 862000, label: 'LIVE' };
-              diLiveGoalState = null;
-              diActiveLudoSat = { id: 'd_ludo_' + Date.now(), icons: ['🍒', '💎', '7️⃣'], payout: 150, spinning: true };
-              diActiveCenterEvent = { uid: 'd_p3_' + Date.now(), kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️' };
-              diComposeLayout();
-            } else if (step === 'vip') {
-              diLiveTimerState = null; diLiveGoalState = null; diActiveLudoSat = null; diActiveRewardSat = null;
-              diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 200, endsAt: Date.now() + 48000 };
-              diActiveCenterEvent = { uid: 'd_v_' + Date.now(), kind: 'join', user: '@CarlosDJ', badge: 'BIENVENIDA VIP ⭐', sub: 'Rango Leyenda · +12,400 pts' };
-              diComposeLayout();
-            }
-          }, 2700);
+            diApplyDemoSceneStep(seq[diAutoDemoIdx], 0);
+          }, 2600);
           return;
         }
-        if (k === 'follow') {
-          diLiveTimerState = null; diActiveLudoSat = null; diCardSatState = null;
-          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
-          diActiveCenterEvent = null;
-          diPushCenterEvent({ uid: 't_f_' + Date.now(), kind: 'follow', user: 'LunaMusic_99', durationMs: 4200 });
-          return;
-        }
-        if (k === 'like_point') {
-          diLiveTimerState = null; diActiveLudoSat = null; diCardSatState = null;
-          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 8500, target: 10000 };
-          diActiveCenterEvent = null;
-          diPushCenterEvent({ uid: 't_l_' + Date.now(), kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️', durationMs: 4600 });
-          return;
-        }
-        if (k === 'vip') {
-          diLiveTimerState = null; diLiveGoalState = null; diActiveLudoSat = null;
-          diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 200, endsAt: Date.now() + 48000 };
-          diActiveCenterEvent = null;
-          diPushCenterEvent({ uid: 't_v_' + Date.now(), kind: 'join', user: '@CarlosDJ', badge: 'BIENVENIDA VIP ⭐', sub: 'Rango Leyenda · +12,400 pts', durationMs: 4600 });
-          return;
-        }
-        if (k === 'timer_goal') {
-          diActiveCenterEvent = null; diActiveLudoSat = null; diCardSatState = null;
-          diLiveTimerState = { state: 'running', endsAt: Date.now() + 862000, label: 'SUBATÓN' };
-          diLiveGoalState = { _isDemo: true, goalType: 'likes', sessionLikes: 7400, target: 10000 };
-          diComposeLayout();
-          return;
-        }
-        if (k === 'card') {
-          diLiveTimerState = null; diLiveGoalState = null; diActiveLudoSat = null; diActiveCenterEvent = null;
-          diCardSatState = { status: 'active', roundId: 'demo', minNumber: 1, maxNumber: 30, currentPot: 260, endsAt: Date.now() + 55000 };
-          diComposeLayout();
-          return;
-        }
-        // 'pico3' por defecto: 3 cápsulas simultáneas
-        diLiveTimerState = { state: 'running', endsAt: Date.now() + 862000, label: 'LIVE' };
-        diLiveGoalState = null;
-        diCardSatState = null;
-        diActiveLudoSat = { id: 't_ludo_' + Date.now(), icons: ['🍒', '💎', '7️⃣'], payout: 150, spinning: true };
-        diActiveCenterEvent = null;
-        diPushCenterEvent({ uid: 't_p3_' + Date.now(), kind: 'like', user: 'ZeroFan99', likePointsEarned: 1, sub: '300 likes esta noche ❤️', durationMs: 5200 });
-        if (diLudoSatTimer) clearTimeout(diLudoSatTimer);
-        diLudoSatTimer = setTimeout(() => {
-          if (diActiveLudoSat) {
-            diActiveLudoSat = { ...diActiveLudoSat, spinning: false };
-            diComposeLayout();
-          }
-        }, 1600);
+        diResetAllTestTransient();
+        const durMap = { reward: 4800, follow: 4200, like_point: 4600, vip: 4600, timer_goal: 5200, card: 5200, pico3: 5200 };
+        diApplyDemoSceneStep(k, durMap[k] || 4800);
       };
 
       function syncDynamicIslandMode() {
