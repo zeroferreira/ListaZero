@@ -616,6 +616,8 @@ function isUserVipOrSuperFanDoc(userData) {
         userData.isPaidSubscriber === true ||
         userData.isSuperFan === true ||
         userData.isSubscriber === true ||
+        userData.gamezIsPaidSubscriber === true ||
+        userData.gamezIsSuperFan === true ||
         (userData.gamification && userData.gamification.stats && userData.gamification.stats.isVip === true)
     );
 }
@@ -7188,15 +7190,16 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
         
         const econDb = getEconomyDb();
         const userRef = doc(econDb, 'userStats', key);
+        const isGamingOrigin = isGamingEconomyOrigin();
 
         // Si vamos a escribir memberLevel o gifterLevel y aún no tenemos caché de este usuario,
-        // consultar Firestore una sola vez para JAMAŚ degradar un nivel más alto guardado previamente.
+        // consultar Firestore una sola vez para JAMÁS degradar un nivel más alto guardado previamente.
         if (!cached && (fields.memberLevel !== undefined || fields.gifterLevel !== undefined)) {
             try {
                 const existingSnap = await getDocFn(userRef);
                 if (existingSnap && typeof existingSnap.exists === 'function' && existingSnap.exists()) {
                     const existingData = existingSnap.data() || {};
-                    const dbMl = Number(existingData.memberLevel || 0);
+                    const dbMl = Number(isGamingOrigin ? (existingData.gamezMemberLevel || 0) : (existingData.memberLevel || 0));
                     const dbGl = Number(existingData.gifterLevel || 0);
                     if (fields.memberLevel !== undefined && dbMl > fields.memberLevel) {
                         fields.memberLevel = dbMl;
@@ -7204,17 +7207,27 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
                     if (fields.gifterLevel !== undefined && dbGl > fields.gifterLevel) {
                         fields.gifterLevel = dbGl;
                     }
-                    if (existingData.isSubscriber === true) {
+                    if (isGamingOrigin ? existingData.gamezIsSubscriber === true : existingData.isSubscriber === true) {
                         fields.isSubscriber = true;
                     }
                 }
             } catch (_) {}
         }
 
+        // En Game Z, aislar campos de membresía bajo prefijo gamez* para NO mezclarlos con el Hall of Fame de Música
+        const dbFields = { ...fields };
+        if (isGamingOrigin) {
+            if (dbFields.memberLevel !== undefined) { dbFields.gamezMemberLevel = dbFields.memberLevel; delete dbFields.memberLevel; }
+            if (dbFields.isSubscriber !== undefined) { dbFields.gamezIsSubscriber = dbFields.isSubscriber; delete dbFields.isSubscriber; }
+            if (dbFields.isPaidSubscriber !== undefined) { dbFields.gamezIsPaidSubscriber = dbFields.isPaidSubscriber; delete dbFields.isPaidSubscriber; }
+            if (dbFields.isSuperFan !== undefined) { dbFields.gamezIsSuperFan = dbFields.isSuperFan; delete dbFields.isSuperFan; }
+            if (dbFields.isFansClub !== undefined) { dbFields.gamezIsFansClub = dbFields.isFansClub; delete dbFields.isFansClub; }
+        }
+
         const updateData = {
             lastSeen: serverTimestamp(),
             displayName: displayName,
-            ...fields
+            ...dbFields
         };
         
         if (url) {
@@ -7284,6 +7297,13 @@ async function mergeTwoUsers(sourceKey, targetKey) {
         const srcTtsSpent = Number(srcData.totalTtsSpent || 0);
         const srcQuiereCount = Number(srcData.quiereCount || 0);
         const srcQuiereCoins = Number(srcData.totalQuiereCoins || 0);
+        const srcGamezLikes = Number(srcData.gamezLikes || 0);
+        const srcGamezCoins = Number(srcData.gamezCoinsDonated || 0);
+        const srcGamezQuiereCount = Number(srcData.gamezQuiereCount || 0);
+        const srcGamezQuiereCoins = Number(srcData.gamezQuiereCoins || 0);
+        const srcGamezLikesPts = Number(srcData.gamezLikesPoints || 0);
+        const srcGamezGiftPts = Number(srcData.gamezGiftPoints || 0);
+        const srcGamezPtsNet = Number(srcData.gamezPointsNet || 0);
         const srcSessionLikes = Number(srcData.sessionLikes || 0);
         const srcLudoSpins = Number(srcData.totalLudoSpins || 0);
         const srcLudoBet = Number(srcData.totalLudoBet || 0);
@@ -7325,8 +7345,23 @@ async function mergeTwoUsers(sourceKey, targetKey) {
             if (srcData.isFansClub === true || tgtData.isFansClub === true) {
                 updateData.isFansClub = true;
             }
+            if (srcData.gamezIsSubscriber === true || tgtData.gamezIsSubscriber === true) {
+                updateData.gamezIsSubscriber = true;
+            }
+            if (srcData.gamezIsPaidSubscriber === true || tgtData.gamezIsPaidSubscriber === true) {
+                updateData.gamezIsPaidSubscriber = true;
+                updateData.gamezIsSuperFan = true;
+            }
+            if (srcData.gamezIsSuperFan === true || tgtData.gamezIsSuperFan === true) {
+                updateData.gamezIsSuperFan = true;
+            }
+            if (srcData.gamezIsFansClub === true || tgtData.gamezIsFansClub === true) {
+                updateData.gamezIsFansClub = true;
+            }
             
             updateData.memberLevel = Math.max(Number(srcData.memberLevel || 0), Number(tgtData.memberLevel || 0));
+            const mergedGamezMl = Math.max(Number(srcData.gamezMemberLevel || 0), Number(tgtData.gamezMemberLevel || 0));
+            if (mergedGamezMl > 0) updateData.gamezMemberLevel = mergedGamezMl;
             updateData.gifterLevel = Math.max(Number(srcData.gifterLevel || 0), Number(tgtData.gifterLevel || 0));
             updateData.bestStreak = Math.max(Number(srcData.bestStreak || 0), Number(tgtData.bestStreak || 0));
             
@@ -7360,6 +7395,13 @@ async function mergeTwoUsers(sourceKey, targetKey) {
             // respetando los valores manuales en la cuenta destino y agregando los nuevos automáticos.
             updateData.quiereCount = Number(tgtData.quiereCount || 0) + srcQuiereCount;
             updateData.totalQuiereCoins = Number(tgtData.totalQuiereCoins || 0) + srcQuiereCoins;
+            if (srcGamezLikes > 0 || Number(tgtData.gamezLikes || 0) > 0) updateData.gamezLikes = Number(tgtData.gamezLikes || 0) + srcGamezLikes;
+            if (srcGamezCoins > 0 || Number(tgtData.gamezCoinsDonated || 0) > 0) updateData.gamezCoinsDonated = Number(tgtData.gamezCoinsDonated || 0) + srcGamezCoins;
+            if (srcGamezQuiereCount > 0 || Number(tgtData.gamezQuiereCount || 0) > 0) updateData.gamezQuiereCount = Number(tgtData.gamezQuiereCount || 0) + srcGamezQuiereCount;
+            if (srcGamezQuiereCoins > 0 || Number(tgtData.gamezQuiereCoins || 0) > 0) updateData.gamezQuiereCoins = Number(tgtData.gamezQuiereCoins || 0) + srcGamezQuiereCoins;
+            if (srcGamezLikesPts > 0 || Number(tgtData.gamezLikesPoints || 0) > 0) updateData.gamezLikesPoints = Number(tgtData.gamezLikesPoints || 0) + srcGamezLikesPts;
+            if (srcGamezGiftPts > 0 || Number(tgtData.gamezGiftPoints || 0) > 0) updateData.gamezGiftPoints = Number(tgtData.gamezGiftPoints || 0) + srcGamezGiftPts;
+            if (srcGamezPtsNet !== 0 || Number(tgtData.gamezPointsNet || 0) !== 0) updateData.gamezPointsNet = Number(tgtData.gamezPointsNet || 0) + srcGamezPtsNet;
             updateData.totalCoinsDonated = Number(tgtData.totalCoinsDonated || 0) + srcCoins;
             updateData.totalGiftPoints = Number(tgtData.totalGiftPoints || 0) + srcGiftPts;
             updateData.totalLikes = Number(tgtData.totalLikes || 0) + srcLikes;
@@ -7474,26 +7516,37 @@ function setupListeners() {
                 const resolved = await getCanonicalUserKey(uid, displayName);
                 const key = resolved.userKey || uid;
                 const econDb = getEconomyDb();
-        const userRef = doc(econDb, 'userStats', key);
+                const userRef = doc(econDb, 'userStats', key);
+                const isGamingOrigin = isGamingEconomyOrigin();
                 const cached = userMetadataCache.get(key) || userMetadataCache.get(uid);
                 let existingLvl = Number(cached?.memberLevel || 0);
                 if (existingLvl === 0) {
                     try {
                         const existingSnap = await getDocFn(userRef);
                         if (existingSnap && typeof existingSnap.exists === 'function' && existingSnap.exists()) {
-                            existingLvl = Number((existingSnap.data() || {}).memberLevel || 0);
+                            const exData = existingSnap.data() || {};
+                            existingLvl = Number(isGamingOrigin ? (exData.gamezMemberLevel || 0) : (exData.memberLevel || 0));
                         }
                     } catch (_) {}
                 }
                 const nextMemberLevel = Math.max(subLevel || 0, existingLvl, 1);
-                const memberData = {
-                    isSubscriber: true,
-                    isPaidSubscriber: true,
-                    isSuperFan: true,
-                    lastSeen: sts(),
-                    displayName,
-                    memberLevel: nextMemberLevel
-                };
+                const memberData = isGamingOrigin
+                    ? {
+                        gamezIsSubscriber: true,
+                        gamezIsPaidSubscriber: true,
+                        gamezIsSuperFan: true,
+                        lastSeen: sts(),
+                        displayName,
+                        gamezMemberLevel: nextMemberLevel
+                    }
+                    : {
+                        isSubscriber: true,
+                        isPaidSubscriber: true,
+                        isSuperFan: true,
+                        lastSeen: sts(),
+                        displayName,
+                        memberLevel: nextMemberLevel
+                    };
                 if (parsedGifterLevel > 0) memberData.gifterLevel = parsedGifterLevel;
                 if (profilePic) memberData.profilePic = profilePic;
                 await setDoc(userRef, memberData, { merge: true });
@@ -7509,7 +7562,7 @@ function setupListeners() {
                     profilePic: profilePic || cached?.profilePic || ''
                 });
 
-                console.log(`💾 Suscripción SuperFan real guardada para @${uid} (memberLevel: ${memberData.memberLevel})`);
+                console.log(`💾 Suscripción SuperFan real guardada para @${uid} (${isGamingOrigin ? 'Game Z' : 'Música'} | memberLevel: ${nextMemberLevel})`);
             } catch (e) {
                 console.error('Error guardando membresía en userStats:', e);
             }
@@ -9616,23 +9669,41 @@ function setupListeners() {
                 const quiereCoins = quiereUnitCoins * delta;
                 const econDb = getEconomyDb();
                 const quiereRef = doc(econDb, 'userStats', userKey);
-                const quiereData = {
-                    quiereCount: increment(delta),
-                    totalQuiereCoins: increment(quiereCoins),
-                    displayName: displayName,
-                    lastActiveAt: serverTimestamp()
-                };
+                const isGamingOrigin = isGamingEconomyOrigin();
+                const quiereData = isGamingOrigin
+                    ? {
+                        gamezQuiereCount: increment(delta),
+                        gamezQuiereCoins: increment(quiereCoins),
+                        displayName: displayName,
+                        lastActiveAt: serverTimestamp()
+                    }
+                    : {
+                        quiereCount: increment(delta),
+                        totalQuiereCoins: increment(quiereCoins),
+                        displayName: displayName,
+                        lastActiveAt: serverTimestamp()
+                    };
                 if (profilePic) quiereData.profilePic = profilePic;
                 
                 // Marcar membresía de Club de Fans al mandar Quiéreme (Heart Me) SIN mezclarlo con Suscriptor/SuperFan pagado
-                // y SIN degradar jamás un nivel más alto guardado en Firestore
-                quiereData.isFansClub = true;
+                // y SIN mezclar Game Z con el Hall of Fame de Música
+                if (isGamingOrigin) {
+                    quiereData.gamezIsFansClub = true;
+                } else {
+                    quiereData.isFansClub = true;
+                }
                 
                 const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsPaidSub } = extractUserLevels(data);
                 if (parsedIsPaidSub) {
-                    quiereData.isPaidSubscriber = true;
-                    quiereData.isSuperFan = true;
-                    quiereData.isSubscriber = true;
+                    if (isGamingOrigin) {
+                        quiereData.gamezIsPaidSubscriber = true;
+                        quiereData.gamezIsSuperFan = true;
+                        quiereData.gamezIsSubscriber = true;
+                    } else {
+                        quiereData.isPaidSubscriber = true;
+                        quiereData.isSuperFan = true;
+                        quiereData.isSubscriber = true;
+                    }
                     grantSuperFanFromTikTok(uid, displayName).catch(() => {});
                 }
                 const cached = userMetadataCache.get(userKey) || userMetadataCache.get(uid);
@@ -9641,13 +9712,18 @@ function setupListeners() {
                     try {
                         const existingSnap = await getDocFn(quiereRef);
                         if (existingSnap && typeof existingSnap.exists === 'function' && existingSnap.exists()) {
-                            existingMemberLvl = Number((existingSnap.data() || {}).memberLevel || 0);
+                            const exData = existingSnap.data() || {};
+                            existingMemberLvl = Number(isGamingOrigin ? (exData.gamezMemberLevel || 0) : (exData.memberLevel || 0));
                         }
                     } catch (_) {}
                 }
 
                 const safeMemberLvl = Math.max(parsedMemberLevel || 0, existingMemberLvl || 0, 1);
-                quiereData.memberLevel = safeMemberLvl;
+                if (isGamingOrigin) {
+                    quiereData.gamezMemberLevel = safeMemberLvl;
+                } else {
+                    quiereData.memberLevel = safeMemberLvl;
+                }
                 if (parsedGifterLevel > 0) quiereData.gifterLevel = parsedGifterLevel;
                 
                 await setDoc(quiereRef, quiereData, { merge: true });
@@ -9783,25 +9859,38 @@ function setupListeners() {
                     giftUpdateData.totalPoints = increment(pointsFromGift);
                     giftUpdateData.totalGiftPoints = increment(pointsFromGift);
                 }
-                if (isGamingEconomyOrigin()) {
+                const isGamingOrigin = isGamingEconomyOrigin();
+                if (isGamingOrigin) {
                     giftUpdateData.gamezCoinsDonated = increment(totalCoinsFromDelta);
                     if (pointsFromGift > 0) {
                         giftUpdateData.gamezGiftPoints = increment(pointsFromGift);
                         giftUpdateData.gamezPointsNet = increment(pointsFromGift);
                     }
                 }
-                // Persistir membresía si viene en el evento de regalo (separando Suscriptor/SuperFan pagado vs Club de Fans)
+                // Persistir membresía si viene en el evento de regalo (separando Suscriptor/SuperFan pagado vs Club de Fans y Música vs Game Z)
                 const { memberLevel: parsedMemberLevel, gifterLevel: parsedGifterLevel, isSubscriber: parsedIsSub, isFansClub: parsedIsFan } = extractUserLevels(data);
                 if (parsedIsSub) {
-                    giftUpdateData.isPaidSubscriber = true;
-                    giftUpdateData.isSuperFan = true;
-                    giftUpdateData.isSubscriber = true;
+                    if (isGamingOrigin) {
+                        giftUpdateData.gamezIsPaidSubscriber = true;
+                        giftUpdateData.gamezIsSuperFan = true;
+                        giftUpdateData.gamezIsSubscriber = true;
+                    } else {
+                        giftUpdateData.isPaidSubscriber = true;
+                        giftUpdateData.isSuperFan = true;
+                        giftUpdateData.isSubscriber = true;
+                    }
                 }
-                if (parsedIsFan || parsedMemberLevel > 0) giftUpdateData.isFansClub = true;
+                if (parsedIsFan || parsedMemberLevel > 0) {
+                    if (isGamingOrigin) giftUpdateData.gamezIsFansClub = true;
+                    else giftUpdateData.isFansClub = true;
+                }
                 const cachedGiftMeta = userMetadataCache.get(userKey) || userMetadataCache.get(uid);
                 const cachedMl = Number(cachedGiftMeta?.memberLevel || 0);
                 const cachedGl = Number(cachedGiftMeta?.gifterLevel || 0);
-                if (parsedMemberLevel > 0 && parsedMemberLevel >= cachedMl) giftUpdateData.memberLevel = parsedMemberLevel;
+                if (parsedMemberLevel > 0 && parsedMemberLevel >= cachedMl) {
+                    if (isGamingOrigin) giftUpdateData.gamezMemberLevel = parsedMemberLevel;
+                    else giftUpdateData.memberLevel = parsedMemberLevel;
+                }
                 if (parsedGifterLevel > 0 && parsedGifterLevel >= cachedGl) giftUpdateData.gifterLevel = parsedGifterLevel;
                 
                 await setDoc(userRef, giftUpdateData, { merge: true });

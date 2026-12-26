@@ -304,7 +304,115 @@
     .hero p {
       font-size: 14px;
       color: var(--text-muted);
-      max-width: 400px;
+      max-width: 440px;
+    }
+
+    /* Channel Switcher: Zero FM (Música) vs Game Z (Juegos) */
+    .channel-switch-wrap {
+      margin-top: 10px;
+      display: flex;
+      justify-content: center;
+      width: 100%;
+    }
+    .channel-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+    .ch-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 9px 18px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-title);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      cursor: pointer;
+      transition: all 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+      white-space: nowrap;
+    }
+    .ch-btn:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .ch-btn .ch-tag {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      opacity: 0.72;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .ch-btn.active[data-channel="music"] {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(255, 77, 157, 0.92), rgba(138, 92, 255, 0.92));
+      border-color: rgba(255, 130, 195, 0.5);
+      box-shadow: 0 4px 20px rgba(255, 77, 157, 0.38);
+    }
+    .ch-btn.active[data-channel="music"] .ch-tag {
+      background: rgba(255, 255, 255, 0.18);
+      opacity: 1;
+    }
+    .ch-btn.active[data-channel="gamez"] {
+      color: #031510;
+      background: linear-gradient(135deg, #00f5a0, #00d9f5);
+      border-color: rgba(110, 255, 220, 0.6);
+      box-shadow: 0 4px 22px rgba(0, 245, 160, 0.36);
+    }
+    .ch-btn.active[data-channel="gamez"] .ch-tag {
+      background: rgba(0, 0, 0, 0.16);
+      color: #031510;
+      opacity: 0.9;
+    }
+    .ch-live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #00ff88;
+      box-shadow: 0 0 8px #00ff88;
+      flex-shrink: 0;
+      animation: chPulse 1.6s ease-in-out infinite;
+    }
+    .ch-btn.active[data-channel="gamez"] .ch-live-dot {
+      background: #ff2a5f;
+      box-shadow: 0 0 8px #ff2a5f;
+    }
+    @keyframes chPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.55; }
+    }
+    body[data-channel="gamez"] .hero h1 {
+      background: linear-gradient(135deg, #00f5a0 0%, #00d9f5 55%, #8a5cff 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    body[data-channel="gamez"] .trophy-glow {
+      background: radial-gradient(circle, rgba(0, 245, 160, 0.26) 0%, rgba(0, 217, 245, 0.08) 55%, transparent 75%);
+    }
+    @media (max-width: 520px) {
+      .ch-btn {
+        padding: 8px 13px;
+        font-size: 12px;
+        gap: 5px;
+      }
+      .ch-btn .ch-tag {
+        display: none;
+      }
     }
 
     /* Tabs Segmented Control */
@@ -1673,12 +1781,12 @@
         <a href="lista.html" class="back" aria-label="Volver"><i data-lucide="chevron-left" style="width: 20px; height: 20px;"></i></a>
         <div class="hc">
           <span class="htitle"><i data-lucide="trophy" style="width: 18px; height: 18px; color: var(--accent); display: inline-block; vertical-align: middle; margin-top:-3px; margin-right:4px;"></i> Hall of Fame</span>
-          <span class="hsub">ZERO FM</span>
+          <span class="hsub" id="header-channel-sub">ZERO FM · MÚSICA</span>
         </div>
       </div>
       <div class="header-right">
         <a href="comandos.html" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;text-decoration:none;font-size:0.78rem;font-weight:700;white-space:nowrap;">🎮 Comandos</a>
-        <span class="update-text" id="header-update-text">Actualizado en tiempo real</span>
+        <span class="update-text" id="header-update-text">• Ranking histórico</span>
         <div id="zfm-motion-picker-slot"></div>
         <div class="live-badge off" id="live-status">
           <div class="live-dot"></div>
@@ -1691,10 +1799,24 @@
     <div class="hero">
       <div class="trophy-wrapper">
         <div class="trophy-glow"></div>
-        <div class="trophy">🏆</div>
+        <div class="trophy" id="hero-trophy">🏆</div>
       </div>
-      <h1>Los Mejores del Live</h1>
-      <p>Datos en tiempo real desde el stream de TikTok</p>
+      <h1 id="hero-title">Los Mejores de Zero FM</h1>
+      <p id="hero-sub">Ranking histórico de Música (@zer0ferreira y @zeroferreira)</p>
+      <div class="channel-switch-wrap">
+        <div class="channel-switch" role="tablist" aria-label="Seleccionar canal de ranking">
+          <button type="button" class="ch-btn active" id="ch-music" data-channel="music" role="tab" aria-selected="true">
+            <span>🎵 Zero FM</span>
+            <span class="ch-tag">Música</span>
+            <span class="ch-live-dot" id="ch-dot-music" hidden title="En vivo ahora"></span>
+          </button>
+          <button type="button" class="ch-btn" id="ch-gamez" data-channel="gamez" role="tab" aria-selected="false">
+            <span>🎮 Game Z</span>
+            <span class="ch-tag">Juegos</span>
+            <span class="ch-live-dot" id="ch-dot-gamez" hidden title="En vivo ahora"></span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- TABS -->
@@ -1811,32 +1933,44 @@
   </div><!-- /.page -->
 
   <script>
-    /* ─── Firebase ────────────────────────────── */
-    let db = null;
-    let unsubLikes = null;
-    let unsubCoins = null;
-    let unsubQuiere = null;
-    let unsubSubscribers = null;
-    let unsubLevel = null;
-    let unsubLive = null;
+    /* ─── Firebase (Dual: Música zero-strom-web + Game Z zer0-gaming) ─── */
+    let musicDb = null;
+    let gamezDb = null;
+    let musicApp = null;
+    let gamezApp = null;
+    let unsubMusicLive = null;
+    let unsubGamezLive = null;
 
-    // Config con fallback hardcodeado (igual que los overlays que sí funcionan)
-    const FIREBASE_CFG = window.ZERO_FM_FIREBASE || {
+    const MUSIC_FIREBASE_CFG = {
       apiKey:            "AIzaSyA6c3EaIvuPEfM6sTV0YHqCBHuz35ZmNIU",
       authDomain:        "zero-strom-web.firebaseapp.com",
       projectId:         "zero-strom-web",
       storageBucket:     "zero-strom-web.firebasestorage.app",
       messagingSenderId: "758369466349",
-      appId:             "1:758369466349:web:f2ced362a5a049c70b59e4"
+      appId:             "1:758369466349:web:f2ced362a5a049c70b59e4",
+      databaseURL:       "https://zero-strom-web-default-rtdb.firebaseio.com"
+    };
+
+    const GAMEZ_FIREBASE_CFG = {
+      apiKey:            "AIzaSyC9zlwtUUq7eNUoZ1QVcEOY4-NI_4fKU5Y",
+      authDomain:        "zer0-gaming.firebaseapp.com",
+      projectId:         "zer0-gaming",
+      storageBucket:     "zer0-gaming.firebasestorage.app",
+      messagingSenderId: "512862504825",
+      appId:             "1:512862504825:web:a0cea40d1435e74d6851a8",
+      databaseURL:       "https://zer0-gaming-default-rtdb.firebaseio.com"
     };
 
     try {
       if (typeof firebase !== 'undefined') {
-        if (!firebase.apps.length) {
-          firebase.initializeApp(FIREBASE_CFG);
-        }
-        db = firebase.firestore();
-        console.log('[Tops] ✅ Firebase conectado. Proyecto:', FIREBASE_CFG.projectId);
+        musicApp = firebase.apps.find(a => a.name === 'tops-music')
+          || firebase.initializeApp(MUSIC_FIREBASE_CFG, 'tops-music');
+        musicDb = musicApp.firestore();
+
+        gamezApp = firebase.apps.find(a => a.name === 'tops-gamez')
+          || firebase.initializeApp(GAMEZ_FIREBASE_CFG, 'tops-gamez');
+        gamezDb = gamezApp.firestore();
+        console.log('[Tops] ✅ Firebase dual conectado: Música (zero-strom-web) + Game Z (zer0-gaming)');
       } else {
         console.error('[Tops] ❌ Firebase SDK no cargó. Revisa la conexión a internet.');
       }
@@ -1844,23 +1978,106 @@
       console.error('[Tops] ❌ Error Firebase:', e);
     }
 
-    // Sincronizar enlace de TikTok con el usuario del perfil activo si está disponible
+    // Determinar canal inicial: respeta ?channel=music|gamez, ?profile=gamez o modo gaming activo
+    let activeChannel = 'music';
     try {
-      const activeTk = window.ZERO_FM_PROFILE && window.ZERO_FM_PROFILE.tiktokUsername
-        ? String(window.ZERO_FM_PROFILE.tiktokUsername).replace(/^@/, '').trim()
-        : '';
-      if (activeTk) {
-        const tkCard = document.querySelector('.scard.tiktok');
-        if (tkCard) {
-          tkCard.href = `https://www.tiktok.com/@${encodeURIComponent(activeTk)}`;
-          const nameEl = tkCard.querySelector('.scard-name');
-          if (nameEl) nameEl.textContent = `@${activeTk}`;
-        }
+      const sp = new URLSearchParams(window.location.search || '');
+      const chParam = String(sp.get('channel') || '').trim().toLowerCase();
+      const profParam = String(sp.get('profile') || '').trim().toLowerCase();
+      if (chParam === 'music' || chParam === 'musica' || chParam === 'zerofm') {
+        activeChannel = 'music';
+      } else if (
+        chParam === 'gamez' || chParam === 'juegos' || chParam === 'gaming' ||
+        /(?:game|jueg|gaming)/i.test(profParam) ||
+        window.ZERO_FM_IS_GAMING === true
+      ) {
+        activeChannel = 'gamez';
       }
     } catch (_) {}
 
-    if (!db) {
-      console.warn('[Tops] db es null — mostrando error en ambos paneles');
+    const activeMusicHandle = (() => {
+      try {
+        const raw = window.ZERO_FM_PROFILE && !window.ZERO_FM_IS_GAMING && window.ZERO_FM_PROFILE.tiktokUsername
+          ? String(window.ZERO_FM_PROFILE.tiktokUsername).replace(/^@/, '').trim()
+          : '';
+        return raw || 'zer0ferreira';
+      } catch (_) {
+        return 'zer0ferreira';
+      }
+    })();
+
+    const CHANNEL_META = {
+      music: {
+        headerSub: 'ZERO FM · MÚSICA',
+        trophy: '🏆',
+        title: 'Los Mejores de Zero FM',
+        sub: 'Ranking histórico de Música (@zer0ferreira y @zeroferreira)',
+        tiktokHandle: activeMusicHandle,
+        emptyLikers: 'Dale like al live de música para aparecer aquí',
+        emptyGifters: '¡Sé el primero en donar en Zero FM!',
+        emptyQuiere: '¡Sé el primero en enviar Quiéreme en Zero FM!',
+        emptyFans: 'Los miembros del Club de Fans de Zero FM aparecen aquí cuando interactúan en el live',
+        emptySuperFans: 'Los suscriptores SuperFan reales de Zero FM aparecen aquí automáticamente'
+      },
+      gamez: {
+        headerSub: 'GAME Z · JUEGOS',
+        trophy: '🎮',
+        title: 'Los Mejores de Game Z',
+        sub: 'Ranking histórico de Juegos (@game.zer0)',
+        tiktokHandle: 'game.zer0',
+        emptyLikers: 'Dale like al live de @game.zer0 para aparecer aquí',
+        emptyGifters: '¡Sé el primero en donar en Game Z!',
+        emptyQuiere: '¡Sé el primero en enviar Quiéreme en Game Z!',
+        emptyFans: 'Los miembros del Club de Fans de Game Z aparecen aquí cuando interactúan en el live',
+        emptySuperFans: 'Los suscriptores SuperFan reales de Game Z aparecen aquí automáticamente'
+      }
+    };
+
+    function applyChannelChrome(channel) {
+      const meta = CHANNEL_META[channel] || CHANNEL_META.music;
+      document.body.dataset.channel = channel;
+      const hSub = document.getElementById('header-channel-sub');
+      if (hSub) hSub.textContent = meta.headerSub;
+      const trophyEl = document.getElementById('hero-trophy');
+      if (trophyEl) trophyEl.textContent = meta.trophy;
+      const hTitle = document.getElementById('hero-title');
+      if (hTitle) hTitle.textContent = meta.title;
+      const hDesc = document.getElementById('hero-sub');
+      if (hDesc) hDesc.textContent = meta.sub;
+
+      const btnMusic = document.getElementById('ch-music');
+      const btnGamez = document.getElementById('ch-gamez');
+      if (btnMusic) {
+        btnMusic.classList.toggle('active', channel === 'music');
+        btnMusic.setAttribute('aria-selected', channel === 'music' ? 'true' : 'false');
+      }
+      if (btnGamez) {
+        btnGamez.classList.toggle('active', channel === 'gamez');
+        btnGamez.setAttribute('aria-selected', channel === 'gamez' ? 'true' : 'false');
+      }
+
+      try {
+        const tkCard = document.querySelector('.scard.tiktok');
+        if (tkCard) {
+          tkCard.href = `https://www.tiktok.com/@${encodeURIComponent(meta.tiktokHandle)}`;
+          const nameEl = tkCard.querySelector('.scard-name');
+          if (nameEl) nameEl.textContent = `@${meta.tiktokHandle}`;
+        }
+      } catch (_) {}
+
+      const emptyL = document.getElementById('likers-empty');
+      if (emptyL) emptyL.innerHTML = `<span class="eico"><i data-lucide="heart-off" style="width: 48px; height: 48px; opacity: 0.5;"></i></span><strong>Aún no hay likers</strong>${meta.emptyLikers}`;
+      const emptyG = document.getElementById('gifters-empty');
+      if (emptyG) emptyG.innerHTML = `<span class="eico"><i data-lucide="gift" style="width: 48px; height: 48px; opacity: 0.5;"></i></span><strong>Aún no hay donadores</strong>${meta.emptyGifters}`;
+      const emptyQ = document.getElementById('quiereme-empty');
+      if (emptyQ) emptyQ.innerHTML = `<span class="eico">💙</span><strong>Aún no hay regalos Quiéreme</strong>${meta.emptyQuiere}`;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    applyChannelChrome(activeChannel);
+
+    if (!musicDb) {
+      console.warn('[Tops] musicDb es null — mostrando error en paneles');
     }
 
 
@@ -1985,6 +2202,50 @@
     btnQ.onclick = ()=>switchTab('quiereme');
     btnM.onclick = ()=>switchTab('members');
 
+    function resetPanelsToLoading() {
+      ['likers', 'gifters', 'quiereme', 'members'].forEach(t => {
+        const body = document.getElementById(t + '-body');
+        const load = document.getElementById(t + '-loading');
+        const empty = document.getElementById(t + '-empty');
+        const err = document.getElementById(t + '-error');
+        if (body) { body.hidden = true; body.innerHTML = ''; body.dataset.sig = ''; }
+        if (empty) empty.hidden = true;
+        if (err) err.hidden = true;
+        if (load) load.style.display = '';
+      });
+      const fansCntEl = document.getElementById('msub-fans-count');
+      const sfCntEl = document.getElementById('msub-sf-count');
+      if (fansCntEl) fansCntEl.textContent = '';
+      if (sfCntEl) sfCntEl.textContent = '';
+    }
+
+    function switchChannel(nextChannel) {
+      const target = nextChannel === 'gamez' ? 'gamez' : 'music';
+      if (activeChannel === target) return;
+      activeChannel = target;
+      applyChannelChrome(target);
+      resetPanelsToLoading();
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('channel', target);
+        if (target === 'music' && url.searchParams.get('profile') === 'gamez') {
+          url.searchParams.delete('profile');
+        }
+        window.history.replaceState({}, '', url.toString());
+      } catch (_) {}
+      if (typeof window.__refreshLiveChrome === 'function') {
+        window.__refreshLiveChrome();
+      }
+      if (typeof window.__loadTopsTab === 'function') {
+        window.__loadTopsTab(activeTab || 'likers', { force: true });
+      }
+    }
+
+    const chMusicBtn = document.getElementById('ch-music');
+    const chGamezBtn = document.getElementById('ch-gamez');
+    if (chMusicBtn) chMusicBtn.onclick = () => switchChannel('music');
+    if (chGamezBtn) chGamezBtn.onclick = () => switchChannel('gamez');
+
     /* ─── Render ──────────────────────────────── */
     const MEDALS = ['🥇','🥈','🥉'];
 
@@ -2088,8 +2349,8 @@
       const top3 = list.slice(0,3);
       const rest = list.slice(3,18);
 
-      /* ── Smart reconciliation: compare user-key signature ── */
-      const newSig = list.slice(0,18).map(u => `${u.username||u.uniqueId||''}:${u.isRealSuperFan?1:0}`).join('|');
+      /* ── Smart reconciliation: compare channel + user-key signature ── */
+      const newSig = activeChannel + '||' + list.slice(0,18).map(u => `${u.username||u.uniqueId||''}:${u.isRealSuperFan?1:0}`).join('|');
       const prevSig = body.dataset.sig || '';
       const alreadyRendered = !body.hidden && body.innerHTML !== '' && prevSig === newSig;
 
@@ -2230,112 +2491,134 @@
       if(el) el.textContent = msg;
     }
 
-    if(db){
+    if(musicDb){
       setDebug('Conectando a base de datos...');
 
-      // Autenticación anónima opcional (requerida por perfiles con reglas cerradas como zer0-gaming; si falla, continúa con lectura pública)
-      const authReadyPromise = (async () => {
+      const ensureAnonAuth = (appInstance, label) => (async () => {
         try {
-          if (typeof firebase !== 'undefined' && typeof firebase.auth === 'function') {
-            const auth = firebase.auth();
+          if (appInstance && typeof appInstance.auth === 'function') {
+            const auth = appInstance.auth();
             if (!auth.currentUser) {
               await auth.signInAnonymously();
             }
           }
         } catch (e) {
-          console.warn('[Tops] Auth anónima omitida:', e && e.code ? e.code : e);
+          console.warn(`[Tops] Auth anónima omitida (${label}):`, e && e.code ? e.code : e);
         }
       })();
 
-      /* Carga bajo demanda por pestaña con refresco ligero (TTL 20s) para mantenerse en vivo sin disparar cuota */
+      const musicAuthReadyPromise = ensureAnonAuth(musicApp, 'music');
+      const gamezAuthReadyPromise = ensureAnonAuth(gamezApp, 'gamez');
+
+      /* Carga bajo demanda por canal y pestaña con refresco ligero (TTL 20s) para mantenerse en vivo sin disparar cuota */
       const tabLoadedAt = {};
       const tabInFlight = new Set();
       const TAB_REFRESH_TTL_MS = 20000;
 
-      async function loadLikersTab() {
+      async function loadLikersTab(channel = activeChannel) {
         try {
-          await authReadyPromise;
-          const snap = await db.collection('userStats')
-            .orderBy('totalLikes', 'desc')
-            .limit(80)
-            .get();
+          await musicAuthReadyPromise;
+          const isGamez = channel === 'gamez';
+          const snap = isGamez
+            ? await musicDb.collection('userStats').orderBy('gamezLikes', 'desc').limit(100).get()
+            : await musicDb.collection('userStats').orderBy('totalLikes', 'desc').limit(150).get();
+          if (activeChannel !== channel) return;
           const list = [];
           snap.forEach(doc => {
-            const data = doc.data();
-            if ((data.totalLikes || 0) > 0) {
+            const data = doc.data() || {};
+            const amount = isGamez
+              ? Math.max(0, Number(data.gamezLikes || 0))
+              : Math.max(0, Number(data.totalLikes || 0) - Number(data.gamezLikes || 0));
+            if (amount > 0) {
               list.push({
                 docId: doc.id,
                 tiktokId: data.tiktokId || '',
                 username: data.tiktokId || doc.id,
                 nickname: data.displayName || doc.id,
                 profilePictureUrl: data.profilePic || '',
-                totalAmount: data.totalLikes || 0,
-                isSubscriber: data.isSubscriber || false,
-                memberLevel: data.memberLevel || 0
+                totalAmount: amount,
+                isSubscriber: isGamez ? Boolean(data.gamezIsSubscriber) : Boolean(data.isSubscriber),
+                memberLevel: isGamez ? Number(data.gamezMemberLevel || 0) : Number(data.memberLevel || 0)
               });
             }
           });
-          setDebug(`Likers: ${list.length} usuarios cargados`);
+          setDebug(`Likers (${channel}): ${list.length} usuarios cargados`);
           renderPanel('likers-body','likers-loading','likers-empty','likers-error',list,'liker');
           setUbar(new Date());
         } catch (err) {
-          delete tabLoadedAt.likers;
+          delete tabLoadedAt[`${channel}:likers`];
+          if (activeChannel !== channel) return;
           console.error('[Tops] Likers err:', err.code, err.message);
           setDebug('Error Likers: ' + err.code + ' — ' + err.message);
           showErr('likers-body','likers-loading','likers-empty','likers-error', err);
         }
       }
 
-      async function loadGiftersTab() {
+      async function loadGiftersTab(channel = activeChannel) {
         try {
-          await authReadyPromise;
-          const snap = await db.collection('userStats')
-            .orderBy('totalCoinsDonated', 'desc')
-            .limit(80)
-            .get();
+          await musicAuthReadyPromise;
+          const isGamez = channel === 'gamez';
+          const snap = isGamez
+            ? await musicDb.collection('userStats').orderBy('gamezCoinsDonated', 'desc').limit(100).get()
+            : await musicDb.collection('userStats').orderBy('totalCoinsDonated', 'desc').limit(150).get();
+          if (activeChannel !== channel) return;
           const list = [];
           snap.forEach(doc => {
-            const data = doc.data();
-            if ((data.totalCoinsDonated || 0) > 0) {
+            const data = doc.data() || {};
+            const amount = isGamez
+              ? Math.max(0, Number(data.gamezCoinsDonated || 0))
+              : Math.max(0, Number(data.totalCoinsDonated || 0) - Number(data.gamezCoinsDonated || 0));
+            if (amount > 0) {
               list.push({
                 docId: doc.id,
                 tiktokId: data.tiktokId || '',
                 username: data.tiktokId || doc.id,
                 nickname: data.displayName || doc.id,
                 profilePictureUrl: data.profilePic || '',
-                totalAmount: data.totalCoinsDonated || 0,
-                isSubscriber: data.isSubscriber || false,
-                memberLevel: data.memberLevel || 0
+                totalAmount: amount,
+                isSubscriber: isGamez ? Boolean(data.gamezIsSubscriber) : Boolean(data.isSubscriber),
+                memberLevel: isGamez ? Number(data.gamezMemberLevel || 0) : Number(data.memberLevel || 0)
               });
             }
           });
           renderPanel('gifters-body','gifters-loading','gifters-empty','gifters-error',list,'gifter');
           setUbar(new Date());
         } catch (err) {
-          delete tabLoadedAt.gifters;
+          delete tabLoadedAt[`${channel}:gifters`];
+          if (activeChannel !== channel) return;
           console.error('[Tops] Gifters err:', err.code, err.message);
           showErr('gifters-body','gifters-loading','gifters-empty','gifters-error', err);
         }
       }
 
-      async function loadQuiereTab() {
+      async function loadQuiereTab(channel = activeChannel) {
         try {
-          await authReadyPromise;
-          // Consultar tanto quiereCount como totalQuiereCoins (1 Quiéreme = 1 moneda) para no perder histórico de cuentas fusionadas
-          const [cntSnap, coinsSnap] = await Promise.all([
-            db.collection('userStats').orderBy('quiereCount', 'desc').limit(80).get(),
-            db.collection('userStats').orderBy('totalQuiereCoins', 'desc').limit(80).get().catch(() => null)
-          ]);
+          await musicAuthReadyPromise;
+          const isGamez = channel === 'gamez';
+          // Consultar tanto count como coins (1 Quiéreme = 1 moneda) separados por canal (Música vs Game Z)
+          const [cntSnap, coinsSnap] = isGamez
+            ? await Promise.all([
+                musicDb.collection('userStats').orderBy('gamezQuiereCount', 'desc').limit(80).get().catch(() => null),
+                musicDb.collection('userStats').orderBy('gamezQuiereCoins', 'desc').limit(80).get().catch(() => null)
+              ])
+            : await Promise.all([
+                musicDb.collection('userStats').orderBy('quiereCount', 'desc').limit(80).get(),
+                musicDb.collection('userStats').orderBy('totalQuiereCoins', 'desc').limit(80).get().catch(() => null)
+              ]);
+          if (activeChannel !== channel) return;
           const byDocId = new Map();
           const ingestQuiereSnap = (snap) => {
             if (!snap) return;
             snap.forEach(doc => {
               const data = doc.data() || {};
-              const qCount = Math.max(0, Number(data.quiereCount || 0));
-              const qCoins = Math.max(0, Number(data.totalQuiereCoins || 0));
+              const qCount = Math.max(0, Number(isGamez ? (data.gamezQuiereCount || 0) : (data.quiereCount || 0)));
+              const qCoins = Math.max(0, Number(isGamez ? (data.gamezQuiereCoins || 0) : (data.totalQuiereCoins || 0)));
               const totalQuiere = Math.max(qCount, qCoins);
               if (totalQuiere > 0) {
                 const prev = byDocId.get(doc.id);
+                const tieCoins = isGamez
+                  ? Math.max(0, Number(data.gamezCoinsDonated || 0))
+                  : Math.max(0, Number(data.totalCoinsDonated || 0) - Number(data.gamezCoinsDonated || 0));
                 if (!prev || totalQuiere > prev.totalAmount) {
                   byDocId.set(doc.id, {
                     docId: doc.id,
@@ -2344,9 +2627,9 @@
                     nickname: data.displayName || doc.id,
                     profilePictureUrl: data.profilePic || '',
                     totalAmount: totalQuiere,
-                    tieBreaker: Number(data.totalCoinsDonated || 0),
-                    isSubscriber: data.isSubscriber || false,
-                    memberLevel: Number(data.memberLevel || 0)
+                    tieBreaker: tieCoins,
+                    isSubscriber: isGamez ? Boolean(data.gamezIsSubscriber) : Boolean(data.isSubscriber),
+                    memberLevel: Number(isGamez ? (data.gamezMemberLevel || 0) : (data.memberLevel || 0))
                   });
                 }
               }
@@ -2358,7 +2641,8 @@
           renderPanel('quiereme-body','quiereme-loading','quiereme-empty','quiereme-error', list, 'quiereme');
           setUbar(new Date());
         } catch (err) {
-          delete tabLoadedAt.quiereme;
+          delete tabLoadedAt[`${channel}:quiereme`];
+          if (activeChannel !== channel) return;
           console.error('[Tops] Quiéreme err:', err.code, err.message);
           showErr('quiereme-body','quiereme-loading','quiereme-empty','quiereme-error', err);
         }
@@ -2374,12 +2658,13 @@
         if (btnFans) btnFans.classList.toggle('active', membersFilterMode === 'fans');
         if (btnSf) btnSf.classList.toggle('active', membersFilterMode === 'superfans');
 
+        const meta = CHANNEL_META[activeChannel] || CHANNEL_META.music;
         const activeList = membersFilterMode === 'superfans' ? cachedRealSuperFansList : cachedFansClubList;
         const emptyEl = document.getElementById('members-empty');
         if (emptyEl) {
           emptyEl.innerHTML = membersFilterMode === 'superfans'
-            ? '<span class="eico">👑</span><strong>Aún no hay SuperFans registrados</strong>Los suscriptores SuperFan reales aparecen aquí automáticamente'
-            : '<span class="eico">⭐</span><strong>Aún no hay miembros registrados</strong>Los miembros del Club de Fans aparecen aquí cuando interactúan en el live';
+            ? `<span class="eico">👑</span><strong>Aún no hay SuperFans registrados</strong>${meta.emptySuperFans}`
+            : `<span class="eico">⭐</span><strong>Aún no hay miembros registrados</strong>${meta.emptyFans}`;
         }
         renderPanel('members-body', 'members-loading', 'members-empty', 'members-error', activeList, 'member');
       }
@@ -2395,16 +2680,27 @@
         renderActiveMembersView();
       });
 
-      async function loadMembersTab() {
+      async function loadMembersTab(channel = activeChannel) {
         try {
-          await authReadyPromise;
-          const [lvlSnap, fansSnap, paidSnap, subSnap, sfColSnap] = await Promise.all([
-            db.collection('userStats').orderBy('memberLevel', 'desc').limit(100).get().catch(() => null),
-            db.collection('userStats').where('isFansClub', '==', true).limit(100).get().catch(() => null),
-            db.collection('userStats').where('isPaidSubscriber', '==', true).limit(50).get().catch(() => null),
-            db.collection('userStats').where('isSubscriber', '==', true).limit(100).get().catch(() => null),
-            db.collection('superfanUsers').get().catch(() => null)
-          ]);
+          const isGamez = channel === 'gamez';
+          await Promise.all([musicAuthReadyPromise, isGamez ? gamezAuthReadyPromise : Promise.resolve()]);
+          const sfSourceDb = (isGamez && gamezDb) ? gamezDb : musicDb;
+          const [lvlSnap, fansSnap, paidSnap, subSnap, sfColSnap] = isGamez
+            ? await Promise.all([
+                musicDb.collection('userStats').orderBy('gamezMemberLevel', 'desc').limit(100).get().catch(() => null),
+                musicDb.collection('userStats').where('gamezIsFansClub', '==', true).limit(100).get().catch(() => null),
+                musicDb.collection('userStats').where('gamezIsPaidSubscriber', '==', true).limit(50).get().catch(() => null),
+                musicDb.collection('userStats').where('gamezIsSubscriber', '==', true).limit(100).get().catch(() => null),
+                sfSourceDb.collection('superfanUsers').get().catch(() => null)
+              ])
+            : await Promise.all([
+                musicDb.collection('userStats').orderBy('memberLevel', 'desc').limit(100).get().catch(() => null),
+                musicDb.collection('userStats').where('isFansClub', '==', true).limit(100).get().catch(() => null),
+                musicDb.collection('userStats').where('isPaidSubscriber', '==', true).limit(50).get().catch(() => null),
+                musicDb.collection('userStats').where('isSubscriber', '==', true).limit(100).get().catch(() => null),
+                sfSourceDb.collection('superfanUsers').get().catch(() => null)
+              ]);
+          if (activeChannel !== channel) return;
 
           const normKey = (s) => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
           const superfanExact = new Set();
@@ -2423,7 +2719,11 @@
           }
 
           const matchesSuperFan = (id, data) => {
-            if (data && (data.isPaidSubscriber === true || data.isSuperFan === true)) return true;
+            if (isGamez) {
+              if (data && (data.gamezIsPaidSubscriber === true || data.gamezIsSuperFan === true)) return true;
+            } else {
+              if (data && (data.isPaidSubscriber === true || data.isSuperFan === true)) return true;
+            }
             const cands = [id, data && data.tiktokId, data && data.displayName].filter(Boolean);
             return cands.some(c => superfanExact.has(String(c).trim().toLowerCase()) || superfanNorm.has(normKey(c)));
           };
@@ -2432,13 +2732,23 @@
           const ingestMemberDoc = (doc, opts = {}) => {
             if (!doc || !doc.exists) return;
             const data = doc.data() || {};
-            const mLvl = Number(data.memberLevel || 0);
+            const mLvl = Number(isGamez ? (data.gamezMemberLevel || 0) : (data.memberLevel || 0));
             const isRealSf = opts.forceRealSf === true || matchesSuperFan(doc.id, data);
-            const isFans = opts.forceFans === true || data.isFansClub === true || mLvl > 0 || data.isSubscriber === true;
+            const isFans = opts.forceFans === true || (isGamez
+              ? (data.gamezIsFansClub === true || mLvl > 0 || data.gamezIsSubscriber === true)
+              : (data.isFansClub === true || mLvl > 0 || data.isSubscriber === true));
             if (!isFans && !isRealSf) return;
             const effectiveLvl = mLvl > 0 ? mLvl : (isRealSf ? 0 : 1);
-            const quiereAct = Math.max(Number(data.quiereCount || 0), Number(data.totalQuiereCoins || 0));
-            const tieBreaker = (isRealSf ? 500000000 : 0) + (quiereAct * 100000) + Number(data.totalCoinsDonated || 0) + (Number(data.totalLikes || 0) / 10000);
+            const quiereAct = isGamez
+              ? Math.max(Number(data.gamezQuiereCount || 0), Number(data.gamezQuiereCoins || 0))
+              : Math.max(Number(data.quiereCount || 0), Number(data.totalQuiereCoins || 0));
+            const chanCoins = isGamez
+              ? Math.max(0, Number(data.gamezCoinsDonated || 0))
+              : Math.max(0, Number(data.totalCoinsDonated || 0) - Number(data.gamezCoinsDonated || 0));
+            const chanLikes = isGamez
+              ? Math.max(0, Number(data.gamezLikes || 0))
+              : Math.max(0, Number(data.totalLikes || 0) - Number(data.gamezLikes || 0));
+            const tieBreaker = (isRealSf ? 500000000 : 0) + (quiereAct * 100000) + chanCoins + (chanLikes / 10000);
             const u = {
               docId: doc.id,
               tiktokId: data.tiktokId || '',
@@ -2480,7 +2790,8 @@
             );
             if (!alreadyLoaded) {
               try {
-                const sfDoc = await db.collection('userStats').doc(lc).get();
+                const sfDoc = await musicDb.collection('userStats').doc(lc).get();
+                if (activeChannel !== channel) return;
                 if (sfDoc && sfDoc.exists) {
                   ingestMemberDoc(sfDoc, { forceRealSf: true });
                 } else {
@@ -2501,6 +2812,7 @@
             }
           }
 
+          if (activeChannel !== channel) return;
           const allMembers = Object.values(uniqueUsers);
           cachedFansClubList = allMembers.filter(u => u.isFansClub || u.memberLevel > 0);
           cachedRealSuperFansList = allMembers.filter(u => u.isRealSuperFan);
@@ -2515,48 +2827,56 @@
           renderActiveMembersView();
           setUbar(new Date());
         } catch (err) {
-          delete tabLoadedAt.members;
+          delete tabLoadedAt[`${channel}:members`];
+          if (activeChannel !== channel) return;
           console.error('[Tops] Miembros err:', err.code, err.message);
           showErr('members-body','members-loading','members-empty','members-error', err);
         }
       }
 
       window.__loadTopsTab = function(tabName, opts = {}) {
-        if (!db) return;
-        const force = Boolean(opts && opts.force === true);
+        if (!musicDb) return;
+        const channel = activeChannel;
+        const cacheKey = `${channel}:${tabName}`;
+        const bodyEl = document.getElementById(tabName + '-body');
+        const emptyEl = document.getElementById(tabName + '-empty');
+        const errEl = document.getElementById(tabName + '-error');
+        const hasVisibleContent = Boolean(
+          (bodyEl && !bodyEl.hidden && bodyEl.innerHTML !== '') ||
+          (emptyEl && !emptyEl.hidden) ||
+          (errEl && !errEl.hidden)
+        );
+        const force = Boolean((opts && opts.force === true) || !hasVisibleContent);
         const now = Date.now();
-        if (tabInFlight.has(tabName)) return;
-        if (!force && tabLoadedAt[tabName] && (now - tabLoadedAt[tabName]) < TAB_REFRESH_TTL_MS) return;
-        tabLoadedAt[tabName] = now;
-        tabInFlight.add(tabName);
+        if (tabInFlight.has(cacheKey)) return;
+        if (!force && tabLoadedAt[cacheKey] && (now - tabLoadedAt[cacheKey]) < TAB_REFRESH_TTL_MS) return;
+        tabLoadedAt[cacheKey] = now;
+        tabInFlight.add(cacheKey);
         let p = null;
-        if (tabName === 'likers') p = loadLikersTab();
-        else if (tabName === 'gifters') p = loadGiftersTab();
-        else if (tabName === 'quiereme') p = loadQuiereTab();
-        else if (tabName === 'members') p = loadMembersTab();
+        if (tabName === 'likers') p = loadLikersTab(channel);
+        else if (tabName === 'gifters') p = loadGiftersTab(channel);
+        else if (tabName === 'quiereme') p = loadQuiereTab(channel);
+        else if (tabName === 'members') p = loadMembersTab(channel);
         if (p && typeof p.finally === 'function') {
-          p.finally(() => tabInFlight.delete(tabName));
+          p.finally(() => tabInFlight.delete(cacheKey));
         } else {
-          tabInFlight.delete(tabName);
+          tabInFlight.delete(cacheKey);
         }
       };
 
       // Cargar únicamente la pestaña inicial activa
       window.__loadTopsTab(activeTab || 'likers');
 
-      // Auto-refresco ligero cada 30s de la pestaña visible mientras el live esté activo
+      // Auto-refresco ligero cada 30s de la pestaña visible mientras el canal activo esté en vivo
       setInterval(() => {
         if (!document.hidden && document.body.classList.contains('is-live')) {
           window.__loadTopsTab(activeTab || 'likers', { force: true });
         }
       }, 30000);
 
-      /* Live status (system/status — documento real que escribe el bot) */
-      let lastLiveData = null;
-      function applyTopsLiveState(data) {
-        const badge = document.getElementById('live-status');
-        const socialSection = document.getElementById('social-section');
-        if (!badge) return;
+      /* Live status independiente por canal (system/status en zero-strom-web y zer0-gaming) */
+      const liveDataByChannel = { music: null, gamez: null };
+      function isStatusLive(data) {
         const isLiveFlag = !!(data && data.isLive === true);
         let lastMs = 0;
         if (data && data.lastUpdate) {
@@ -2565,24 +2885,51 @@
           else if (typeof data.lastUpdate === 'number') lastMs = data.lastUpdate;
         }
         const isFresh = lastMs > 0 ? (Date.now() - lastMs) <= (10 * 60 * 1000) : isLiveFlag;
-        const live = isLiveFlag && isFresh;
+        return isLiveFlag && isFresh;
+      }
+
+      function applyTopsLiveState() {
+        const musicLive = isStatusLive(liveDataByChannel.music);
+        const gamezLive = isStatusLive(liveDataByChannel.gamez);
+        const dotM = document.getElementById('ch-dot-music');
+        const dotG = document.getElementById('ch-dot-gamez');
+        if (dotM) dotM.hidden = !musicLive;
+        if (dotG) dotG.hidden = !gamezLive;
+
+        const live = activeChannel === 'gamez' ? gamezLive : musicLive;
+        const badge = document.getElementById('live-status');
+        const socialSection = document.getElementById('social-section');
+        if (!badge) return;
         badge.className = 'live-badge' + (live ? '' : ' off');
         const txtSpan = badge.querySelector('span:last-child');
         if (txtSpan) txtSpan.textContent = live ? 'En Vivo' : 'Offline';
         const updTxt = document.getElementById('header-update-text');
-        if (updTxt) updTxt.textContent = live ? '• Actualizado en tiempo real' : '• Ranking histórico';
+        if (updTxt) updTxt.textContent = live ? '• Histórico · En vivo' : '• Ranking histórico';
         document.body.classList.toggle('is-live', live);
         if (socialSection) socialSection.classList.toggle('is-live', live);
       }
 
-      authReadyPromise.then(() => {
-        if (unsubLive) unsubLive();
-        unsubLive = db.collection('system').doc('status').onSnapshot(snap => {
-          lastLiveData = snap.exists ? (snap.data() || {}) : null;
-          applyTopsLiveState(lastLiveData);
+      window.__refreshLiveChrome = applyTopsLiveState;
+
+      musicAuthReadyPromise.then(() => {
+        if (unsubMusicLive) unsubMusicLive();
+        unsubMusicLive = musicDb.collection('system').doc('status').onSnapshot(snap => {
+          liveDataByChannel.music = snap.exists ? (snap.data() || {}) : null;
+          applyTopsLiveState();
         }, () => {});
       });
-      setInterval(() => applyTopsLiveState(lastLiveData), 30000);
+
+      if (gamezDb) {
+        gamezAuthReadyPromise.then(() => {
+          if (unsubGamezLive) unsubGamezLive();
+          unsubGamezLive = gamezDb.collection('system').doc('status').onSnapshot(snap => {
+            liveDataByChannel.gamez = snap.exists ? (snap.data() || {}) : null;
+            applyTopsLiveState();
+          }, () => {});
+        });
+      }
+
+      setInterval(() => applyTopsLiveState(), 30000);
 
     } else {
       setDebug('ERROR: Firebase no pudo inicializar. Abre la consola para más info.');
