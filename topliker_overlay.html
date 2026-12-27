@@ -2817,9 +2817,31 @@
                     return out;
                 }
 
-                function applyTopLikersData(data) {
-                    firebaseSnapshotReceived = true;
+                let _lastTopLikersTsMs = 0;
+                function extractTopLikersTsMs(d) {
+                    if (!d || typeof d !== 'object') return 0;
+                    const rt = Number(d._rtdbUpdatedAt || 0);
+                    if (Number.isFinite(rt) && rt > 0) return rt;
+                    const lu = d.lastUpdate;
+                    if (!lu) return 0;
+                    if (typeof lu.toMillis === 'function') return lu.toMillis();
+                    if (typeof lu.seconds === 'number') return lu.seconds * 1000;
+                    if (typeof lu === 'number') return lu;
+                    const parsed = Date.parse(String(lu));
+                    return Number.isFinite(parsed) ? parsed : 0;
+                }
+
+                function applyTopLikersData(data, opts) {
+                    const isFromRtdb = Boolean(opts && opts.fromRtdb);
+                    const incomingTs = extractTopLikersTsMs(data);
                     const rawList = Array.isArray(data && data.list) ? data.list : [];
+                    // Nunca dejar que una caché vieja o un Firestore congelado por 429 pise datos más nuevos de RTDB
+                    if (!isFromRtdb && likerRtdbLive) {
+                        if (rawList.length === 0 && window.lastRealRanking && window.lastRealRanking.length > 0 && incomingTs <= _lastTopLikersTsMs) return;
+                        if (incomingTs > 0 && _lastTopLikersTsMs > 0 && incomingTs < _lastTopLikersTsMs) return;
+                    }
+                    if (incomingTs > _lastTopLikersTsMs) _lastTopLikersTsMs = incomingTs;
+                    firebaseSnapshotReceived = true;
                     const cleanList = rawList
                         .filter(u => u && u.username && !(data && data.testAudit && u.username === 'audit_tester'))
                         .map(u => Object.assign({}, u, {
@@ -2841,6 +2863,9 @@
                 const LIKER_CFG_CACHE_KEY = 'zero_fm_alerts_cfg_' + likerProjId;
                 const LIKER_429_KEY = 'zero_fm_rest_429_' + likerProjId;
                 let liker429Streak = 0;
+                let likerRtdbLive = false;
+                let likerRtdbWsLastMs = 0;
+                let likerRtdbCfgLive = false;
 
                 function getLiker429At() {
                     try { const v = Number(localStorage.getItem(LIKER_429_KEY) || 0); return Number.isFinite(v) ? v : 0; } catch (_) { return 0; }
@@ -2849,15 +2874,19 @@
                     try { if (ms > 0) localStorage.setItem(LIKER_429_KEY, String(ms)); else localStorage.removeItem(LIKER_429_KEY); } catch (_) {}
                 }
                 function scheduleNextLikerRest(customDelayMs) {
-                    if (likerServerSnapOk) {
+                    const hasRtdb = Boolean(localFirebaseConfig && localFirebaseConfig.databaseURL);
+                    if (likerServerSnapOk && !hasRtdb) {
                         if (likerRestTimer) { clearTimeout(likerRestTimer); likerRestTimer = null; }
                         return;
                     }
                     if (likerRestTimer) clearTimeout(likerRestTimer);
                     const nowMs = Date.now();
-                    const retryAt = getLiker429At();
-                    let delayMs = Number.isFinite(customDelayMs) && customDelayMs > 0 ? customDelayMs : 10000;
-                    if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
+                    // Si hay RTDB, NO dejar que el backoff 429 de Firestore pause el polling de RTDB (0 cuota Firestore)
+                    let delayMs = Number.isFinite(customDelayMs) && customDelayMs > 0 ? customDelayMs : (hasRtdb ? 6000 : 10000);
+                    if (!hasRtdb) {
+                        const retryAt = getLiker429At();
+                        if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
+                    }
                     likerRestTimer = setTimeout(pollTopLikersRest, delayMs);
                 }
 
@@ -2868,6 +2897,7 @@
                         firebase.database().ref('liveOverlays/alertsConfig').on('value', (snap) => {
                             const cd = snap && typeof snap.val === 'function' ? snap.val() : null;
                             if (cd && typeof cd === 'object') {
+                                likerRtdbCfgLive = true;
                                 const relevant = {};
                                 Object.keys(cd).forEach((k) => {
                                     if (k.startsWith('topliker') || k.startsWith('topLiker')) relevant[k] = cd[k];
@@ -2883,32 +2913,38 @@
                         }, () => {});
                         firebase.database().ref('liveOverlays/topLikers').on('value', (snap) => {
                             const ld = snap && typeof snap.val === 'function' ? snap.val() : null;
-                            if (ld && typeof ld === 'object') applyTopLikersData(ld);
+                            if (ld && typeof ld === 'object') {
+                                likerRtdbLive = true;
+                                likerRtdbWsLastMs = Date.now();
+                                applyTopLikersData(ld, { fromRtdb: true });
+                            }
                         }, () => {});
                     }
                 } catch (_) {}
 
                 let likerRtdbFailedUntilMs = 0;
                 async function pollTopLikersRest() {
-                    if (likerServerSnapOk) {
+                    const rtdbBase = localFirebaseConfig && localFirebaseConfig.databaseURL
+                        ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
+                        : '';
+                    if (likerServerSnapOk && !rtdbBase) {
                         if (likerRestTimer) { clearTimeout(likerRestTimer); likerRestTimer = null; }
                         return;
                     }
-                    if (likerRestInFlight) { scheduleNextLikerRest(10000); return; }
+                    if (likerRestInFlight) { scheduleNextLikerRest(6000); return; }
 
                     likerRestInFlight = true;
                     try {
                         const nowMs = Date.now();
-                        const rtdbBase = localFirebaseConfig && localFirebaseConfig.databaseURL
-                            ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
-                            : '';
 
-                        // 1) Intentar RTDB primero (0 cuota Firestore + cache-buster ?t=)
+                        // 1) Intentar RTDB primero (0 cuota Firestore + cache-buster ?t= — inmune a 429 de Firestore y WebSocket dormido en CEF)
                         if (rtdbBase && nowMs >= likerRtdbFailedUntilMs) {
+                            const wsFresh = likerRtdbWsLastMs > 0 && (nowMs - likerRtdbWsLastMs) < 20000;
+                            if (wsFresh) return;
                             try {
                                 let sharedCfgRtdb = null;
                                 try { sharedCfgRtdb = JSON.parse(localStorage.getItem(LIKER_CFG_CACHE_KEY) || 'null'); } catch (_) {}
-                                if (!sharedCfgRtdb || (nowMs - Number(sharedCfgRtdb.ts || 0)) >= 15000) {
+                                if (!likerRtdbCfgLive && (!sharedCfgRtdb || (nowMs - Number(sharedCfgRtdb.ts || 0)) >= 15000)) {
                                     const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json?t=${nowMs}`, { cache: 'no-store' });
                                     if (rc.ok) {
                                         const cd = await rc.json();
@@ -2925,7 +2961,8 @@
                                 if (rl.ok) {
                                     const ld = await rl.json();
                                     if (ld && typeof ld === 'object') {
-                                        applyTopLikersData(ld);
+                                        likerRtdbLive = true;
+                                        applyTopLikersData(ld, { fromRtdb: true });
                                         return;
                                     }
                                 } else {
@@ -2989,19 +3026,21 @@
                     }
                 }
 
+                // Arrancar respaldo RTDB REST rápido (1.5s) para mostrar Top Likers al instante aunque Firestore esté en 429 o CEF bloquee WebSocket
                 setTimeout(() => {
-                    if (!likerServerSnapOk && !likerRestTimer) {
+                    if (!likerRestTimer) {
                         pollTopLikersRest();
                     }
-                }, 3500);
+                }, 1500);
 
                 if (unsubLikers) unsubLikers();
                 unsubLikers = db.collection('globalStats').doc('topLikers').onSnapshot(doc => {
-                    if (!(doc.metadata && doc.metadata.fromCache)) {
+                    const isFromCache = Boolean(doc.metadata && doc.metadata.fromCache);
+                    if (isFromCache && likerRtdbLive) return;
+                    if (!isFromCache) {
                         likerServerSnapOk = true;
-                        if (likerRestTimer) { clearTimeout(likerRestTimer); likerRestTimer = null; }
                     }
-                    applyTopLikersData(doc.exists ? (doc.data() || {}) : {});
+                    applyTopLikersData(doc.exists ? (doc.data() || {}) : {}, { fromRtdb: false });
                 }, err => {
                     console.warn("[Firebase] Error en onSnapshot de topLikers:", err);
                     likerServerSnapOk = false;
@@ -3013,6 +3052,8 @@
                 if (unsubConfig) unsubConfig();
                 unsubConfig = db.collection('systemConfig').doc('overlayAlertsConfig').onSnapshot(doc => {
                     if (doc.exists) {
+                        if (likerRtdbCfgLive && doc.metadata && doc.metadata.fromCache) return;
+                        if (likerRtdbCfgLive) return;
                         const data = doc.data();
                         settings = Object.assign(settings, data);
                         mapIncomingConfig(data);

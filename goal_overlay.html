@@ -1119,12 +1119,15 @@
                     releaseGoalLeader();
                 }
                 function scheduleNextGoalRest(customDelayMs) {
-                    if (goalServerSnapOk) { stopGoalRest(); return; }
+                    const hasRtdb = Boolean(localFirebaseConfig && localFirebaseConfig.databaseURL);
+                    if (goalServerSnapOk && (!hasRtdb || (goalRtdbCfgLive && goalRtdbGenLive))) { stopGoalRest(); return; }
                     if (goalRestTimer) clearTimeout(goalRestTimer);
                     const nowMs = Date.now();
-                    const retryAt = getGoal429At();
-                    let delayMs = Number.isFinite(customDelayMs) && customDelayMs > 0 ? customDelayMs : 8000;
-                    if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
+                    let delayMs = Number.isFinite(customDelayMs) && customDelayMs > 0 ? customDelayMs : (hasRtdb ? 6000 : 8000);
+                    if (!hasRtdb) {
+                        const retryAt = getGoal429At();
+                        if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
+                    }
                     goalRestTimer = setTimeout(pollGoalRest, delayMs);
                 }
 

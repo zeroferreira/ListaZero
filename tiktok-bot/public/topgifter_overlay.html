@@ -2748,13 +2748,15 @@
                     gifterRestTimer = setTimeout(pollTopGiftersRest, delayMs);
                 }
 
-                // RTDB en vivo siempre activo (solo re-renderiza cuando cambian campos de Top Gifters)
+                let gifterRtdbLive = false;
+                let gifterRtdbCfgLive = false;
                 let _lastRtdbTopGifterCfgSig = '';
                 try {
                     if (typeof firebase !== 'undefined' && typeof firebase.database === 'function' && localFirebaseConfig && localFirebaseConfig.databaseURL) {
                         firebase.database().ref('liveOverlays/alertsConfig').on('value', (snap) => {
                             const cd = snap && typeof snap.val === 'function' ? snap.val() : null;
                             if (cd && typeof cd === 'object') {
+                                gifterRtdbCfgLive = true;
                                 const relevant = {};
                                 Object.keys(cd).forEach((k) => {
                                     if (k.startsWith('topgifter') || k.startsWith('topGifter')) relevant[k] = cd[k];
@@ -2770,7 +2772,10 @@
                         }, () => {});
                         firebase.database().ref('liveOverlays/topGifters').on('value', (snap) => {
                             const gd = snap && typeof snap.val === 'function' ? snap.val() : null;
-                            if (gd && typeof gd === 'object') applyTopGiftersData(gd);
+                            if (gd && typeof gd === 'object') {
+                                gifterRtdbLive = true;
+                                applyTopGiftersData(gd);
+                            }
                         }, () => {});
                     }
                 } catch (_) {}
@@ -2884,7 +2889,9 @@
 
                 if (unsubGifters) unsubGifters();
                 unsubGifters = db.collection('globalStats').doc('topGifters').onSnapshot(doc => {
-                    if (!(doc.metadata && doc.metadata.fromCache)) {
+                    const isFromCache = Boolean(doc.metadata && doc.metadata.fromCache);
+                    if (isFromCache && gifterRtdbLive) return;
+                    if (!isFromCache) {
                         gifterServerSnapOk = true;
                         if (gifterRestTimer) { clearTimeout(gifterRestTimer); gifterRestTimer = null; }
                     }
