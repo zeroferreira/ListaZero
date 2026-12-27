@@ -11,6 +11,7 @@
     <!-- Firebase SDK -->
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
     <!-- Firebase Config -->
     <script src="firebase-config.js"></script>
 
@@ -721,6 +722,45 @@
                     if (retryAt > nowMs) delayMs = Math.max(delayMs, retryAt - nowMs + 500);
                     welcomeRestTimer = setTimeout(pollWelcomeRest, delayMs);
                 }
+
+                // RTDB en vivo siempre activo (actualización instantánea de diseño y bienvenidas en TikTok Studio)
+                let rtdbWelcomeWsInitDone = false;
+                try {
+                    if (typeof firebase !== 'undefined' && typeof firebase.database === 'function' && configFirebase && configFirebase.databaseURL) {
+                        firebase.database().ref('liveOverlays/alertsConfig').on('value', (snap) => {
+                            const cd = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (cd && typeof cd === 'object') {
+                                applyWelcomeConfigData(cd);
+                                writeWSharedCfg(cd);
+                            }
+                        }, () => {});
+                        firebase.database().ref('liveOverlays/welcome').on('value', (snap) => {
+                            const rawObj = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            const docs = (rawObj && typeof rawObj === 'object')
+                                ? Object.entries(rawObj)
+                                    .filter(([k, v]) => k && v && typeof v === 'object')
+                                    .map(([k, v]) => ({ id: v.id || k, ts: Number(v.ts) || extractWelcomeTsMs(v.timestamp), data: v }))
+                                    .sort((a, b) => a.ts - b.ts)
+                                : [];
+                            if (!rtdbWelcomeWsInitDone) {
+                                rtdbWelcomeWsInitDone = true;
+                                restWelcomeInitDone = true;
+                                isInitialLoad = false;
+                                docs.forEach(d => {
+                                    processedDocIds.add(d.id);
+                                    if (d.ts > maxInitialDocMs) maxInitialDocMs = d.ts;
+                                });
+                                return;
+                            }
+                            docs.forEach(d => {
+                                if (!processedDocIds.has(d.id)) {
+                                    welcomeLastActivityMs = Date.now();
+                                    handleWelcomeDoc(d.id, d.data);
+                                }
+                            });
+                        }, () => {});
+                    }
+                } catch (_) {}
 
                 let welcomeRtdbFailedUntilMs = 0;
                 async function pollWelcomeRest() {

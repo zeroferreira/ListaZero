@@ -4517,15 +4517,14 @@
             const getAdsStorageKey = () => `${getAdsProfilePrefix()}zero_announcements_widget_config`;
             const getAdsBcChannelName = () => `${getAdsProfilePrefix()}zero_ads_widget_channel`;
 
+            const adsAutoSaveTimerRef = React.useRef(null);
             const updateAdsWidgetConfig = (patch) => {
                 const updated = { ...overlays, ...patch };
                 setOverlays(updated);
+                const patchKeys = {};
                 if (patch && typeof patch === 'object') {
-                    setDirtyKeys((prev) => {
-                        const next = { ...prev };
-                        Object.keys(patch).forEach((k) => { next[k] = true; });
-                        return next;
-                    });
+                    Object.keys(patch).forEach((k) => { patchKeys[k] = true; });
+                    setDirtyKeys((prev) => ({ ...prev, ...patchKeys }));
                 }
                 const adsOnly = {};
                 Object.keys(updated).forEach((k) => {
@@ -4541,6 +4540,13 @@
                 } catch (_) {}
                 if (activeSub === 'ads') sendConfigToIframe('iframe-ads-widget', adsOnly);
                 if (activeControlSub === 'ads') sendConfigToIframe('iframe-control-ads-widget', adsOnly);
+                // Auto-sincronizar cambios de la cápsula / Isla Dinámica a RTDB (600ms debounce) para que TikTok Live Studio cambie al instante
+                if (patch && typeof patch === 'object' && Object.keys(patchKeys).length > 0) {
+                    if (adsAutoSaveTimerRef.current) clearTimeout(adsAutoSaveTimerRef.current);
+                    adsAutoSaveTimerRef.current = setTimeout(() => {
+                        saveOverlaysConfig(updated, patchKeys).catch(() => {});
+                    }, 600);
+                }
                 return updated;
             };
 

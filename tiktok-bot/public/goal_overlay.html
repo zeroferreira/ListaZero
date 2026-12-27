@@ -68,6 +68,7 @@
     <!-- Firebase SDK compat v9.22.2 -->
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
     <script src="./firebase-config.js"></script>
 
     <style>
@@ -1127,9 +1128,34 @@
                     goalRestTimer = setTimeout(pollGoalRest, delayMs);
                 }
 
+                // RTDB en vivo siempre activo (actualización instantánea de metas y contadores de likes/monedas con 0 cuota Firestore)
+                let goalRtdbCfgLive = false;
+                let goalRtdbGenLive = false;
+                try {
+                    if (typeof firebase !== 'undefined' && typeof firebase.database === 'function' && localFirebaseConfig && localFirebaseConfig.databaseURL) {
+                        firebase.database().ref('liveOverlays/goalConfig').on('value', (snap) => {
+                            const cd = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (cd && typeof cd === 'object') {
+                                goalRtdbCfgLive = true;
+                                applyGoalOverlayConfigData(cd);
+                                writeGoalCfgCache(cd);
+                                broadcastGoalBus({ kind: 'goalConfig', data: cd });
+                            }
+                        }, () => { goalRtdbCfgLive = false; });
+                        firebase.database().ref('liveOverlays/general').on('value', (snap) => {
+                            const gd = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (gd && typeof gd === 'object') {
+                                goalRtdbGenLive = true;
+                                applyGeneralStatsData(gd);
+                                broadcastGoalBus({ kind: 'generalStats', data: gd });
+                            }
+                        }, () => { goalRtdbGenLive = false; });
+                    }
+                } catch (_) {}
+
                 let goalRtdbFailedUntilMs = 0;
                 async function pollGoalRest() {
-                    if (goalServerSnapOk) { stopGoalRest(); return; }
+                    if (goalServerSnapOk && goalRtdbCfgLive && goalRtdbGenLive) { stopGoalRest(); return; }
                     if (goalRestInFlight) { scheduleNextGoalRest(8000); return; }
                     if (!tryAcquireGoalLeader()) { scheduleNextGoalRest(9000); return; }
 
@@ -1140,12 +1166,12 @@
                             ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
                             : '';
 
-                        // 1) Intentar RTDB primero (0 cuota Firestore)
+                        // 1) Intentar RTDB primero (0 cuota Firestore + cache-buster ?t= para CEF de TikTok Studio)
                         if (rtdbBase && nowMs >= goalRtdbFailedUntilMs) {
                             try {
                                 const cachedCfg = readGoalCfgCache();
-                                if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= 180000) {
-                                    const rc = await fetch(`${rtdbBase}/liveOverlays/goalConfig.json`, { cache: 'no-store' });
+                                if (!cachedCfg || (nowMs - Number(cachedCfg.ts || 0)) >= 15000) {
+                                    const rc = await fetch(`${rtdbBase}/liveOverlays/goalConfig.json?t=${nowMs}`, { cache: 'no-store' });
                                     if (rc.ok) {
                                         const cd = await rc.json();
                                         if (cd && typeof cd === 'object') {
@@ -1155,7 +1181,7 @@
                                         }
                                     }
                                 }
-                                const rg = await fetch(`${rtdbBase}/liveOverlays/general.json`, { cache: 'no-store' });
+                                const rg = await fetch(`${rtdbBase}/liveOverlays/general.json?t=${nowMs}`, { cache: 'no-store' });
                                 if (rg.ok) {
                                     const gd = await rg.json();
                                     if (gd && typeof gd === 'object') {
@@ -1227,9 +1253,10 @@
                 // Desuscribir listener anterior si existe
                 if (unsubConfig) unsubConfig();
 
-                // Listen: systemConfig/goalOverlayConfig
+                // Listen: systemConfig/goalOverlayConfig (evitar que caché vieja de Firestore pise RTDB en vivo)
                 unsubConfig = db.collection('systemConfig').doc('goalOverlayConfig').onSnapshot(doc => {
                     if (doc.exists) {
+                        if (goalRtdbCfgLive && doc.metadata && doc.metadata.fromCache) return;
                         applyGoalOverlayConfigData(doc.data());
                     }
                 }, err => console.warn('[Firebase] goalOverlayConfig error:', err));
@@ -1242,6 +1269,8 @@
                     if (!(doc.metadata && doc.metadata.fromCache)) {
                         goalServerSnapOk = true;
                         stopGoalRest();
+                    } else if (goalRtdbGenLive) {
+                        return;
                     }
                     if (doc.exists) {
                         applyGeneralStatsData(doc.data());

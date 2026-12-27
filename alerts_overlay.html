@@ -1783,12 +1783,22 @@
                 // Desuscribir anteriores si existen
                 if (unsubConfig) unsubConfig();
                 
-                // Escuchar personalización visual de alertas premium
+                // Estado RTDB (declarado antes de Firestore onSnapshot para evitar TDZ si caché local dispara síncrono)
+                let rtdbAlertsInitialDone = false;
+                let rtdbAlertsWsAttached = false;
+                let rtdbCfgWsAttached = false;
+                let rtdbAlertsWsLastMs = 0;
+                let rtdbCfgWsLastMs = 0;
+                let rtdbCfgLastUpdatedAt = 0;
+
+                // Escuchar personalización visual de alertas premium (nunca pisar config RTDB más reciente con caché vieja de Firestore)
                 unsubConfig = db.collection('systemConfig').doc('overlayAlertsConfig')
                     .onSnapshot(doc => {
                         if (doc.exists) {
+                            if (doc.metadata && doc.metadata.fromCache && rtdbCfgLastUpdatedAt > 0) return;
+                            if (rtdbCfgWsAttached && rtdbCfgLastUpdatedAt > 0) return;
                             const data = doc.data();
-                            window.overlayAlertsConfig = data;
+                            window.overlayAlertsConfig = Object.assign({}, window.overlayAlertsConfig || {}, data);
                             
                             if (data.likeslockOpacity !== undefined) window.likeslockOpacityOverride = data.likeslockOpacity;
                             if (data.likeslockRadius !== undefined) window.likeslockRadiusOverride = data.likeslockRadius;
@@ -2186,10 +2196,6 @@
                 // Garantiza entrega instantánea de alertas y cambios de tema en TikTok LIVE Studio
                 // sin depender de Firestore (0 cuota) ni bloquearse por otros overlays.
                 // =========================================================================
-                let rtdbAlertsInitialDone = false;
-                let rtdbAlertsWsAttached = false;
-                let rtdbCfgWsAttached = false;
-                let rtdbCfgLastUpdatedAt = 0;
 
                 function applyRtdbConfigUpdate(cfgData) {
                     if (!cfgData || typeof cfgData !== 'object') return;
@@ -2228,6 +2234,7 @@
                         const rtdbCfgRef = firebase.database().ref('liveOverlays/alertsConfig');
                         rtdbCfgRef.on('value', snap => {
                             rtdbCfgWsAttached = true;
+                            rtdbCfgWsLastMs = Date.now();
                             const val = snap && typeof snap.val === 'function' ? snap.val() : null;
                             if (val && typeof val === 'object') applyRtdbConfigUpdate(val);
                         }, () => { rtdbCfgWsAttached = false; });
@@ -2235,6 +2242,7 @@
                         const rtdbAlertsRef = firebase.database().ref('liveOverlays/alerts');
                         rtdbAlertsRef.on('value', snap => {
                             rtdbAlertsWsAttached = true;
+                            rtdbAlertsWsLastMs = Date.now();
                             const val = snap && typeof snap.val === 'function' ? snap.val() : null;
                             processRtdbAlertsMap(val);
                         }, () => { rtdbAlertsWsAttached = false; });
@@ -2244,7 +2252,7 @@
                     rtdbCfgWsAttached = false;
                 }
 
-                // Respaldo RTDB REST independiente cuando CEF bloquea WebSocket de RTDB
+                // Respaldo RTDB REST independiente cuando CEF bloquea o duerme el WebSocket de RTDB
                 const _directRtdbBase = localFirebaseConfig && localFirebaseConfig.databaseURL
                     ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
                     : '';
@@ -2252,7 +2260,8 @@
                 async function pollDirectRtdbFallback() {
                     try {
                         const nowMs = Date.now();
-                        if (_directRtdbBase && !rtdbCfgWsAttached && (nowMs - _lastDirectRtdbCfgPoll) >= 12000) {
+                        const cfgWsStale = !rtdbCfgWsAttached || (rtdbCfgWsLastMs > 0 && (nowMs - rtdbCfgWsLastMs) > 25000);
+                        if (_directRtdbBase && cfgWsStale && (nowMs - _lastDirectRtdbCfgPoll) >= 10000) {
                             _lastDirectRtdbCfgPoll = nowMs;
                             const rc = await fetch(`${_directRtdbBase}/liveOverlays/alertsConfig.json?t=${nowMs}`, { cache: 'no-store' });
                             if (rc.ok) {
@@ -2260,7 +2269,8 @@
                                 if (cd && typeof cd === 'object') applyRtdbConfigUpdate(cd);
                             }
                         }
-                        if (_directRtdbBase && !rtdbAlertsWsAttached) {
+                        const alertsWsStale = !rtdbAlertsWsAttached || (rtdbAlertsWsLastMs > 0 && (nowMs - rtdbAlertsWsLastMs) > 25000);
+                        if (_directRtdbBase && alertsWsStale) {
                             const ra = await fetch(`${_directRtdbBase}/liveOverlays/alerts.json?t=${nowMs}`, { cache: 'no-store' });
                             if (ra.ok) {
                                 const ad = await ra.json();
@@ -2268,7 +2278,7 @@
                             }
                         }
                     } catch (_) {}
-                    setTimeout(pollDirectRtdbFallback, (rtdbAlertsWsAttached && rtdbCfgWsAttached) ? 30000 : 2500);
+                    setTimeout(pollDirectRtdbFallback, (rtdbAlertsWsAttached && rtdbCfgWsAttached) ? 10000 : 2500);
                 }
                 if (_directRtdbBase) {
                     setTimeout(pollDirectRtdbFallback, 1500);

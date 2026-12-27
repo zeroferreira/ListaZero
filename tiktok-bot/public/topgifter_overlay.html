@@ -15,6 +15,7 @@
     <!-- Firebase SDK -->
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
     <!-- Configuración compartida de Firebase -->
     <script src="firebase-config.js"></script>
 
@@ -2747,6 +2748,33 @@
                     gifterRestTimer = setTimeout(pollTopGiftersRest, delayMs);
                 }
 
+                // RTDB en vivo siempre activo (solo re-renderiza cuando cambian campos de Top Gifters)
+                let _lastRtdbTopGifterCfgSig = '';
+                try {
+                    if (typeof firebase !== 'undefined' && typeof firebase.database === 'function' && localFirebaseConfig && localFirebaseConfig.databaseURL) {
+                        firebase.database().ref('liveOverlays/alertsConfig').on('value', (snap) => {
+                            const cd = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (cd && typeof cd === 'object') {
+                                const relevant = {};
+                                Object.keys(cd).forEach((k) => {
+                                    if (k.startsWith('topgifter') || k.startsWith('topGifter')) relevant[k] = cd[k];
+                                });
+                                const sig = JSON.stringify(relevant);
+                                if (sig === _lastRtdbTopGifterCfgSig) return;
+                                _lastRtdbTopGifterCfgSig = sig;
+                                try { localStorage.setItem(GIFTER_CFG_CACHE_KEY, JSON.stringify({ ts: Date.now(), cfg: cd })); } catch (_) {}
+                                settings = Object.assign(settings, cd);
+                                mapIncomingConfig(cd);
+                                updateSettings(true);
+                            }
+                        }, () => {});
+                        firebase.database().ref('liveOverlays/topGifters').on('value', (snap) => {
+                            const gd = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (gd && typeof gd === 'object') applyTopGiftersData(gd);
+                        }, () => {});
+                    }
+                } catch (_) {}
+
                 let gifterRtdbFailedUntilMs = 0;
                 async function pollTopGiftersRest() {
                     if (gifterServerSnapOk) {
@@ -2762,13 +2790,13 @@
                             ? String(localFirebaseConfig.databaseURL).replace(/\/+$/, '')
                             : '';
 
-                        // 1) Intentar RTDB primero (0 cuota Firestore)
+                        // 1) Intentar RTDB primero (0 cuota Firestore + cache-buster ?t=)
                         if (rtdbBase && nowMs >= gifterRtdbFailedUntilMs) {
                             try {
                                 let sharedCfgRtdb = null;
                                 try { sharedCfgRtdb = JSON.parse(localStorage.getItem(GIFTER_CFG_CACHE_KEY) || 'null'); } catch (_) {}
-                                if (!sharedCfgRtdb || (nowMs - Number(sharedCfgRtdb.ts || 0)) >= 180000) {
-                                    const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json`, { cache: 'no-store' });
+                                if (!sharedCfgRtdb || (nowMs - Number(sharedCfgRtdb.ts || 0)) >= 15000) {
+                                    const rc = await fetch(`${rtdbBase}/liveOverlays/alertsConfig.json?t=${nowMs}`, { cache: 'no-store' });
                                     if (rc.ok) {
                                         const cd = await rc.json();
                                         if (cd && typeof cd === 'object') {
@@ -2780,7 +2808,7 @@
                                         }
                                     }
                                 }
-                                const rg = await fetch(`${rtdbBase}/liveOverlays/topGifters.json`, { cache: 'no-store' });
+                                const rg = await fetch(`${rtdbBase}/liveOverlays/topGifters.json?t=${nowMs}`, { cache: 'no-store' });
                                 if (rg.ok) {
                                     const gd = await rg.json();
                                     if (gd && typeof gd === 'object') {

@@ -530,17 +530,17 @@ try {
     }
     try {
       const nowMs = Date.now();
-      if (nowMs - lastEventsRtdbLastCfgMs >= 30000) {
+      if (nowMs - lastEventsRtdbLastCfgMs >= 15000) {
         lastEventsRtdbLastCfgMs = nowMs;
-        const cfgRes = await fetch(`${rtdbBase}/liveOverlays/lastEventsConfig.json`, { cache: 'no-store' });
+        const cfgRes = await fetch(`${rtdbBase}/liveOverlays/lastEventsConfig.json?t=${nowMs}`, { cache: 'no-store' });
         if (cfgRes.ok) {
           const cfgData = await cfgRes.json();
           if (cfgData && typeof cfgData === 'object') applyStyleConfig(cfgData);
         }
       }
       const [alertsRes, welcomeRes] = await Promise.all([
-        fetch(`${rtdbBase}/liveOverlays/alerts.json`, { cache: 'no-store' }).catch(() => null),
-        fetch(`${rtdbBase}/liveOverlays/welcome.json`, { cache: 'no-store' }).catch(() => null)
+        fetch(`${rtdbBase}/liveOverlays/alerts.json?t=${nowMs}`, { cache: 'no-store' }).catch(() => null),
+        fetch(`${rtdbBase}/liveOverlays/welcome.json?t=${nowMs}`, { cache: 'no-store' }).catch(() => null)
       ]);
       const combined = [];
       for (const r of [alertsRes, welcomeRes]) {

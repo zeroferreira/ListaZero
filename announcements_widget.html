@@ -5040,8 +5040,14 @@
           Object.keys(defaultConfig).forEach((k) => {
             if (data[k] !== undefined) relevant[k] = data[k];
           });
-          if (BANNER_STYLES.includes(uStyle)) relevant.adsWidgetBannerStyle = uStyle;
-          if (uIsland === '1' || uIsland === 'true' || uIsland === 'on') relevant.adsWidgetBannerStyle = 'dynamic-island';
+          const lockStyleFlag = String(urlParams.get('lockStyle') || '').trim().toLowerCase();
+          const forceUrlStyle = lockStyleFlag === '1' || lockStyleFlag === 'true';
+          if (BANNER_STYLES.includes(uStyle) && (forceUrlStyle || !relevant.adsWidgetBannerStyle)) {
+            relevant.adsWidgetBannerStyle = uStyle;
+          }
+          if ((uIsland === '1' || uIsland === 'true' || uIsland === 'on') && (forceUrlStyle || !relevant.adsWidgetBannerStyle)) {
+            relevant.adsWidgetBannerStyle = 'dynamic-island';
+          }
           if (FLOW_MODES.includes(uFlow)) relevant.adsWidgetFlowMode = uFlow;
           if (LETTER_ANIMS.includes(uLetter)) relevant.adsWidgetLetterAnim = uLetter;
           if (uFadeFlag === '0' || uFadeFlag === 'off' || uFadeFlag === 'false' || uFadeFlag === 'none') {

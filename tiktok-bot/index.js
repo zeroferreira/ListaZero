@@ -5740,7 +5740,9 @@ function startBot() {
     app.post('/api/goals/config', async (req, res) => {
         try {
             const cfg = req.body || {};
+            mirrorOverlayDocToRtdb('systemConfig/goalOverlayConfig', cfg, true);
             await setDoc(docFn(db, 'systemConfig', 'goalOverlayConfig'), cfg, { merge: true });
+            console.log(`🎯 [Goals][${activeProfile}] Configuración de metas guardada y espejada a RTDB.`);
             res.json({ success: true });
         } catch (e) {
             res.status(500).json({ error: e.message });
@@ -10601,6 +10603,11 @@ likeFlushInterval = setInterval(async () => {
     likeBuffer.clear(); 
 
     const econDb = getEconomyDb();
+    if (econDb !== db && economyAuthPromise) {
+        try {
+            await Promise.race([economyAuthPromise, new Promise(r => setTimeout(r, 1500))]);
+        } catch (_) {}
+    }
     const useBatch = typeof writeBatch === 'function';
     const likesBatch = useBatch ? writeBatch(econDb) : null;
     const likesNotifBatch = (useBatch && econDb !== db && db) ? writeBatch(db) : likesBatch;
@@ -10716,9 +10723,13 @@ likeFlushInterval = setInterval(async () => {
                     if (likesNotifBatch) {
                         const ptsNotifRef = doc(collection(db, 'notifications'));
                         likesNotifBatch.set(ptsNotifRef, notifPayload);
-                        if (likesNotifBatch === likesBatch) batchOpCount++;
-                        else notifBatchOpCount++;
-                        pendingRtdbNotifs.push({ id: ptsNotifRef.id, payload: notifPayload });
+                        if (likesNotifBatch === likesBatch) {
+                            batchOpCount++;
+                            pendingRtdbNotifs.push({ id: ptsNotifRef.id, payload: notifPayload });
+                        } else {
+                            notifBatchOpCount++;
+                            mirrorNotificationToRtdb(ptsNotifRef.id, notifPayload);
+                        }
                     } else {
                         await addDoc(collection(db, 'notifications'), notifPayload);
                         trackFirestoreWrite(1);
@@ -10862,7 +10873,10 @@ likeFlushInterval = setInterval(async () => {
     }
 
     if (likesNotifBatch && likesNotifBatch !== likesBatch && notifBatchOpCount > 0) {
-        likesNotifBatch.commit().catch(() => {});
+        likesNotifBatch.commit().catch((notifErr) => {
+            trackFirestoreError(notifErr);
+            console.warn('⚠️ [Likes][Notifs] Error al guardar alertas de likes en Firestore del perfil (RTDB ya enviado):', notifErr && notifErr.message ? notifErr.message : notifErr);
+        });
     }
 
     if (likesBatch && batchOpCount > 0) {
