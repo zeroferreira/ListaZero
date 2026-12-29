@@ -5367,7 +5367,7 @@ function startBot() {
                 subtitle: 'Gaming'
             };
         }
-        if (lower === 'zer0ferreira') {
+        if (lower === 'zeroferreira') {
             return {
                 displayName: 'Zero FM',
                 avatarEmoji: '🎧',
@@ -5378,10 +5378,10 @@ function startBot() {
                 subtitle: 'Música'
             };
         }
-        if (lower === 'zeroferreira') {
+        if (lower === 'zer0ferreira') {
             return {
-                displayName: 'Zero Legacy',
-                avatarEmoji: '💿',
+                displayName: 'zer0ferreira',
+                avatarEmoji: '🎵',
                 avatarImage: '',
                 themeId: 'ocean-cyan',
                 gradient: PROFILE_GRADIENT_PRESETS[2].gradient,
