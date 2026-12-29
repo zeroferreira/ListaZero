@@ -403,6 +403,8 @@ const { getDatabase, ref, get: rtdbGet, set: rtdbSet, update: rtdbUpdate, remove
 let rtdb; // Instancia global de Realtime Database
 let economyDb = null; // Instancia de cartera compartida (siempre zero-strom-web para que Música y Juegos compartan puntos)
 let economyAuthPromise = Promise.resolve();
+let economyAuthInstance = null;
+let activeProfileProjectId = '';
 
 const SHARED_ECONOMY_FB_CONFIG = {
     apiKey:            "AIzaSyA6c3EaIvuPEfM6sTV0YHqCBHuz35ZmNIU",
@@ -418,18 +420,44 @@ function getEconomyDb() {
     return economyDb || db;
 }
 
+async function ensureEconomyAuth(timeoutMs = 2500) {
+    try {
+        const econDb = getEconomyDb();
+        if (!econDb) return;
+        const waits = [];
+        if (firebaseAuthPromise && typeof firebaseAuthPromise.then === 'function') {
+            waits.push(firebaseAuthPromise);
+        }
+        if (econDb !== db && economyAuthPromise && typeof economyAuthPromise.then === 'function') {
+            waits.push(economyAuthPromise);
+        }
+        if (waits.length > 0) {
+            await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, timeoutMs))]);
+        }
+        if (econDb !== db && economyAuthInstance && !economyAuthInstance.currentUser) {
+            const { signInAnonymously } = require('firebase/auth');
+            economyAuthPromise = signInAnonymously(economyAuthInstance).catch((e) => {
+                console.warn('⚠️ [Cartera Compartida] Reintento auth anónima falló:', e && e.message ? e.message : String(e));
+            });
+            await Promise.race([economyAuthPromise, new Promise((r) => setTimeout(r, timeoutMs))]);
+        }
+    } catch (_) {}
+}
+
 function isGamingEconomyOrigin() {
     try {
         if (typeof activeProfile === 'string' && /(?:game|jueg|gaming)/i.test(activeProfile)) return true;
-        if (typeof firebaseConfig === 'object' && firebaseConfig && firebaseConfig.projectId === 'zer0-gaming') return true;
+        if (activeProfileProjectId === 'zer0-gaming') return true;
     } catch (_) {}
     return false;
 }
 
 function initSharedEconomyDb(activeFbCfg) {
     try {
+        activeProfileProjectId = String((activeFbCfg && activeFbCfg.projectId) || '').trim();
         if (!activeFbCfg || activeFbCfg.projectId === SHARED_ECONOMY_FB_CONFIG.projectId) {
             economyDb = db;
+            economyAuthInstance = null;
             economyAuthPromise = firebaseAuthPromise || Promise.resolve();
             return economyDb;
         }
@@ -442,10 +470,12 @@ function initSharedEconomyDb(activeFbCfg) {
         economyDb = getFirestoreFn(econApp);
         try {
             const econAuth = getAuth(econApp);
+            economyAuthInstance = econAuth;
             economyAuthPromise = signInAnonymously(econAuth).catch((e) => {
                 console.warn('⚠️ [Cartera Compartida] Auth anónima falló:', e && e.message ? e.message : String(e));
             });
         } catch (_) {
+            economyAuthInstance = null;
             economyAuthPromise = Promise.resolve();
         }
         console.log(`💳 [Cartera Compartida] Perfil [${activeProfile}] conectado a la cartera global Zero FM (${SHARED_ECONOMY_FB_CONFIG.projectId}) — overlays locales siguen en ${activeFbCfg.projectId}.`);
@@ -453,6 +483,7 @@ function initSharedEconomyDb(activeFbCfg) {
     } catch (e) {
         console.warn('⚠️ [Cartera Compartida] Error inicializando cartera compartida, usando DB del perfil:', e && e.message ? e.message : e);
         economyDb = db;
+        economyAuthInstance = null;
         return economyDb;
     }
 }
@@ -1289,6 +1320,8 @@ runTransaction = runTransactionFn;
 // NUNCA cae a caché local parcial (que devuelve totalPoints=undefined -> 0 cuando hay un setDoc(merge) en vuelo).
 const knownUserPointsCache = new Map(); // userKey -> lastConfirmedPoints
 const userLikeStatsCache = new Map(); // userKey -> { totalLikes, totalLikesPoints, likePointsRemainder, sessionId, fetchedAt }
+const userGiftRemainderCache = new Map(); // userKey -> { remainder, fetchedAt }
+const GIFT_REMAINDER_CACHE_TTL_MS = 15 * 60 * 1000;
 
 // Telemetría de salud del bot (0 cuota Firebase; expuesta en /api/status para la Torre de Control del Dashboard)
 const botHealthTelemetry = {
@@ -2513,6 +2546,7 @@ async function handleMysteryCardGuess({ userId, displayName, profilePic, rawGues
 
         const econDb = getEconomyDb();
         if (!econDb || typeof docFn !== 'function' || typeof writeBatch !== 'function') return;
+        await ensureEconomyAuth();
 
         const entryCost = mysteryCardState.entryCost;
         const userRef = docFn(econDb, 'userStats', userKey);
@@ -2604,6 +2638,7 @@ async function handleMysteryCardGuess({ userId, displayName, profilePic, rawGues
                 if (tiktokSnap && typeof tiktokSnap.exists === 'function' && tiktokSnap.exists()) {
                     batch.set(tiktokUserRef, {
                         totalPoints: newTotalPoints,
+                        _pointsMirroredFrom: userKey,
                         lastActiveAt: serverTimestamp(),
                         updatedAt: serverTimestamp()
                     }, { merge: true });
@@ -3606,6 +3641,7 @@ function invalidateUserEconomyCaches(...rawKeys) {
             for (const v of variants) {
                 userKeyCache.delete(v);
                 userLikeStatsCache.delete(v);
+                userGiftRemainderCache.delete(v);
                 knownUserPointsCache.delete(v);
                 pointsCmdRamCache.delete(v);
                 if (global.giftCoinRemainder) global.giftCoinRemainder.delete(v);
@@ -4128,6 +4164,7 @@ function startBot() {
                      const auth = getAuth(firebaseApp);
                      firebaseAuthPromise = signInAnonymously(auth).catch(() => {});
                  } catch (_) { firebaseAuthPromise = Promise.resolve(); }
+                 initSharedEconomyDb(firebaseConfig);
              } catch (err2) {
                  console.error("Error FATAL recuperando Firebase:", err2);
              }
@@ -4280,7 +4317,7 @@ function startBot() {
         eulerApiKey: config.eulerApiKey ? maskSecret(config.eulerApiKey) : ''
     });
 
-    app.use(express.json());
+    app.use(express.json({ limit: '2mb' }));
 
     const DEFAULT_FALLBACK_FB_CONFIG = {
         apiKey: "AIzaSyA6c3EaIvuPEfM6sTV0YHqCBHuz35ZmNIU",
@@ -5304,7 +5341,135 @@ function startBot() {
         }
     });
 
-    // API para obtener lista de perfiles y perfil activo (con detalles de TikTok y proyecto Firebase)
+    const PROFILE_META_FILENAME = 'profile_meta.json';
+    const PROFILE_GRADIENT_PRESETS = [
+        { id: 'tiktok-pink', gradient: 'linear-gradient(135deg, #ff0050 0%, #7c3aed 100%)', accent: '#ff0050' },
+        { id: 'gaming-neon', gradient: 'linear-gradient(135deg, #8b5cf6 0%, #ec4899 55%, #f97316 100%)', accent: '#a855f7' },
+        { id: 'ocean-cyan', gradient: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)', accent: '#06b6d4' },
+        { id: 'emerald-pulse', gradient: 'linear-gradient(135deg, #10b981 0%, #06b6d4 100%)', accent: '#10b981' },
+        { id: 'sunset-gold', gradient: 'linear-gradient(135deg, #f59e0b 0%, #ef4444 100%)', accent: '#f59e0b' },
+        { id: 'royal-indigo', gradient: 'linear-gradient(135deg, #6366f1 0%, #a855f7 100%)', accent: '#6366f1' },
+        { id: 'crimson-rose', gradient: 'linear-gradient(135deg, #f43f5e 0%, #be123c 100%)', accent: '#f43f5e' },
+        { id: 'aurora-mint', gradient: 'linear-gradient(135deg, #22d3ee 0%, #a855f7 100%)', accent: '#22d3ee' }
+    ];
+
+    const getDefaultProfileVisuals = (name, projectId = '') => {
+        const lower = String(name || '').toLowerCase();
+        const isGaming = projectId === 'zer0-gaming' || /(?:game|jueg|gaming)/i.test(lower);
+        if (isGaming) {
+            return {
+                displayName: lower === 'gamez' ? 'Game Z' : (name || 'Gaming'),
+                avatarEmoji: '🎮',
+                avatarImage: '',
+                themeId: 'gaming-neon',
+                gradient: PROFILE_GRADIENT_PRESETS[1].gradient,
+                accentColor: PROFILE_GRADIENT_PRESETS[1].accent,
+                subtitle: 'Gaming'
+            };
+        }
+        if (lower === 'zer0ferreira') {
+            return {
+                displayName: 'Zero FM',
+                avatarEmoji: '🎧',
+                avatarImage: '',
+                themeId: 'tiktok-pink',
+                gradient: PROFILE_GRADIENT_PRESETS[0].gradient,
+                accentColor: PROFILE_GRADIENT_PRESETS[0].accent,
+                subtitle: 'Música'
+            };
+        }
+        if (lower === 'zeroferreira') {
+            return {
+                displayName: 'Zero Legacy',
+                avatarEmoji: '💿',
+                avatarImage: '',
+                themeId: 'ocean-cyan',
+                gradient: PROFILE_GRADIENT_PRESETS[2].gradient,
+                accentColor: PROFILE_GRADIENT_PRESETS[2].accent,
+                subtitle: 'Música'
+            };
+        }
+        let hash = 0;
+        for (let i = 0; i < lower.length; i++) hash = ((hash << 5) - hash) + lower.charCodeAt(i);
+        const preset = PROFILE_GRADIENT_PRESETS[Math.abs(hash) % PROFILE_GRADIENT_PRESETS.length];
+        return {
+            displayName: name || 'Perfil',
+            avatarEmoji: '🎙️',
+            avatarImage: '',
+            themeId: preset.id,
+            gradient: preset.gradient,
+            accentColor: preset.accent,
+            subtitle: 'Live'
+        };
+    };
+
+    const sanitizeProfileAvatarImage = (raw) => {
+        const val = String(raw || '').trim();
+        if (!val) return '';
+        if (val.length > 350000) {
+            throw new Error('La imagen del avatar es demasiado grande (máx. ~250KB).');
+        }
+        if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(val)) {
+            return val;
+        }
+        if (/^https?:\/\/\S+$/i.test(val)) {
+            return val;
+        }
+        throw new Error('Imagen de avatar inválida (usa una foto PNG/JPG/WebP o enlace https://).');
+    };
+
+    const readProfileMeta = (name, projectId = '') => {
+        const defaults = getDefaultProfileVisuals(name, projectId);
+        try {
+            const metaPath = path.join(PROFILES_DIR, name, PROFILE_META_FILENAME);
+            if (fs.existsSync(metaPath)) {
+                const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+                if (parsed && typeof parsed === 'object') {
+                    const preset = PROFILE_GRADIENT_PRESETS.find(p => p.id === parsed.themeId);
+                    return {
+                        displayName: String(parsed.displayName || '').trim() || defaults.displayName,
+                        avatarEmoji: String(parsed.avatarEmoji || '').trim() || defaults.avatarEmoji,
+                        avatarImage: String(parsed.avatarImage || '').trim(),
+                        themeId: (preset && preset.id) || defaults.themeId,
+                        gradient: (preset && preset.gradient) || String(parsed.gradient || '').trim() || defaults.gradient,
+                        accentColor: (preset && preset.accent) || String(parsed.accentColor || '').trim() || defaults.accentColor,
+                        subtitle: String(parsed.subtitle !== undefined ? parsed.subtitle : defaults.subtitle).trim()
+                    };
+                }
+            }
+        } catch (_) {}
+        return defaults;
+    };
+
+    const writeProfileMeta = (name, patch = {}, projectId = '') => {
+        const current = readProfileMeta(name, projectId);
+        const next = { ...current };
+        if (patch.displayName !== undefined) {
+            next.displayName = String(patch.displayName || '').trim().slice(0, 32) || name;
+        }
+        if (patch.avatarEmoji !== undefined) {
+            next.avatarEmoji = String(patch.avatarEmoji || '').trim().slice(0, 12) || current.avatarEmoji;
+        }
+        if (patch.avatarImage !== undefined) {
+            next.avatarImage = sanitizeProfileAvatarImage(patch.avatarImage);
+        }
+        if (patch.themeId !== undefined) {
+            const preset = PROFILE_GRADIENT_PRESETS.find(p => p.id === String(patch.themeId));
+            if (preset) {
+                next.themeId = preset.id;
+                next.gradient = preset.gradient;
+                next.accentColor = preset.accent;
+            }
+        }
+        if (patch.subtitle !== undefined) {
+            next.subtitle = String(patch.subtitle || '').trim().slice(0, 24);
+        }
+        const metaPath = path.join(PROFILES_DIR, name, PROFILE_META_FILENAME);
+        fs.writeFileSync(metaPath, JSON.stringify(next, null, 2), 'utf8');
+        return next;
+    };
+
+    // API para obtener lista de perfiles y perfil activo (con detalles de TikTok, proyecto Firebase y estética visual)
     app.get('/api/profiles', (req, res) => {
         try {
             const files = fs.readdirSync(PROFILES_DIR, { withFileTypes: true });
@@ -5322,11 +5487,13 @@ function startBot() {
                     }
                 } catch (_) {}
                 const fb = readProfileFirebaseConfig(name);
+                const meta = readProfileMeta(name, fb.projectId || '');
                 return {
                     name,
                     tiktokUsername: tiktokUser,
                     projectId: fb.projectId || '',
-                    hasDatabaseURL: Boolean(fb.databaseURL)
+                    hasDatabaseURL: Boolean(fb.databaseURL),
+                    ...meta
                 };
             });
             const activeFb = readProfileFirebaseConfig(activeProfile);
@@ -5339,6 +5506,55 @@ function startBot() {
             });
         } catch (e) {
             res.status(500).json({ error: e.message });
+        }
+    });
+
+    // API para personalizar apariencia visual (nombre visible, avatar, color, etiqueta) y @usuario de un perfil sin reiniciar
+    app.post('/api/profile/meta', requireLoopbackAdmin, (req, res) => {
+        try {
+            const body = req.body || {};
+            const cleanName = String(body.profile || activeProfile || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
+            if (!cleanName) return res.status(400).json({ error: 'Perfil inválido.' });
+            const targetDir = path.join(PROFILES_DIR, cleanName);
+            if (!fs.existsSync(targetDir)) {
+                return res.status(404).json({ error: `El perfil ${cleanName} no existe.` });
+            }
+            const fb = readProfileFirebaseConfig(cleanName);
+            const savedMeta = writeProfileMeta(cleanName, {
+                displayName: body.displayName,
+                avatarEmoji: body.avatarEmoji,
+                avatarImage: body.avatarImage,
+                themeId: body.themeId,
+                subtitle: body.subtitle
+            }, fb.projectId || '');
+
+            let updatedTiktokUser = '';
+            if (body.tiktokUsername !== undefined) {
+                const cleanTk = String(body.tiktokUsername || '').trim().replace(/^@/, '');
+                if (cleanTk) {
+                    const cfgPath = path.join(targetDir, 'config.json');
+                    if (fs.existsSync(cfgPath)) {
+                        const parsedCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+                        parsedCfg.tiktokUsername = cleanTk;
+                        fs.writeFileSync(cfgPath, JSON.stringify(parsedCfg, null, 2), 'utf8');
+                        updatedTiktokUser = cleanTk;
+                        if (cleanName === activeProfile && config.tiktokUsername !== cleanTk) {
+                            config.tiktokUsername = cleanTk;
+                            TIKTOK_USERNAME = cleanTk;
+                        }
+                    }
+                }
+            }
+
+            console.log(`🎨 Perfil [${cleanName}] actualizado visualmente (${savedMeta.displayName})`);
+            res.json({
+                success: true,
+                profile: cleanName,
+                meta: savedMeta,
+                tiktokUsername: updatedTiktokUser || undefined
+            });
+        } catch (e) {
+            res.status(400).json({ error: e.message });
         }
     });
 
@@ -5409,7 +5625,16 @@ function startBot() {
     // API para crear un perfil nuevo
     app.post('/api/create-profile', (req, res) => {
         try {
-            const { profile, tiktokUsername, firebaseConfig: customFbInput } = req.body || {};
+            const {
+                profile,
+                tiktokUsername,
+                firebaseConfig: customFbInput,
+                displayName,
+                avatarEmoji,
+                avatarImage,
+                themeId,
+                subtitle
+            } = req.body || {};
             if (!profile) return res.status(400).json({ error: "Debe especificar un perfil nuevo." });
             const cleanProfileName = profile.toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
             if (!cleanProfileName) return res.status(400).json({ error: "Nombre de perfil inválido." });
@@ -5454,8 +5679,15 @@ function startBot() {
                 path.join(targetDir, 'firebase-config.js'),
                 serializeProfileFirebaseFile(cleanProfileName, fbToSave)
             );
+            const savedMeta = writeProfileMeta(cleanProfileName, {
+                displayName: displayName || cleanProfileName,
+                avatarEmoji,
+                avatarImage,
+                themeId,
+                subtitle
+            }, fbToSave.projectId || '');
 
-            res.json({ success: true, profile: cleanProfileName, projectId: fbToSave.projectId });
+            res.json({ success: true, profile: cleanProfileName, projectId: fbToSave.projectId, meta: savedMeta });
         } catch (e) {
             res.status(500).json({ error: e.message });
         }
@@ -6753,8 +6985,10 @@ function startBot() {
           }, { merge: true }).catch(() => {});
         }
 
-        // ── Otorgar puntos al solicitante ──
+        // ── Otorgar puntos al solicitante (+25 base, +40 extra si es VIP / Z0-VIP / Z0-Platino) ──
         if (u) {
+          try { await ensureBadgeSetsFresh(); } catch (_) {}
+          await ensureEconomyAuth();
           const resolvedPlay = await getCanonicalUserKey(u, u);
           const uKey = normalizeUserKeyText(resolvedPlay.userKey || u).replace(/^@/, '');
           const totalsRef = docFn(db, 'playedSongs', 'userTotals');
@@ -6764,17 +6998,43 @@ function startBot() {
             counts: { [todayKey]: { [uKey]: increment(1) } }
           }, { merge: true });
 
+          const vipCandidates = [
+            uKey,
+            u,
+            matchedData.userId,
+            matchedData.displayName,
+            resolvedPlay.displayName
+          ].map((x) => normalizeUserKeyForBadges(x)).filter(Boolean);
+          const badgeVal = String(matchedData.badge || '').trim().toLowerCase();
+          const isVipSong =
+            badgeVal === 'vip' ||
+            badgeVal === 'z0-vip' ||
+            badgeVal === 'z0-platino' ||
+            vipCandidates.some((k) =>
+              (badgeSets.vip && badgeSets.vip.has(k)) ||
+              (badgeSets.z0Vip && badgeSets.z0Vip.has(k)) ||
+              (badgeSets.z0Platinum && badgeSets.z0Platinum.has(k))
+            );
+          const songBasePts = 25;
+          const songVipPts = isVipSong ? 40 : 0;
+          const totalSongAward = songBasePts + songVipPts;
+
           const econDb = getEconomyDb();
           const statsRef = docFn(econDb, 'userStats', uKey);
-          await setDoc(statsRef, {
-            totalPoints: increment(25),
+          const songStatsPayload = {
+            totalPoints: increment(totalSongAward),
+            totalSongPoints: increment(songBasePts),
             lastEconomyActivityAt: serverTimestampFn(),
             lastUpdated: serverTimestampFn()
-          }, { merge: true });
+          };
+          if (songVipPts > 0) {
+            songStatsPayload.totalVipSongPoints = increment(songVipPts);
+          }
+          await setDoc(statsRef, songStatsPayload, { merge: true });
           pointsCmdRamCache.delete(uKey);
           knownUserPointsCache.delete(uKey);
 
-          console.log(`💰 [Cider Backend] +25 pts para @${uKey} por "${matchedData.cancion}"`);
+          console.log(`💰 [Cider Backend] +${totalSongAward} pts${isVipSong ? ' (25 base + 40 VIP)' : ''} para @${uKey} por "${matchedData.cancion}"`);
         }
         } finally {
           inFlightCiderMatches.delete(matchedDoc);
@@ -7187,6 +7447,7 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
     
     try {
         const { doc, setDoc, serverTimestamp } = require('firebase/firestore');
+        await ensureEconomyAuth();
         const resolved = await getCanonicalUserKey(userId, displayName);
         const key = resolved.userKey || userId;
         
@@ -7272,6 +7533,7 @@ async function updateUserProfilePic(userId, displayName, url, extraFields = {}) 
 async function mergeTwoUsers(sourceKey, targetKey) {
     const econDb = getEconomyDb();
     if (!econDb) return;
+    await ensureEconomyAuth();
     const cleanSource = normalizeUserKeyText(sourceKey).replace(/^@/, '');
     const cleanTarget = normalizeUserKeyText(targetKey).replace(/^@/, '');
     // SEGURIDAD CRÍTICA: nunca fusionar ni borrar un documento consigo mismo
@@ -7411,7 +7673,29 @@ async function mergeTwoUsers(sourceKey, targetKey) {
             updateData.totalCheckInPoints = Number(tgtData.totalCheckInPoints || 0) + srcCheckInPts;
             updateData.totalManualAdjustment = Number(tgtData.totalManualAdjustment || 0) + srcManualAdj;
             updateData.totalTtsSpent = Number(tgtData.totalTtsSpent || 0) + srcTtsSpent;
-            updateData.totalPoints = Math.max(0, Number(tgtData.totalPoints || 0) + srcPoints);
+            // Si el documento origen era un espejo de totalPoints del destino (creado por !ludo/!card/!ticket o canje), NO sumar doble
+            const isMirroredFromTarget = String(srcData._pointsMirroredFrom || '').trim().replace(/^@/, '').toLowerCase() === cleanTarget;
+            updateData.totalPoints = isMirroredFromTarget
+                ? Math.max(0, Number(tgtData.totalPoints || 0))
+                : Math.max(0, Number(tgtData.totalPoints || 0) + srcPoints);
+            if (Number(srcData.giftCoinRemainder || 0) > 0 || Number(tgtData.giftCoinRemainder || 0) > 0) {
+                updateData.giftCoinRemainder = Math.max(0, Math.floor(Number(tgtData.giftCoinRemainder || 0)) + Math.floor(Number(srcData.giftCoinRemainder || 0)));
+            }
+            if (Number(srcData.likePointsRemainder || 0) > 0 || Number(tgtData.likePointsRemainder || 0) > 0) {
+                updateData.likePointsRemainder = Math.max(0, Math.floor(Number(tgtData.likePointsRemainder || 0)) + Math.floor(Number(srcData.likePointsRemainder || 0)));
+            }
+            if (srcData.creditedBonuses || tgtData.creditedBonuses) {
+                const sc = srcData.creditedBonuses || {};
+                const tc = tgtData.creditedBonuses || {};
+                updateData.creditedBonuses = {
+                    achievements: Math.max(Number(tc.achievements || 0), Number(sc.achievements || 0)),
+                    dailyBonus: Math.max(Number(tc.dailyBonus || 0), Number(sc.dailyBonus || 0)),
+                    streakBonus: Math.max(Number(tc.streakBonus || 0), Number(sc.streakBonus || 0)),
+                    top1Bonus: Math.max(Number(tc.top1Bonus || 0), Number(sc.top1Bonus || 0)),
+                    vipBonusBaseline: Math.max(Number(tc.vipBonusBaseline || 0), Number(sc.vipBonusBaseline || 0)),
+                    updatedAt: serverTimestamp()
+                };
+            }
             updateData.sessionLikes = Number(tgtData.sessionLikes || 0) + srcSessionLikes;
             updateData.totalLudoSpins = Number(tgtData.totalLudoSpins || 0) + srcLudoSpins;
             updateData.totalLudoBet = Number(tgtData.totalLudoBet || 0) + srcLudoBet;
@@ -7922,6 +8206,7 @@ function setupListeners() {
                 global.activeGiftStreaks.clear();
             }
             if (global.giftCoinRemainder) global.giftCoinRemainder.clear();
+            userGiftRemainderCache.clear();
             livePresenceMap.clear();
             likeBuffer.clear();
             userLikeStatsCache.clear();
@@ -8356,6 +8641,7 @@ function setupListeners() {
                             try {
                                 const resolved = await getCanonicalUserKey(userId, displayName);
                                 const userKey = resolved.userKey || userId;
+                                await ensureEconomyAuth();
                                 const econDb = getEconomyDb();
                                 const userRef = doc(econDb, 'userStats', userKey);
                                 const userSnap = await getUserStatsFresh(userRef);
@@ -8480,6 +8766,7 @@ function setupListeners() {
             const resolved = await getCanonicalUserKey(userId, displayName);
             const key = String((resolved && resolved.userKey) || userId || '').trim().replace(/^@/, '').toLowerCase();
             const dn = String((resolved && resolved.displayName) || displayName || key).trim();
+            await ensureEconomyAuth();
             const econDb = getEconomyDb();
             
             try {
@@ -9012,6 +9299,7 @@ function setupListeners() {
                     const priceStepPct = Math.round(ROULETTE_TICKET_STEP_PCT * alreadyBought * 100);
                     const nowIso = new Date().toISOString();
 
+                    await ensureEconomyAuth();
                     const econDb = getEconomyDb();
                     const userRef = doc(econDb, 'userStats', userKey);
                     const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(econDb, 'userStats', tiktokHandle) : null;
@@ -9098,6 +9386,7 @@ function setupListeners() {
                             if (tiktokUserSnap && typeof tiktokUserSnap.exists === 'function' && tiktokUserSnap.exists()) {
                                 batch.set(tiktokUserRef, {
                                     totalPoints: newTotalPoints,
+                                    _pointsMirroredFrom: userKey,
                                     lastActiveAt: serverTimestamp(),
                                     updatedAt: serverTimestamp()
                                 }, { merge: true });
@@ -9235,6 +9524,7 @@ function setupListeners() {
                         const prevPlay = ludoCooldownMap.get(userKey) || 0;
                         if ((nowInQueue - prevPlay) < cooldownSec * 1000) return;
 
+                        await ensureEconomyAuth();
                         const econDb = getEconomyDb();
                         const userRef = doc(econDb, 'userStats', userKey);
                         const tiktokUserRef = (tiktokHandle && tiktokHandle !== userKey) ? doc(econDb, 'userStats', tiktokHandle) : null;
@@ -9325,6 +9615,7 @@ function setupListeners() {
                                 if (tiktokUserSnap && typeof tiktokUserSnap.exists === 'function' && tiktokUserSnap.exists()) {
                                     batch.set(tiktokUserRef, {
                                         totalPoints: newTotalPoints,
+                                        _pointsMirroredFrom: userKey,
                                         lastActiveAt: serverTimestamp(),
                                         updatedAt: serverTimestamp()
                                     }, { merge: true });
@@ -9838,25 +10129,53 @@ function setupListeners() {
         }
 
         // --- SISTEMA DE PUNTOS Y MONEDAS POR DONACIÓN ---
-        // 1 punto por cada 10 monedas (acumulando residuo por usuario para que regalos de 1 o 5 monedas sí sumen puntos)
+        // 1 punto por cada 10 monedas (residuo persistido en Firestore userStats.giftCoinRemainder + caché RAM)
         if (totalCoinsFromDelta > 0 && db) {
             try {
+                await ensureEconomyAuth();
                 const resolved = await getCanonicalUserKey(uid, displayName);
                 const userKey = resolved.userKey || uid;
                 const econDb = getEconomyDb();
                 const userRef = doc(econDb, 'userStats', userKey);
 
-                const prevRem = global.giftCoinRemainder.get(userKey) || 0;
+                const nowGiftMs = Date.now();
+                const cachedGiftRem = userGiftRemainderCache.get(userKey);
+                let prevRem = 0;
+                if (cachedGiftRem && (nowGiftMs - cachedGiftRem.fetchedAt) < GIFT_REMAINDER_CACHE_TTL_MS) {
+                    prevRem = cachedGiftRem.remainder;
+                } else if (global.giftCoinRemainder && global.giftCoinRemainder.has(userKey)) {
+                    prevRem = Number(global.giftCoinRemainder.get(userKey) || 0);
+                } else {
+                    try {
+                        const uSnap = await getDoc(userRef);
+                        trackFirestoreRead(1);
+                        if (uSnap && uSnap.exists()) {
+                            const ud = uSnap.data() || {};
+                            const rawGiftRem = Number(ud.giftCoinRemainder);
+                            if (Number.isFinite(rawGiftRem) && rawGiftRem >= 0) {
+                                prevRem = Math.floor(rawGiftRem);
+                            }
+                        }
+                    } catch (_) {}
+                }
+
                 const accumulatedCoins = prevRem + totalCoinsFromDelta;
                 const pointsFromGift = Math.floor(accumulatedCoins / 10);
+                const nextGiftRemainder = accumulatedCoins % 10;
                 if (global.giftCoinRemainder.size >= 5000 && !global.giftCoinRemainder.has(userKey)) {
                     const firstKey = global.giftCoinRemainder.keys().next().value;
                     global.giftCoinRemainder.delete(firstKey);
                 }
-                global.giftCoinRemainder.set(userKey, accumulatedCoins % 10);
+                global.giftCoinRemainder.set(userKey, nextGiftRemainder);
+                if (userGiftRemainderCache.size >= 5000 && !userGiftRemainderCache.has(userKey)) {
+                    const firstCachedKey = userGiftRemainderCache.keys().next().value;
+                    userGiftRemainderCache.delete(firstCachedKey);
+                }
+                userGiftRemainderCache.set(userKey, { remainder: nextGiftRemainder, fetchedAt: nowGiftMs });
                 
                 const giftUpdateData = {
                     totalCoinsDonated: increment(totalCoinsFromDelta),
+                    giftCoinRemainder: nextGiftRemainder,
                     lastEconomyActivityAt: serverTimestamp(),
                     lastActiveAt: serverTimestamp(),
                     displayName: displayName
@@ -9902,7 +10221,9 @@ function setupListeners() {
                 await setDoc(userRef, giftUpdateData, { merge: true });
 
                 if (pointsFromGift > 0) {
-                    console.log(`💎 Puntos otorgados a ${displayName}: +${pointsFromGift} (por ${totalCoinsFromDelta} monedas)`);
+                    pointsCmdRamCache.delete(userKey);
+                    knownUserPointsCache.delete(userKey);
+                    console.log(`💎 Puntos otorgados a ${displayName}: +${pointsFromGift} (por ${totalCoinsFromDelta} monedas · residuo: ${nextGiftRemainder}/10)`);
                     
                     // Notificar visualmente
                     await addDoc(collection(db, 'notifications'), {
@@ -10603,27 +10924,105 @@ likeFlushInterval = setInterval(async () => {
     likeBuffer.clear(); 
 
     const econDb = getEconomyDb();
-    if (econDb !== db && economyAuthPromise) {
-        try {
-            await Promise.race([economyAuthPromise, new Promise(r => setTimeout(r, 1500))]);
-        } catch (_) {}
-    }
+    await ensureEconomyAuth();
     const useBatch = typeof writeBatch === 'function';
-    const likesBatch = useBatch ? writeBatch(econDb) : null;
-    const likesNotifBatch = (useBatch && econDb !== db && db) ? writeBatch(db) : likesBatch;
-    const batchAppliedMeta = []; // para actualizar userLikeStatsCache y RTDB solo tras commit exitoso
-    const pendingRtdbNotifs = []; // para enviar notificaciones por RTDB solo tras commit exitoso (evita duplicados si reintenta)
+    let likesBatch = useBatch ? writeBatch(econDb) : null;
+    let likesNotifBatch = (useBatch && econDb !== db && db) ? writeBatch(db) : likesBatch;
+    let batchAppliedMeta = []; // para actualizar userLikeStatsCache y RTDB solo tras commit exitoso
+    let pendingRtdbNotifs = []; // para enviar notificaciones por RTDB solo tras commit exitoso (evita duplicados si reintenta)
     let batchOpCount = 0;
     let notifBatchOpCount = 0;
 
+    const commitLikeBatches = async () => {
+        if (likesNotifBatch && likesNotifBatch !== likesBatch && notifBatchOpCount > 0) {
+            likesNotifBatch.commit().catch((notifErr) => {
+                trackFirestoreError(notifErr);
+                console.warn('⚠️ [Likes][Notifs] Error al guardar alertas de likes en Firestore del perfil (RTDB ya enviado):', notifErr && notifErr.message ? notifErr.message : notifErr);
+            });
+            likesNotifBatch = writeBatch(db);
+            notifBatchOpCount = 0;
+        }
+        if (likesBatch && batchOpCount > 0) {
+            const currentMeta = batchAppliedMeta;
+            const currentNotifs = pendingRtdbNotifs;
+            const currentOps = batchOpCount;
+            const currentBatch = likesBatch;
+            likesBatch = writeBatch(econDb);
+            if (econDb === db) likesNotifBatch = likesBatch;
+            batchAppliedMeta = [];
+            pendingRtdbNotifs = [];
+            batchOpCount = 0;
+            try {
+                await currentBatch.commit();
+                trackFirestoreWrite(currentOps);
+                currentNotifs.forEach(({ id, payload }) => {
+                    mirrorNotificationToRtdb(id, payload);
+                });
+                currentMeta.forEach(({ userKey, nextCacheEntry, pointsAdded }) => {
+                    if (userLikeStatsCache.size > 1500 && !userLikeStatsCache.has(userKey)) {
+                        const oldest = userLikeStatsCache.keys().next().value;
+                        if (oldest !== undefined) userLikeStatsCache.delete(oldest);
+                    }
+                    userLikeStatsCache.set(userKey, nextCacheEntry);
+                    if (pointsAdded > 0) {
+                        pointsCmdRamCache.delete(userKey);
+                        knownUserPointsCache.delete(userKey);
+                    }
+                    scheduleSyncUserStatsToRtdb(userKey);
+                });
+            } catch (batchErr) {
+                trackFirestoreError(batchErr);
+                console.error('⚠️ Error al hacer commit batch de likes, reencolando usuarios:', batchErr && batchErr.message ? batchErr.message : batchErr);
+                currentMeta.forEach(({ uid, data }) => {
+                    const retries = Number(data.retries || 0);
+                    if (retries < 3 && data.likes > 0) {
+                        const existing = likeBuffer.get(uid) || {
+                            userId: data.userId,
+                            displayName: data.displayName,
+                            profilePic: data.profilePic,
+                            likes: 0,
+                            retries: 0
+                        };
+                        existing.likes += data.likes;
+                        existing.retries = Math.max(Number(existing.retries || 0), retries + 1);
+                        likeBuffer.set(uid, existing);
+                    }
+                });
+            }
+        }
+    };
+
+    // Pre-agrupar entradas por userKey canónico para que 2 cuentas vinculadas del mismo usuario
+    // en el mismo lote de 11s no sobrescriban el residuo ni pierdan likes.
+    const groupedByCanonical = new Map();
     for (const [uid, data] of entries) {
+        const likesVal = Math.max(0, Math.floor(Number(data.likes || 0)));
+        if (likesVal <= 0) continue;
+        let userKey = uid;
+        let finalName = data.displayName || uid;
+        try {
+            const resolved = await getCanonicalUserKey(data.userId, data.displayName);
+            userKey = resolved.userKey || uid;
+            finalName = resolved.displayName || data.displayName || uid;
+        } catch (_) {}
+        const prevGroup = groupedByCanonical.get(userKey);
+        if (prevGroup) {
+            prevGroup.data.likes += likesVal;
+            prevGroup.data.retries = Math.max(Number(prevGroup.data.retries || 0), Number(data.retries || 0));
+            if (data.profilePic && !prevGroup.data.profilePic) prevGroup.data.profilePic = data.profilePic;
+        } else {
+            groupedByCanonical.set(userKey, {
+                uid,
+                userKey,
+                finalName,
+                data: { ...data, likes: likesVal }
+            });
+        }
+    }
+
+    for (const { uid, userKey, finalName, data } of groupedByCanonical.values()) {
         let userSaved = false;
         try {
-            // Resolver usuario canónico
-            const resolved = await getCanonicalUserKey(data.userId, data.displayName);
-            const userKey = resolved.userKey || uid; 
-            const finalName = resolved.displayName || data.displayName;
-
             // Calcular puntos usando la configuración real del bot.
             // Esto evita inconsistencias entre la UI, el bot y los documentos en Firestore.
             const configuredLikesPerPoint = Number(config && config.likesPerPoint);
@@ -10725,11 +11124,10 @@ likeFlushInterval = setInterval(async () => {
                         likesNotifBatch.set(ptsNotifRef, notifPayload);
                         if (likesNotifBatch === likesBatch) {
                             batchOpCount++;
-                            pendingRtdbNotifs.push({ id: ptsNotifRef.id, payload: notifPayload });
                         } else {
                             notifBatchOpCount++;
-                            mirrorNotificationToRtdb(ptsNotifRef.id, notifPayload);
                         }
+                        pendingRtdbNotifs.push({ id: ptsNotifRef.id, payload: notifPayload });
                     } else {
                         await addDoc(collection(db, 'notifications'), notifPayload);
                         trackFirestoreWrite(1);
@@ -10755,8 +11153,11 @@ likeFlushInterval = setInterval(async () => {
             if (likesBatch) {
                 likesBatch.set(userRef, updateData, { merge: true });
                 batchOpCount++;
-                batchAppliedMeta.push({ uid, data, userKey, nextCacheEntry });
+                batchAppliedMeta.push({ uid, data, userKey, nextCacheEntry, pointsAdded: pointsToAdd });
                 userSaved = true;
+                if (batchOpCount >= 400 || notifBatchOpCount >= 400) {
+                    await commitLikeBatches();
+                }
             } else {
                 await setDoc(userRef, updateData, { merge: true });
                 trackFirestoreWrite(1);
@@ -10765,6 +11166,10 @@ likeFlushInterval = setInterval(async () => {
                     if (oldest !== undefined) userLikeStatsCache.delete(oldest);
                 }
                 userLikeStatsCache.set(userKey, nextCacheEntry);
+                if (pointsToAdd > 0) {
+                    pointsCmdRamCache.delete(userKey);
+                    knownUserPointsCache.delete(userKey);
+                }
                 userSaved = true;
             }
 
@@ -10872,48 +11277,7 @@ likeFlushInterval = setInterval(async () => {
         }
     }
 
-    if (likesNotifBatch && likesNotifBatch !== likesBatch && notifBatchOpCount > 0) {
-        likesNotifBatch.commit().catch((notifErr) => {
-            trackFirestoreError(notifErr);
-            console.warn('⚠️ [Likes][Notifs] Error al guardar alertas de likes en Firestore del perfil (RTDB ya enviado):', notifErr && notifErr.message ? notifErr.message : notifErr);
-        });
-    }
-
-    if (likesBatch && batchOpCount > 0) {
-        try {
-            await likesBatch.commit();
-            trackFirestoreWrite(batchOpCount);
-            pendingRtdbNotifs.forEach(({ id, payload }) => {
-                mirrorNotificationToRtdb(id, payload);
-            });
-            batchAppliedMeta.forEach(({ userKey, nextCacheEntry }) => {
-                if (userLikeStatsCache.size > 1500 && !userLikeStatsCache.has(userKey)) {
-                    const oldest = userLikeStatsCache.keys().next().value;
-                    if (oldest !== undefined) userLikeStatsCache.delete(oldest);
-                }
-                userLikeStatsCache.set(userKey, nextCacheEntry);
-                scheduleSyncUserStatsToRtdb(userKey);
-            });
-        } catch (batchErr) {
-            trackFirestoreError(batchErr);
-            console.error('⚠️ Error al hacer commit batch de likes, reencolando usuarios:', batchErr && batchErr.message ? batchErr.message : batchErr);
-            batchAppliedMeta.forEach(({ uid, data }) => {
-                const retries = Number(data.retries || 0);
-                if (retries < 3 && data.likes > 0) {
-                    const existing = likeBuffer.get(uid) || {
-                        userId: data.userId,
-                        displayName: data.displayName,
-                        profilePic: data.profilePic,
-                        likes: 0,
-                        retries: 0
-                    };
-                    existing.likes += data.likes;
-                    existing.retries = Math.max(Number(existing.retries || 0), retries + 1);
-                    likeBuffer.set(uid, existing);
-                }
-            });
-        }
-    }
+    await commitLikeBatches();
     
     try {
         await recalculateLikerRanks();
@@ -11106,6 +11470,7 @@ async function maybeTriggerTopLikerAppreciation(list) {
                 const chosen = candidates[Math.floor(Math.random() * candidates.length)];
 
                 if (chosen === 'roulette' && rouletteLiveState) {
+                    await ensureEconomyAuth();
                     const econDb = getEconomyDb();
                     if (econDb && !isFirestoreQuotaCooldown() && typeof docFn === 'function' && typeof collectionFn === 'function' && typeof setDoc === 'function') {
                         try {
@@ -11149,6 +11514,7 @@ async function maybeTriggerTopLikerAppreciation(list) {
                         }
                     }
                 } else if (chosen === 'ludo') {
+                    await ensureEconomyAuth();
                     const econDb = getEconomyDb();
                     const defaultBet = Math.max(10, Math.floor(Number((overlayAlertsConfig && overlayAlertsConfig.ludoDefaultBet) || 30)));
                     const result = rollLudoSlots(defaultBet);
@@ -11205,6 +11571,7 @@ async function maybeTriggerTopLikerAppreciation(list) {
                                 if (tiktokSnap && typeof tiktokSnap.exists === 'function' && tiktokSnap.exists()) {
                                     await setDoc(tiktokUserRef, {
                                         totalPoints: newTotalPoints,
+                                        _pointsMirroredFrom: userKey,
                                         lastActiveAt: serverTimestamp(),
                                         updatedAt: serverTimestamp()
                                     }, { merge: true });
@@ -11340,6 +11707,7 @@ function resetDonationTracking() {
             global.activeGiftStreaks.clear();
         }
         if (global.giftCoinRemainder) global.giftCoinRemainder.clear();
+        userGiftRemainderCache.clear();
         livePresenceMap.clear();
         const resetPayload = {
             list: [],

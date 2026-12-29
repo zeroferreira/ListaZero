@@ -325,147 +325,6 @@
       });
     })();
 
-(function(){
-      var target = document.getElementById('react-modern-widget');
-      if (!target || typeof React === 'undefined' || typeof ReactDOM === 'undefined') return;
-      // ... (código desactivado)
-    })();
-
-(function () {
-      return; // Widget React desactivado para evitar conflictos con la lista principal
-      function tryMount() {
-        var container = document.querySelector('#stats-ticker .ticker-content');
-        if (!container || typeof React === 'undefined' || typeof ReactDOM === 'undefined') return;
-        if (container.getAttribute('data-react-root') === 'true') return;
-        container.setAttribute('data-react-root', 'true');
-        var e = React.createElement;
-        function useDay() {
-          var ref = React.useRef(null);
-          var st = React.useState({ items: [], day: '' });
-          var dayState = st[0]; var setDayState = st[1];
-          React.useEffect(function () {
-            function getDay() { var el = document.getElementById('day-select'); return el && el.value ? el.value : ''; }
-            function resub() {
-              if (ref.current) { ref.current(); ref.current = null; }
-              var d = getDay();
-              // Si no hay db, reintentar pronto
-              if (!window.db) {
-                setDayState({ items: [], day: d });
-                setTimeout(resub, 500);
-                return;
-              }
-              if (!d) { setDayState({ items: [], day: d }); return; }
-              var q = window.db.collection('solicitudes').where('day', '==', d).orderBy('ts', 'desc');
-              ref.current = q.onSnapshot(function (snap) { var items = []; snap.forEach(function (doc) { var x = doc.data() || {}; if (String(x.usuario || '').trim().toLowerCase() === 'prueba') return; items.push({ usuario: x.usuario, cancion: x.cancion, artista: x.artista, link: x.link || '', day: d }); }); setDayState({ items: items, day: d }); });
-            }
-            resub();
-            var el = document.getElementById('day-select');
-            function onChange() { resub(); }
-            el && el.addEventListener('change', onChange);
-            // Escuchar evento personalizado por si el cambio de día no dispara 'change' nativo
-            window.addEventListener('day-changed', onChange);
-            return function () {
-              el && el.removeEventListener('change', onChange);
-              window.removeEventListener('day-changed', onChange);
-              if (ref.current) { ref.current(); ref.current = null; }
-            };
-          }, []);
-          return dayState;
-        }
-        function useGlobal() {
-          var ref = React.useRef(null);
-          var st = React.useState({ total: 0, topArtists3: [], topUsers3: [], topSong: '', topSongCount: 0, topPoints3: [], topLiker: 'N/D', topLikerCount: 0, totalLikes: 0, topGenre: 'N/D', topGenreCount: 0 });
-          var g = st[0]; var setG = st[1];
-
-          React.useEffect(function () {
-            if (ref.current) { ref.current(); ref.current = null; }
-
-            function connect() {
-              if (!window.db) { setTimeout(connect, 500); return; }
-              ref.current = window.db.collection('globalStats').doc('general').onSnapshot(function (doc) {
-                if (!doc || !doc.exists) return;
-                var data = doc.data() || {};
-                var topArtists = Array.isArray(data.topArtists) ? data.topArtists : [];
-                var topUsers = Array.isArray(data.topUsers) ? data.topUsers : [];
-                var topPoints = Array.isArray(data.topPoints3) ? data.topPoints3 : [];
-                var topArtistEntry = topArtists.length ? String(topArtists[0] || '').trim() : '';
-                var topArtistMatch = topArtistEntry.match(/\((\d+)\)\s*$/);
-                var topArtistName = topArtistEntry ? topArtistEntry.replace(/\s*\(\d+\)\s*$/, '').trim() : 'N/D';
-                var topArtistCount = topArtistMatch ? Number(topArtistMatch[1] || 0) : 0;
-                setG(function (prev) {
-                  return Object.assign({}, prev, {
-                    total: Number(data.totalRequests || 0) || 0,
-                    topArtists3: topArtists,
-                    topUsers3: topUsers,
-                    topSong: data.topSong || 'N/D',
-                    topSongCount: Number(data.topSongCount || 0) || 0,
-                    topPoints3: topPoints,
-                    topLiker: data.topLiker || 'N/D',
-                    topLikerCount: Number(data.topLikerCount || 0) || 0,
-                    totalLikes: Number(data.totalLikes || 0) || 0,
-                    topGenre: data.topGenre || 'N/D',
-                    topGenreCount: Number(data.topGenreCount || 0) || 0,
-                    topArtist: topArtistName || 'N/D',
-                    topArtistCount: Number.isFinite(topArtistCount) ? topArtistCount : 0
-                  });
-                });
-                window.__globalTotalSolicitudes = Number(data.totalRequests || 0) || 0;
-                window.__globalDistinctUsers = Number(data.distinctUsers || 0) || 0;
-              });
-            }
-            connect();
-
-            return function () { if (ref.current) { ref.current(); ref.current = null; } };
-          }, []);
-
-          return g;
-        }
-        function StatsTicker() {
-          var day = useDay();
-          var g = useGlobal();
-          function fmt(x) { return x && x.length ? x : 'N/D'; }
-          var ac = {}; var sc = {}; var uc = {}; var artistOriginal = {}; var userOriginal = {}; var songOriginal = {};
-          (Array.isArray(day.items) ? day.items : []).forEach(function (it) {
-            var a = String(it.artista || '').trim().toLowerCase();
-            var s = String(it.cancion || '').trim().toLowerCase();
-            var u = String(it.usuario || '').trim().toLowerCase();
-            var ao = String(it.artista || '').trim();
-            var so = String(it.cancion || '').trim();
-            var uo = String(it.usuario || '').trim();
-            if (a) { ac[a] = (ac[a] || 0) + 1; if (!artistOriginal[a]) artistOriginal[a] = ao; }
-            if (s) { sc[s] = (sc[s] || 0) + 1; if (!songOriginal[s]) songOriginal[s] = so; }
-            if (u) { uc[u] = (uc[u] || 0) + 1; if (!userOriginal[u]) userOriginal[u] = uo; }
-          });
-          function top(m, o) { var k = ''; var v = 0; for (var key in m) { var val = m[key]; if (val > v) { v = val; k = key; } else if (val === v && (!k || key < k)) { k = key; } } return { k: o[k] || k, v: v }; }
-          var ts = top(sc, songOriginal);
-          var usersTop3Day = Object.keys(uc).map(function (k) { return { k: k, c: uc[k], o: userOriginal[k] || k }; }).sort(function (a, b) { var d = b.c - a.c; if (d !== 0) return d; return a.k.localeCompare(b.k); }).slice(0, 3).map(function (it) { return it.o + ' (' + it.c + ')'; });
-          var artistsTop3Day = Object.keys(ac).map(function (k) { return { k: k, c: ac[k], o: artistOriginal[k] || k }; }).sort(function (a, b) { var d = b.c - a.c; if (d !== 0) return d; return a.k.localeCompare(b.k); }).slice(0, 3).map(function (it) { return it.o + ' (' + it.c + ')'; });
-          var latest = Array.isArray(day.items) && day.items.length ? day.items[0] : null;
-          var latestTxt = latest ? (String(latest.cancion || '').trim() + (latest.artista ? ' — ' + String(latest.artista).trim() : '')) : 'N/D';
-          var globalUsersTop3 = Array.isArray(g.topUsers3) && g.topUsers3.length ? g.topUsers3.join(', ') : 'N/D';
-          var globalArtistsTop3 = Array.isArray(g.topArtists3) && g.topArtists3.length ? g.topArtists3.join(', ') : 'N/D';
-          var globalPointsTop3 = Array.isArray(g.topPoints3) && g.topPoints3.length ? g.topPoints3.join(', ') : 'Calculando...';
-          var avgTxtGlobal = 'N/D';
-          if (typeof window.__globalTotalSolicitudes === 'number' && typeof window.__globalDistinctUsers === 'number' && window.__globalDistinctUsers > 0) {
-            avgTxtGlobal = (window.__globalTotalSolicitudes / window.__globalDistinctUsers).toFixed(1);
-          }
-          // Verificar si estamos cargando totales
-          var totalDisplay = g.total ? String(g.total) : '...';
-
-          var globalGenre = g.topGenre && g.topGenre !== 'N/D' ? g.topGenre + (g.topGenreCount ? ' (' + g.topGenreCount + ')' : '') : 'N/D';
-          var globalLikesDisplay = g.totalLikes ? g.totalLikes.toLocaleString() : '0';
-          var globalText = '<strong>HISTORIA:</strong> • <strong>🏆 Top Puntos:</strong> ' + globalPointsTop3 + ' • <strong>🎵 Más pedida:</strong> ' + fmt(g.topSong) + (typeof g.topSongCount === 'number' ? ' (' + g.topSongCount + ')' : '') + '  •  <strong>👥 Top Usuarios:</strong> ' + globalUsersTop3 + '  •  <strong>🎤 Top Artistas:</strong> ' + globalArtistsTop3 + '  •  <strong>🎹 Género Top:</strong> ' + fmt(globalGenre) + '  •  <strong>❤️ Likes Totales:</strong> ' + globalLikesDisplay + '  •  <strong>📊 Total:</strong> ' + totalDisplay;
-          var dayText = '📅 <strong>HOY</strong> • <strong>🎵 Última:</strong> ' + fmt(latestTxt) + ' • <strong>👥 Top Usuarios:</strong> ' + (usersTop3Day.length ? usersTop3Day.join(', ') : 'N/D') + ' • <strong>🎤 Top Artistas:</strong> ' + (artistsTop3Day.length ? artistsTop3Day.join(', ') : 'N/D') + ' • <strong>📝 Solicitudes:</strong> ' + String(day.items.length || 0);
-          var sep = '&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;';
-          return e('span', { dangerouslySetInnerHTML: { __html: dayText + sep + globalText } });
-        }
-        var root = ReactDOM.createRoot(container);
-        root.render(e(StatsTicker));
-      }
-      if (!window.__reactTickerWait) window.__reactTickerWait = setInterval(tryMount, 500);
-      tryMount();
-    })();
-
     let lastLivePayload = null;
 
 // --- LIVE STATUS LOGIC ---
@@ -620,9 +479,9 @@
 
           // 3. Actualizar Panel de Admin (si existe)
           const isLive = !!data.isLive;
-          const liveStatusText = document.getElementById('live-status-text');
-          const liveCodeText = document.getElementById('live-code-text');
-          const liveCodeInput = document.getElementById('live-code-admin-input');
+          const liveStatusText = document.getElementById('current-live-status-text') || document.getElementById('live-status-text');
+          const liveCodeText = document.getElementById('current-live-code-text') || document.getElementById('live-code-text');
+          const liveCodeInput = document.getElementById('live-code-admin') || document.getElementById('live-code-admin-input');
 
           if (liveStatusText) {
             liveStatusText.textContent = `Estado Actual: ${isLive ? 'ONLINE 🟢' : 'OFFLINE 🔴'}`;
@@ -632,7 +491,7 @@
           if (liveCodeText) {
             liveCodeText.textContent = liveCode.length >= 4 ? `Código Actual: ${liveCode}` : 'Código Actual: (desactivado)';
           }
-          if (liveCodeInput && !liveCodeInput.value.trim()) {
+          if (liveCodeInput && !liveCodeInput.matches(':focus') && !liveCodeInput.value.trim()) {
             liveCodeInput.value = liveCode;
           }
 
@@ -643,10 +502,20 @@
           if (banner) {
             if (maintenanceMsg) {
               if (bannerText) bannerText.textContent = maintenanceMsg;
+              banner.hidden = false;
               banner.style.display = 'flex';
             } else {
+              banner.hidden = true;
               banner.style.display = 'none';
             }
+          }
+          const maintenanceMsgInput = document.getElementById('maintenance-message-input');
+          const maintenanceBannerStatus = document.getElementById('maintenance-banner-status');
+          if (maintenanceMsgInput && !maintenanceMsgInput.matches(':focus')) {
+            maintenanceMsgInput.value = maintenanceMsg;
+          }
+          if (maintenanceBannerStatus) {
+            maintenanceBannerStatus.innerHTML = `Estado: <strong style="color:${maintenanceMsg ? '#ff6b35' : '#22c55e'}">${maintenanceMsg ? '🟠 ACTIVO' : '✅ Desactivado'}</strong>`;
           }
         }, (error) => {
           console.error("❌ Error en Listener Centralizado:", error);
@@ -688,11 +557,54 @@
 
       window.db = db;
 
+      // --- CARTERA COMPARTIDA ZERO FM (siempre zero-strom-web incluso en ?profile=gamez) ---
+      let economyDb = db;
+      let economyAuthPromiseWeb = Promise.resolve();
+      const SHARED_ECONOMY_WEB_CONFIG = {
+        apiKey: "AIzaSyA6c3EaIvuPEfM6sTV0YHqCBHuz35ZmNIU",
+        authDomain: "zero-strom-web.firebaseapp.com",
+        projectId: "zero-strom-web",
+        storageBucket: "zero-strom-web.firebasestorage.app",
+        messagingSenderId: "758369466349",
+        appId: "1:758369466349:web:f2ced362a5a049c70b59e4",
+        databaseURL: "https://zero-strom-web-default-rtdb.firebaseio.com"
+      };
+      try {
+        if (typeof firebase !== 'undefined' && firebase.apps && firebaseConfig && firebaseConfig.projectId && firebaseConfig.projectId !== SHARED_ECONOMY_WEB_CONFIG.projectId) {
+          let econApp = firebase.apps.find(a => a && a.name === 'zero-economy-wallet');
+          if (!econApp) {
+            econApp = firebase.initializeApp(SHARED_ECONOMY_WEB_CONFIG, 'zero-economy-wallet');
+          }
+          economyDb = econApp.firestore();
+          if (typeof econApp.auth === 'function') {
+            economyAuthPromiseWeb = econApp.auth().signInAnonymously().catch((err) => {
+              console.warn('⚠️ [Cartera Compartida Web] Auth anónima falló:', err && err.message ? err.message : err);
+            });
+          }
+          console.log('💳 [Cartera Compartida Web] Modo Game Z conectado a la cartera global Zero FM (zero-strom-web).');
+        }
+      } catch (e) {
+        console.warn('⚠️ [Cartera Compartida Web] Fallback a DB local:', e && e.message ? e.message : e);
+        economyDb = db;
+      }
+      window.economyDb = economyDb;
+      function getEconomyDb() {
+        return economyDb || window.economyDb || window.db || db;
+      }
+      window.getEconomyDb = getEconomyDb;
+      async function ensureEconomyAuthWeb(timeoutMs = 2500) {
+        try {
+          if (economyDb && economyDb !== db && economyAuthPromiseWeb) {
+            await Promise.race([economyAuthPromiseWeb, new Promise(r => setTimeout(r, timeoutMs))]);
+          }
+        } catch (_) {}
+      }
+
       // --- Sincronización de Alias (Vinculación TikTok/Web) ---
       window.userAliasesMap = {};
-      if (db) {
+      if (getEconomyDb()) {
         let firstSync = true;
-        db.collection('userAliases').onSnapshot(snap => {
+        getEconomyDb().collection('userAliases').onSnapshot(snap => {
           const map = {};
           snap.forEach(doc => {
             const data = doc.data();
@@ -968,19 +880,56 @@
           const d = normalizeDay(day || '');
           if (!u || !d) return;
           const ref = db.collection('playedSongs').doc('userTotals');
-          await ref.set({ totals: {}, counts: {}, lastUpdated: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
-          const payload = { lastUpdated: firebase.firestore.FieldValue.serverTimestamp() };
-          payload[`totals.${u}`] = firebase.firestore.FieldValue.increment(delta);
-          payload[`counts.${d}.${u}`] = firebase.firestore.FieldValue.increment(delta);
-          await ref.set(payload, { merge: true });
-
-          // Sincronización global de puntos en tiempo real (Hallazgo 3)
-          const pointsDelta = delta * (typeof POINTS_CONFIG !== 'undefined' && POINTS_CONFIG.SONG_REQUEST ? POINTS_CONFIG.SONG_REQUEST : 25);
-          const statsRef = db.collection('userStats').doc(u);
-          await statsRef.set({
-            totalPoints: firebase.firestore.FieldValue.increment(pointsDelta),
-            lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+          await ref.set({
+            lastUpdated: firebase.firestore.FieldValue.serverTimestamp(),
+            totals: { [u]: firebase.firestore.FieldValue.increment(delta) },
+            counts: { [d]: { [u]: firebase.firestore.FieldValue.increment(delta) } }
           }, { merge: true });
+
+          // Sincronización global de puntos en tiempo real (+25 base + 40 si es VIP/Z0-VIP/Z0-Platino)
+          const basePerSong = (typeof POINTS_CONFIG !== 'undefined' && POINTS_CONFIG.SONG_REQUEST) ? POINTS_CONFIG.SONG_REQUEST : 25;
+          const vipPerSong = (typeof POINTS_CONFIG !== 'undefined' && POINTS_CONFIG.VIP_BONUS) ? POINTS_CONFIG.VIP_BONUS : 40;
+          const fused = (typeof getFusedIds === 'function') ? getFusedIds(usuario) : [usuario, u];
+          let isVip = false;
+          if (typeof window.isUserVipGlobal === 'function') {
+            isVip = fused.some(fid => window.isUserVipGlobal(fid));
+          } else {
+            isVip = fused.some(fid => {
+              const lc = String(fid || '').trim().toLowerCase().replace(/^@/, '');
+              return (window.vipSet && window.vipSet.has(lc)) ||
+                     (window.z0VipSet && window.z0VipSet.has(lc)) ||
+                     (window.z0PlatinumSet && window.z0PlatinumSet.has(lc));
+            });
+          }
+          const pointsDelta = delta * (basePerSong + (isVip ? vipPerSong : 0));
+          await ensureEconomyAuthWeb();
+          const econDb = getEconomyDb();
+          const statsRef = econDb.collection('userStats').doc(u);
+
+          if (pointsDelta < 0) {
+            // Al desmarcar, usar transacción con piso en 0 para evitar PERMISSION_DENIED en firestore.rules (totalPoints >= 0)
+            await econDb.runTransaction(async (tx) => {
+              const snap = await tx.get(statsRef);
+              const cur = snap.exists ? Math.max(0, Math.floor(Number((snap.data() || {}).totalPoints || 0))) : 0;
+              const nextPts = Math.max(0, cur + pointsDelta);
+              tx.set(statsRef, {
+                totalPoints: nextPts,
+                lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
+                lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+              }, { merge: true });
+            });
+          } else if (pointsDelta > 0) {
+            const payload = {
+              totalPoints: firebase.firestore.FieldValue.increment(pointsDelta),
+              totalSongPoints: firebase.firestore.FieldValue.increment(delta * basePerSong),
+              lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
+              lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+            };
+            if (isVip) {
+              payload.totalVipSongPoints = firebase.firestore.FieldValue.increment(delta * vipPerSong);
+            }
+            await statsRef.set(payload, { merge: true });
+          }
         } catch (e) {
           console.error("Error updating user played counter and points:", e);
         }
@@ -1067,6 +1016,7 @@
       (function hydrateVisibleUserPoints() {
         async function refreshVisibleUserPoints() {
           try {
+            if (typeof document !== 'undefined' && document.hidden) return;
             const candidate = String((typeof getCurrentSelectedUser === 'function' ? getCurrentSelectedUser() : getCurrentUser()) || getCurrentUser() || '').trim().replace(/^@/, '').toLowerCase();
             if (!candidate) return;
             const doc = await db.collection('userStats').doc(candidate).get();
@@ -3093,75 +3043,6 @@
       async function backfillToggleEventsForUser(usuario) {
         // Deshabilitado para proteger cuota diaria de Firestore (escaneaba toda la colección playedSongs y escribía systemEvents por usuario).
         return;
-        try {
-          const key = String(usuario || '').trim().replace(/^@/, '').toLowerCase();
-          const flag = `backfill_toggle_${key}`;
-          if (localStorage.getItem(flag) === 'done') return;
-          const snap = await db.collection('playedSongs').get();
-          snap.forEach(async (doc) => {
-            const dayId = String(doc.id || '');
-            const d = doc.data() || {};
-            const arr = Array.isArray(d.songs) ? d.songs : (Array.isArray(d.list) ? d.list : (Array.isArray(d.songIds) ? d.songIds : []));
-            const skippedArr = Array.isArray(d.skipped) ? d.skipped : [];
-            const skippedSet = new Set((skippedArr || []).map(x => String(x || '').toLowerCase().replace(/[^a-z0-9-]/g, '')));
-            for (let i = 0; i < arr.length; i++) {
-              const id = String(arr[i] || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
-              if (skippedSet.has(id)) continue;
-              if (id.startsWith(`${key}-`)) {
-                await registerToggleEvent({
-                  action: 'mark',
-                  usuario: key,
-                  cancion: '',
-                  artista: '',
-                  day: dayId,
-                  hora: '',
-                  songId: id
-                });
-                try {
-                  window.__userToggleSet = window.__userToggleSet || {};
-                  const set = window.__userToggleSet[key] || (window.__userToggleSet[key] = new Set());
-                  set.add(id);
-                } catch (_) { }
-              }
-            }
-          });
-          // Segunda pasada: backfill desde localStorage (solo por usuario)
-          try {
-            const localMap = JSON.parse(localStorage.getItem('playedSongs') || '{}');
-            const localSkippedMap = JSON.parse(localStorage.getItem('skippedSongs') || '{}');
-            const days = Object.keys(localMap || {});
-            for (let di = 0; di < days.length; di++) {
-              const dayId = String(days[di] || '').trim();
-              if (!dayId) continue;
-              const arr = Array.isArray(localMap[dayId]) ? localMap[dayId] : [];
-              const skippedArr = Array.isArray(localSkippedMap[dayId]) ? localSkippedMap[dayId] : [];
-              const skippedSet = new Set((skippedArr || []).map(x => String(x || '').toLowerCase().replace(/[^a-z0-9-]/g, '')));
-              for (let i = 0; i < arr.length; i++) {
-                const id = String(arr[i] || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
-                if (skippedSet.has(id)) continue;
-                if (!id.startsWith(`${key}-`)) continue;
-                await registerToggleEvent({
-                  action: 'mark',
-                  usuario: key,
-                  cancion: '',
-                  artista: '',
-                  day: dayId,
-                  hora: '',
-                  songId: id
-                });
-                try {
-                  window.__userToggleSet = window.__userToggleSet || {};
-                  const set = window.__userToggleSet[key] || (window.__userToggleSet[key] = new Set());
-                  set.add(id);
-                } catch (_) { }
-              }
-            }
-          } catch (_) { }
-          localStorage.setItem(flag, 'done');
-          try { await cleanToggleEventsForUser(key); } catch (_) { }
-          window.__toggleReady = window.__toggleReady || {};
-          window.__toggleReady[key] = true;
-        } catch (_) { }
       }
 
       async function cleanToggleEventsForUser(usuario) {
@@ -4229,6 +4110,13 @@
               // Actualizar interfaz visual y la banda de estadísticas
               updatePlayedSongsUI(day, firebaseSongs, firebaseSkipped);
               try { if (typeof window.refreshStatsTicker === 'function') window.refreshStatsTicker(); } catch (_) { }
+              try {
+                const nowLocal = new Date();
+                const todayKeyLocal = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+                if (day === todayKeyLocal && typeof window.__onTodayPlayedSongsChanged === 'function') {
+                  window.__onTodayPlayedSongsChanged();
+                }
+              } catch (_) { }
 
             } catch (error) {
               console.error('Error procesando actualización de canciones reproducidas:', error);
@@ -4415,33 +4303,6 @@
         if (typeof updateStatsTicker === 'function') {
           updateStatsTicker();
         }
-      }
-
-      function updateModernWidgetPure() {
-        const container = document.getElementById('react-modern-widget');
-        if (!container) return;
-        if (container.getAttribute('data-react-root') === 'true') return;
-        function fmt(x) { return x && x.length ? x : 'N/D'; }
-        const items = window.__allDayItems || window.__dayItems || []; // NUEVO: Usar items sin filtrar
-        if (Array.isArray(items) && items.length) {
-          const s = computeDayStatsFromItems(items);
-          const chips = [
-            { label: '🎵 Canción top', value: fmt(s.topSong) + ' (' + (s.topSongCount || 0) + ')' },
-            { label: '👤 Usuario top', value: fmt(s.topUser) },
-            { label: '🎤 Top 3 artistas', value: (Array.isArray(s.topArtists3) && s.topArtists3.length ? s.topArtists3.join(', ') : 'N/D') },
-            { label: '📅 Hoy', value: String(s.total || 0) }
-          ];
-          container.innerHTML = chips.map(c => `<div class="modern-chip"><span class="label">${c.label}</span><span class="value">${c.value}</span></div>`).join('');
-          return;
-        }
-        const g = window.__globalStats || { total: 0, topArtists3: [], topUsers3: [], topPoints3: [], topSong: '', topUser: '', topGenre: 'N/D', topLiker: 'N/D', topLikerCount: 0 };
-        const chips = [
-          { label: '🎵 Canción top', value: fmt(g.topSong) },
-          { label: '👤 Usuario top', value: fmt(g.topUser) },
-          { label: '🎤 Top 3 artistas', value: (Array.isArray(g.topArtists3) && g.topArtists3.length ? g.topArtists3.join(', ') : 'N/D') },
-          { label: '🧮 Total', value: String(g.total || 0) }
-        ];
-        container.innerHTML = chips.map(c => `<div class="modern-chip"><span class="label">${c.label}</span><span class="value">${c.value}</span></div>`).join('');
       }
 
       // Función para actualizar la interfaz visual de canciones reproducidas
@@ -5636,7 +5497,7 @@ function shouldShowStatsTicker() {
 
     function refreshStatsTicker() {
       updateStatsTicker();
-      try { if (typeof updateModernWidgetPure === 'function') updateModernWidgetPure(); } catch (_) { }
+      // Widget moderno desactivado (removido)
     }
     window.refreshStatsTicker = refreshStatsTicker;
 
@@ -6268,29 +6129,44 @@ function shouldShowStatsTicker() {
           const btn = document.getElementById('grant-comp-points-btn');
           if (btn) { btn.disabled = true; btn.textContent = 'Procesando...'; }
           try {
-            const norm = String(user).toLowerCase().replace(/^@/, '');
-            const docRef = db.collection('userStats').doc(norm);
+            await ensureEconomyAuthWeb();
+            const econDb = getEconomyDb();
+            const norm = (typeof normalizeUserKey === 'function' ? normalizeUserKey(user) : '') || String(user).trim().toLowerCase().replace(/^@/, '');
+            const docRef = econDb.collection('userStats').doc(norm);
 
-            // Usar FieldValue.increment para operación atómica eficiente
-            // totalManualAdjustment guarda la suma histórica de bonos/penalizaciones
-            await docRef.set({
-              totalPoints: firebase.firestore.FieldValue.increment(points),
-              totalManualAdjustment: firebase.firestore.FieldValue.increment(points),
-              lastManualAdjustment: {
-                amount: points,
-                reason: reason,
-                at: firebase.firestore.FieldValue.serverTimestamp(),
-                by: 'Admin'
-              },
-              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            }, { merge: true });
+            // Transacción atómica en la cartera compartida: evita caer en totalPoints < 0 (rechazado por firestore.rules)
+            let appliedDelta = points;
+            await econDb.runTransaction(async (tx) => {
+              const snap = await tx.get(docRef);
+              const currentPts = snap.exists ? Math.max(0, Math.floor(Number((snap.data() || {}).totalPoints || 0))) : 0;
+              const nextPts = Math.max(0, Math.floor(currentPts + points));
+              appliedDelta = nextPts - currentPts;
+              tx.set(docRef, {
+                totalPoints: nextPts,
+                totalManualAdjustment: firebase.firestore.FieldValue.increment(appliedDelta),
+                lastManualAdjustment: {
+                  amount: appliedDelta,
+                  requestedAmount: points,
+                  reason: reason,
+                  at: firebase.firestore.FieldValue.serverTimestamp(),
+                  by: 'Admin'
+                },
+                lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+              }, { merge: true });
+            });
+
+            if (window.__sessionBreakdownCache) {
+              delete window.__sessionBreakdownCache[norm];
+              delete window.__sessionBreakdownCache[String(user).trim().replace(/^@/, '').toLowerCase()];
+            }
 
             // REGISTRAR EVENTO DE SISTEMA PARA AUDITORÍA
             try {
               await db.collection('systemEvents').add({
                 type: 'manualAdjustment',
                 usuario: norm,
-                amount: points,
+                amount: appliedDelta,
                 reason: reason,
                 by: 'Admin',
                 ts: firebase.firestore.FieldValue.serverTimestamp()
@@ -6300,10 +6176,10 @@ function shouldShowStatsTicker() {
             // Mostrar modal de éxito personalizado
             showMessageModal({
               title: '✅ Puntos Otorgados',
-              message: `Se han otorgado ${points} puntos al usuario "${user}" exitosamente.\n\nEl cambio se reflejará inmediatamente.`
+              message: `Se han aplicado ${appliedDelta} puntos al usuario "${user}" (@${norm}) exitosamente.\n\nEl cambio se reflejará inmediatamente.`
             });
 
-            showSuccessNotification(`✅ Se otorgaron ${points} puntos a ${user}.`);
+            showSuccessNotification(`✅ Se aplicaron ${appliedDelta} puntos a ${user}.`);
 
             // Limpiar inputs
             if (select) select.value = '';
@@ -7744,9 +7620,11 @@ function shouldShowStatsTicker() {
               // NO RETURN: Permitir que el flujo siga
             }
 
-            // Verificar Firestore (fuente de verdad)
+            // Verificar Firestore (fuente de verdad en cartera compartida)
+            await ensureEconomyAuthWeb();
+            const econDb = getEconomyDb();
             const normUser = userKey;
-            const userDocRef = db.collection('userStats').doc(normUser);
+            const userDocRef = econDb.collection('userStats').doc(normUser);
             const doc = await userDocRef.get();
             let canClaim = true;
 
@@ -7798,7 +7676,9 @@ function shouldShowStatsTicker() {
                   } catch(e) { console.warn("Fallback to local time"); }
 
                   // 1. Re-verificar Cooldown de Usuario (Evitar exploit de pestaña abierta)
-                  const latestUserDoc = await db.collection('userStats').doc(normUser).get();
+                  await ensureEconomyAuthWeb();
+                  const econDb = getEconomyDb();
+                  const latestUserDoc = await econDb.collection('userStats').doc(normUser).get();
                   if (latestUserDoc.exists) {
                     const data = latestUserDoc.data();
                     if (data.lastCheckIn) {
@@ -7818,7 +7698,7 @@ function shouldShowStatsTicker() {
                     const dateStr = typeof window.getLocalDateKey === 'function' ? window.getLocalDateKey(now) : (now.getFullYear() + '-' + (now.getMonth() + 1).toString().padStart(2, '0') + '-' + now.getDate().toString().padStart(2, '0'));
                     const fingerHash = fingerprint.split('').reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a }, 0);
                     const deviceDocId = `${dateStr}_${Math.abs(fingerHash)}`;
-                    const deviceRef = db.collection('dailyCheckIns').doc(deviceDocId);
+                    const deviceRef = econDb.collection('dailyCheckIns').doc(deviceDocId);
 
                     const deviceDoc = await deviceRef.get();
                     if (deviceDoc.exists) {
@@ -7834,10 +7714,10 @@ function shouldShowStatsTicker() {
                   // Calcular puntos aleatorios (1-12)
                   const points = Math.floor(Math.random() * (POINTS_CONFIG.CHECKIN_MAX - POINTS_CONFIG.CHECKIN_MIN + 1)) + POINTS_CONFIG.CHECKIN_MIN;
 
-                  const batch = db.batch();
+                  const batch = econDb.batch();
 
                   // A. Actualizar Usuario
-                  const userRef = db.collection('userStats').doc(normUser);
+                  const userRef = econDb.collection('userStats').doc(normUser);
                   batch.set(userRef, {
                     totalCheckInPoints: firebase.firestore.FieldValue.increment(points),
                     lastCheckIn: firebase.firestore.FieldValue.serverTimestamp(),
@@ -7851,7 +7731,7 @@ function shouldShowStatsTicker() {
                     const dateStr = typeof window.getLocalDateKey === 'function' ? window.getLocalDateKey(now) : (now.getFullYear() + '-' + (now.getMonth() + 1).toString().padStart(2, '0') + '-' + now.getDate().toString().padStart(2, '0'));
                     const fingerHash = fingerprint.split('').reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a }, 0);
                     const deviceDocId = `${dateStr}_${Math.abs(fingerHash)}`;
-                    const deviceRef = db.collection('dailyCheckIns').doc(deviceDocId);
+                    const deviceRef = econDb.collection('dailyCheckIns').doc(deviceDocId);
 
                     batch.set(deviceRef, {
                       fingerprint: fingerprint,
@@ -9315,19 +9195,7 @@ function shouldShowStatsTicker() {
           }, { merge: true });
         }
 
-        // Sincronizar el campo de texto y el indicador de estado con Firestore
-        if (db) {
-          db.collection('system').doc('status').onSnapshot((doc) => {
-            const data = doc.exists ? (doc.data() || {}) : {};
-            const msg = String(data.maintenanceMessage || '').trim();
-            if (maintenanceMsgInput && !maintenanceMsgInput.matches(':focus')) {
-              maintenanceMsgInput.value = msg;
-            }
-            if (maintenanceBannerStatus) {
-              maintenanceBannerStatus.innerHTML = `Estado: <strong style="color:${msg ? '#ff6b35' : '#22c55e'}">${msg ? '🟠 ACTIVO' : '✅ Desactivado'}</strong>`;
-            }
-          }, () => {});
-        }
+        // La sincronización del input y estado del banner ya se realiza en el Listener Centralizado (system/status) arriba
 
         if (setMaintenanceMsgBtn) {
           setMaintenanceMsgBtn.addEventListener('click', async () => {
@@ -9418,28 +9286,6 @@ function shouldShowStatsTicker() {
         return;
       }
       window.analyzeNewUsersAutomatically = analyzeNewUsersAutomatically;
-
-
-
-      // Función para procesar nueva solicitud de canción
-      function processNewSongRequest() {
-        const streakDays = updateStreak();
-        let points = POINTS_CONFIG.SONG_REQUEST;
-
-        // Bonus por racha
-        if (streakDays > 1) {
-          points += POINTS_CONFIG.STREAK_MULTIPLIER * Math.min(streakDays - 1, 10);
-        }
-
-        // Bonus VIP
-        const vipUsers = JSON.parse(localStorage.getItem('vipUsers') || '[]');
-        if (vipUsers.includes(getCurrentUser())) {
-          points += POINTS_CONFIG.VIP_BONUS;
-        }
-
-        addPoints(points, 'Solicitud de canción');
-        checkAchievements();
-      }
 
       // Agregar estilos para notificaciones
       const notificationStyles = document.createElement('style');
@@ -9683,23 +9529,16 @@ function shouldShowStatsTicker() {
           // Usar la función de actualización forzada que es más robusta
           await forceUpdateAllUsers();
 
-          // Listener liviano: solo el día actual, no toda la colección playedSongs
-          if (window.db) {
-            const currentUser = getCurrentUser();
-            console.log(`📡 Configurando listener ligero para ${currentUser}`);
-            const now = new Date();
-            const yyyy = now.getFullYear();
-            const mm = String(now.getMonth() + 1).padStart(2, '0');
-            const dd = String(now.getDate()).padStart(2, '0');
-            const todayKey = `${yyyy}-${mm}-${dd}`;
-            db.collection('playedSongs').doc(todayKey).onSnapshot(async () => {
-              console.log('📡 Cambio detectado en playedSongs del día actual - Recalculando stats del usuario actual...');
-              await analyzeAndGrantPointsForUser(currentUser);
-              try {
-                await updateUserHeaderUI(currentUser);
-              } catch (e) { console.warn('Error actualizando header:', e); }
-            });
-          }
+          // Reutilizar el listener principal de playedSongs (sin abrir un segundo onSnapshot duplicado)
+          // y usar siempre el usuario actual dinámicamente
+          window.__onTodayPlayedSongsChanged = async () => {
+            const activeUser = getCurrentUser();
+            if (!activeUser) return;
+            await analyzeAndGrantPointsForUser(activeUser);
+            try {
+              await updateUserHeaderUI(activeUser);
+            } catch (e) { console.warn('Error actualizando header:', e); }
+          };
 
         } catch (error) {
           console.error('Error en inicialización automática:', error);
@@ -9860,11 +9699,30 @@ function shouldShowStatsTicker() {
           console.log(`💾 Datos guardados para ${targetUser}`);
 
           // PASO FINAL: Usar la lógica maestra de computeUserBreakdown para obtener el total exacto
-          // que incluye Manual Bonus, Top 1 Bonus, y Streak Bonus calculado correctamente.
-          // Esto asegura que el Top 3 Global coincida con la Transparencia.
+          // y acreditar de forma atómica (transacción) cualquier bono pendiente de logros, días activos, rachas, Top 1 o VIP histórico.
+          const currentUser = getCurrentUser();
+          const normCurrent = String(currentUser || '').trim().replace(/^@/, '').toLowerCase();
+          const normTarget = String(targetUser || '').trim().replace(/^@/, '').toLowerCase();
+          const isAdminMode = localStorage.getItem('isAdminMode') === 'true' || localStorage.getItem('isAdminAuthenticated') === 'true';
+          const isOwner = !isAdminMode && (normCurrent === normTarget);
+
           try {
             console.log(`🔄 Calculando total autorizado para ${targetUser} usando computeUserBreakdown...`);
-            const breakdown = await computeUserBreakdown(targetUser);
+            let breakdown = await computeUserBreakdown(targetUser, { force: true });
+
+            if (breakdown && (isOwner || isAdminMode) && typeof creditPendingWebBonuses === 'function') {
+              const creditRes = await creditPendingWebBonuses(targetUser, breakdown);
+              if (creditRes && creditRes.credited > 0) {
+                console.log(`🎉 [Bonos Web] +${creditRes.credited} pts acreditados a @${targetUser} (saldo real: ${creditRes.newTotal})`);
+                breakdown.cloudTotal = creditRes.newTotal;
+                breakdown.total = creditRes.newTotal;
+                breakdown.adjustment = Math.round(creditRes.newTotal - Number(breakdown.predictedNet || 0));
+                if (window.__sessionBreakdownCache) {
+                  delete window.__sessionBreakdownCache[normTarget];
+                  delete window.__sessionBreakdownCache[normalizeUserKey(targetUser)];
+                }
+              }
+            }
 
             if (breakdown && typeof breakdown.total === 'number') {
               console.log(`✅ Total autorizado obtenido: ${breakdown.total} (vs local: ${data.points})`);
@@ -9893,22 +9751,11 @@ function shouldShowStatsTicker() {
             console.error('Error calculando breakdown autorizado:', bdError);
           }
 
-          // Persistir en Firestore para ranking global
-          // FIX CRÍTICO: Solo el dueño (Owner) debe actualizar sus stats calculadas localmente en la nube.
-          // Si un Admin visualiza a otro usuario, su cálculo local puede estar incompleto (faltan canciones en cache).
-          // Permitir que el Admin sobrescriba la nube causaría regresiones de puntos.
-
-          const currentUser = getCurrentUser();
-          const normCurrent = String(currentUser || '').trim().replace(/^@/, '').toLowerCase();
-          const normTarget = String(targetUser || '').trim().replace(/^@/, '').toLowerCase();
-          const isAdminMode = localStorage.getItem('isAdminMode') === 'true' || localStorage.getItem('isAdminAuthenticated') === 'true';
-          const isOwner = !isAdminMode && (normCurrent === normTarget);
-
-          if (window.db && (isOwner || isAdminMode)) {
+          // Persistir metadatos de gamificación (level/achievements) en cartera compartida
+          if (getEconomyDb() && (isOwner || isAdminMode)) {
             const normUser = normalizeUserKey(targetUser);
-            // SEGURIDAD: El saldo real (totalPoints) es autoritativo en Firestore/Bot.
-            // Nunca sobrescribir totalPoints desde el cálculo local del navegador (evita inflación o regresiones).
-            db.collection('userStats').doc(normUser).set({
+            await ensureEconomyAuthWeb();
+            getEconomyDb().collection('userStats').doc(normUser).set({
               level: data.level,
               achievements: data.achievements,
               gamification: data,
@@ -10233,8 +10080,8 @@ function shouldShowStatsTicker() {
             if (tid) {
               tiktokId = tid.replace(/^@/, '').toLowerCase();
               fusedSet.add(tiktokId);
-              // Buscar compañeros de este tiktokId
-              const sharingSnap = await db.collection('userStats').where('tiktokId', '==', tiktokId).get();
+              // Buscar compañeros de este tiktokId en cartera compartida
+              const sharingSnap = await getEconomyDb().collection('userStats').where('tiktokId', '==', tiktokId).get();
               sharingSnap.forEach(doc => fusedSet.add(doc.id.toLowerCase()));
             }
           }
@@ -10790,7 +10637,7 @@ function shouldShowStatsTicker() {
         let checkInPoints = 0;
         let likesPoints = 0;
         let likesCount = 0;
-        let likesPerPoint = 1;
+        let likesPerPoint = 300;
         let giftPoints = 0;
         let totalCoinsDonated = 0;
         let ttsSpent = 0;
@@ -10840,6 +10687,7 @@ function shouldShowStatsTicker() {
 
             const lCount = Number(statsDoc.totalLikes || 0);
             const lPerPoint = Number(statsDoc.likesPerPoint || 300);
+            if (lPerPoint > 0) likesPerPoint = lPerPoint;
             let lPoints = Number(statsDoc.totalLikesPoints || 0);
             if (lCount > 0 && lPoints === 0) {
               lPoints = Math.floor(lCount / lPerPoint);
@@ -10973,7 +10821,7 @@ function shouldShowStatsTicker() {
         let rouletteRedemptions = [];
         let otherRedemptions = [];
         try {
-          const dbRef = window.db || db;
+          const dbRef = getEconomyDb();
           const userKeysSet = new Set(fusedIds.map(norm).filter(Boolean));
           seenStatsDocKeys.forEach(k => { if (k) userKeysSet.add(k); });
           fusedIds.forEach(fid => {
@@ -11112,7 +10960,7 @@ function shouldShowStatsTicker() {
             const isHigher = displayTotal >= Number(cloudTotal || 0);
             if ((diff > 0.1 || !cloudTotal) && isHigher) {
               const canonicalTarget = (typeof normalizeUserKey === 'function' ? normalizeUserKey(usuario) : norm(usuario)) || norm(usuario);
-              const docRef = db.collection('userStats').doc(canonicalTarget);
+              const docRef = getEconomyDb().collection('userStats').doc(canonicalTarget);
               await docRef.set({
                 totalPoints: displayTotal,
                 breakdown: {
@@ -11174,6 +11022,7 @@ function shouldShowStatsTicker() {
           cardHistory: cardHistory || [],
           cloudTotal: Math.max(0, Number(cloudTotal || 0)),
           earnedTotal: Math.max(0, Number(earnedTotal || 0)),
+          predictedNet: Number(predictedNet || 0),
           redemptionsSpent: Math.max(0, Number(redemptionsSpent || 0)),
           ttsSpent: Math.max(0, Number(ttsSpent || 0)),
           rouletteSpent: Math.max(0, Number(rouletteSpent || 0)),
@@ -12034,8 +11883,11 @@ function shouldShowStatsTicker() {
           // Ejecución inmediata
           syncStatsWithBreakdown();
           
-          // Intervalo de recarga (cada 45 segundos)
-          const intervalId = setInterval(syncStatsWithBreakdown, 45000);
+          // Intervalo de recarga (cada 45 segundos, solo si la pestaña está visible)
+          const intervalId = setInterval(() => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            syncStatsWithBreakdown();
+          }, 45000);
           window.__userSubs.solicitudes = () => clearInterval(intervalId);
         } catch (_) { }
 
@@ -12043,6 +11895,7 @@ function shouldShowStatsTicker() {
           // Polling para el rango global consolidado
           const pollAllSolicitudes = async () => {
             try {
+              if (typeof document !== 'undefined' && document.hidden) return;
               const doc = await db.collection('globalStats').doc('userTotals').get();
               if (doc.exists) {
                 const totals = (doc.data() || {}).totals || {};
@@ -12104,8 +11957,10 @@ function shouldShowStatsTicker() {
           } catch (_) { }
           const total = set.size;
           const ref = db.collection('playedSongs').doc('userTotals');
-          await ref.set({ lastUpdated: firebase.firestore.FieldValue.serverTimestamp(), totals: {} }, { merge: true });
-          const payload = {}; payload[`totals.${user}`] = total; await ref.set(payload, { merge: true });
+          await ref.set({
+            lastUpdated: firebase.firestore.FieldValue.serverTimestamp(),
+            totals: { [user]: total }
+          }, { merge: true });
           window.__userToggleSet = window.__userToggleSet || {}; window.__userToggleSet[user] = set;
           window.__toggleReady = window.__toggleReady || {}; window.__toggleReady[user] = true;
           try { setPlayedStat(total); } catch (_) { }
@@ -12313,19 +12168,110 @@ function shouldShowStatsTicker() {
         return Array.from(allUsers.values());
       }
 
+      // Acreditación atómica e incremental de bonos web (Logros, Bono Diario, Rachas, Top 1 y retroactivo VIP pendiente).
+      // Usa transacción de Firestore y un ledger `creditedBonuses` para:
+      // 1) Nunca acreditar dos veces los mismos bonos.
+      // 2) Nunca sobrescribir puntos concurrentes de likes, regalos, canciones o minijuegos.
+      // 3) No regalar puntos duplicados a cuentas antiguas cuyo totalPoints ya incluía bonos previos.
+      window.__creditBonusInFlight = window.__creditBonusInFlight || new Set();
+      async function creditPendingWebBonuses(username, breakdown) {
+        try {
+          const econDb = getEconomyDb();
+          if (!econDb || !username || !breakdown) return { credited: 0, newTotal: Number(breakdown?.total || 0) };
+          await ensureEconomyAuthWeb();
+          const canonicalKey = normalizeUserKey(username);
+          if (!canonicalKey) return { credited: 0, newTotal: Number(breakdown?.total || 0) };
+          if (window.__creditBonusInFlight.has(canonicalKey)) return { credited: 0, newTotal: Number(breakdown?.total || 0) };
+          window.__creditBonusInFlight.add(canonicalKey);
+
+          try {
+            const achPts = Math.max(0, Math.floor(Number(breakdown.achievements || 0)));
+            const dailyPts = Math.max(0, Math.floor(Number(breakdown.dailyBonus || 0)));
+            const streakPts = Math.max(0, Math.floor(Number(breakdown.streakBonus || 0)));
+            const top1Pts = Math.max(0, Math.floor(Number(breakdown.top1Bonus || 0)));
+            const vipPts = Math.max(0, Math.floor(Number(breakdown.vipBonus || 0)));
+            const predictedNet = Math.floor(Number(breakdown.predictedNet || 0));
+
+            const docRef = econDb.collection('userStats').doc(canonicalKey);
+            let credited = 0;
+            let finalTotal = Math.max(0, Math.floor(Number(breakdown.total || 0)));
+
+            await econDb.runTransaction(async (tx) => {
+              const snap = await tx.get(docRef);
+              const d = snap.exists ? (snap.data() || {}) : {};
+              const curTotal = snap.exists ? Math.max(0, Math.floor(Number(d.totalPoints || 0))) : 0;
+              const cb = (d.creditedBonuses && typeof d.creditedBonuses === 'object') ? d.creditedBonuses : null;
+
+              let delta = 0;
+              if (cb) {
+                const dAch = Math.max(0, achPts - Math.floor(Number(cb.achievements || 0)));
+                const dDaily = Math.max(0, dailyPts - Math.floor(Number(cb.dailyBonus || 0)));
+                const dStreak = Math.max(0, streakPts - Math.floor(Number(cb.streakBonus || 0)));
+                const dTop1 = Math.max(0, top1Pts - Math.floor(Number(cb.top1Bonus || 0)));
+                delta = dAch + dDaily + dStreak + dTop1;
+              } else {
+                // Primera migración de esta cuenta: acreditar únicamente el déficit real respecto a predictedNet,
+                // acotado al total de bonos web (VIP + logros + diario + racha + top1) para no inflar cuentas ya pagadas.
+                const missing = Math.max(0, predictedNet - curTotal);
+                const maxWebBonuses = vipPts + achPts + dailyPts + streakPts + top1Pts;
+                delta = Math.min(missing, maxWebBonuses);
+              }
+
+              finalTotal = Math.max(0, curTotal + delta);
+              credited = delta;
+
+              const nextLedger = {
+                achievements: cb ? Math.max(achPts, Math.floor(Number(cb.achievements || 0))) : achPts,
+                dailyBonus: cb ? Math.max(dailyPts, Math.floor(Number(cb.dailyBonus || 0))) : dailyPts,
+                streakBonus: cb ? Math.max(streakPts, Math.floor(Number(cb.streakBonus || 0))) : streakPts,
+                top1Bonus: cb ? Math.max(top1Pts, Math.floor(Number(cb.top1Bonus || 0))) : top1Pts,
+                vipBonusBaseline: cb ? Math.max(vipPts, Math.floor(Number(cb.vipBonusBaseline || 0))) : vipPts,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+              };
+
+              if (delta > 0 || (!cb && (achPts + dailyPts + streakPts + top1Pts + vipPts) > 0)) {
+                const payload = {
+                  creditedBonuses: nextLedger,
+                  lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+                };
+                if (delta > 0) {
+                  payload.totalPoints = finalTotal;
+                  payload.lastEconomyActivityAt = firebase.firestore.FieldValue.serverTimestamp();
+                }
+                tx.set(docRef, payload, { merge: true });
+              }
+            });
+
+            return { credited, newTotal: finalTotal };
+          } finally {
+            window.__creditBonusInFlight.delete(canonicalKey);
+          }
+        } catch (err) {
+          console.warn('⚠️ [creditPendingWebBonuses] No se pudieron acreditar bonos pendientes:', err && err.message ? err.message : err);
+          return { credited: 0, newTotal: Number(breakdown?.total || 0) };
+        }
+      }
+
       async function persistAdminRebuildForUser(username, breakdown) {
+        await ensureEconomyAuthWeb();
+        const econDb = getEconomyDb();
         const normUser = normalizeUserKey(username);
+        // Primero acreditar de forma atómica los bonos pendientes (VIP histórico, logros, diario, rachas, Top 1)
+        const creditRes = await creditPendingWebBonuses(username, breakdown);
+        const authoritativeTotal = Math.max(0, Number(creditRes?.newTotal ?? breakdown.total ?? 0));
+        breakdown.total = authoritativeTotal;
+        breakdown.cloudTotal = authoritativeTotal;
+
         const data = getGamificationDataForUser(username) || {};
-        data.points = Math.max(0, Number(breakdown.total || 0));
+        data.points = authoritativeTotal;
         data.xp = data.points;
         data.level = calculateLevel(data.points);
         data.autoProcessed = true;
         saveGamificationDataForUser(data, username);
 
-        await db.collection('userStats').doc(normUser).set({
+        // Guardar metadatos y desglose SIN pisar totalPoints (ya actualizado atómicamente en la transacción)
+        await econDb.collection('userStats').doc(normUser).set({
           displayName: username,
-          totalPoints: data.points,
-          totalManualAdjustment: Number(breakdown.manualBonus || 0),
           level: data.level,
           achievements: Array.isArray(data.achievements) ? data.achievements : [],
           gamification: data,
@@ -13043,7 +12989,7 @@ function shouldShowStatsTicker() {
 
       async function fetchIndividualUserStatsDoc(fid) {
         try {
-          const dbRef = window.db || db;
+          const dbRef = getEconomyDb();
           if (!dbRef) return null;
           const keys = [];
           const a = normalizeUserKey(fid);
@@ -13077,7 +13023,7 @@ function shouldShowStatsTicker() {
 
       async function fetchBestUserStatsDoc(username) {
         try {
-          const dbRef = window.db || db;
+          const dbRef = getEconomyDb();
           if (!dbRef) return null;
           const keys = getUserStatsDocKeys(username);
           if (!keys.length) return null;
@@ -13182,7 +13128,7 @@ function shouldShowStatsTicker() {
           window._userStatsPointsUnsubs = [];
         } catch (_) { }
         try {
-          const dbRef = window.db || db;
+          const dbRef = getEconomyDb();
           if (!dbRef || !username) return;
           const keys = getUserStatsDocKeys(username);
           const latest = {};
@@ -13257,86 +13203,6 @@ function shouldShowStatsTicker() {
           });
         } catch (_) { }
       }
-
-      // Función de prueba para verificar y otorgar todos los logros de insignias
-      window.testBadgeAchievements = function (username) {
-        console.log(`🧪 PRUEBA MANUAL: Verificando logros de insignias para ${username}`);
-
-        try {
-          // Obtener datos del usuario
-          let userData = getGamificationDataForUser(username);
-          console.log(`📊 Datos actuales:`, userData);
-
-          if (!userData.achievements) userData.achievements = [];
-
-          // Verificar todas las insignias desde la gestión de insignias (Firebase)
-          const isVipFromSet = (typeof vipSet !== 'undefined' && vipSet.has(username));
-          const isZ0VipFromSet = (typeof z0VipSet !== 'undefined' && z0VipSet.has(username));
-          const isDonadorFromSet = (typeof donadorSet !== 'undefined' && donadorSet.has(username));
-
-          console.log(`🔍 Estado de insignias desde gestión:`);
-          console.log(`  - VIP (vipSet de Firebase): ${isVipFromSet}`);
-          console.log(`  - Z0-VIP (z0VipSet de Firebase): ${isZ0VipFromSet}`);
-          console.log(`  - Donador (donadorSet de Firebase): ${isDonadorFromSet}`);
-          console.log(`  - vipSet disponible: ${typeof vipSet !== 'undefined'}`);
-          console.log(`  - z0VipSet disponible: ${typeof z0VipSet !== 'undefined'}`);
-          console.log(`  - donadorSet disponible: ${typeof donadorSet !== 'undefined'}`);
-
-          const isVip = isVipFromSet;
-          const isZ0Vip = isZ0VipFromSet;
-          const isDonador = isDonadorFromSet;
-
-          let pointsAwarded = 0;
-          let achievementsGranted = [];
-
-          // Verificar y otorgar logro VIP
-          if (isVip && !userData.achievements.includes('vip_member')) {
-            console.log(`🎉 OTORGANDO logro VIP...`);
-            userData.achievements.push('vip_member');
-            pointsAwarded += 200;
-            achievementsGranted.push('Miembro VIP (+200 pts)');
-          }
-
-          // Verificar y otorgar logro Z0-VIP
-          if (isZ0Vip && !userData.achievements.includes('z0_vip_member')) {
-            console.log(`🎉 OTORGANDO logro Z0-VIP...`);
-            userData.achievements.push('z0_vip_member');
-            pointsAwarded += 300;
-            achievementsGranted.push('Z0-VIP Exclusivo (+300 pts)');
-          }
-
-          // Verificar y otorgar logro Donador
-          if (isDonador && !userData.achievements.includes('donador_member')) {
-            console.log(`🎉 OTORGANDO logro Donador...`);
-            userData.achievements.push('donador_member');
-            pointsAwarded += 250;
-            achievementsGranted.push('Donador Generoso (+250 pts)');
-          }
-
-          // Aplicar cambios si hay logros nuevos
-          if (pointsAwarded > 0) {
-            userData.points = (userData.points || 0) + pointsAwarded;
-            userData.xp = (userData.xp || 0) + pointsAwarded;
-            userData.level = calculateLevel(userData.xp);
-
-            saveGamificationDataForUser(userData, username);
-
-            console.log(`✅ ÉXITO: Logros otorgados a ${username}:`, achievementsGranted);
-            console.log(`💰 Puntos totales: ${userData.points} (+${pointsAwarded})`);
-            console.log(`⭐ Nivel: ${userData.level}`);
-
-            return true;
-          } else {
-            console.log(`ℹ️ INFO: ${username} ya tiene todos los logros de insignias disponibles`);
-            console.log(`🏆 Logros actuales:`, userData.achievements);
-            return false;
-          }
-
-        } catch (error) {
-          console.error('❌ ERROR en prueba:', error);
-          return false;
-        }
-      };
 
       // Función simple para otorgar logros de insignias
       window.grantBadgeAchievement = function (username) {
@@ -13849,7 +13715,7 @@ function shouldShowStatsTicker() {
         try {
           console.log(`☁️ Sincronizando gamificación para ${username}...`);
           const normUser = normalizeUserKey(username);
-          const docRef = db.collection('userStats').doc(normUser);
+          const docRef = getEconomyDb().collection('userStats').doc(normUser);
           const best = await fetchBestUserStatsDoc(username);
 
           const localData = getGamificationDataForUser(username);
@@ -15019,7 +14885,7 @@ function shouldShowStatsTicker() {
             const acceptedCount = freshBreakdown.redemptions.filter(r => isAcceptedStatus(String(r.status || '').toLowerCase())).length;
             if (acceptedEl) acceptedEl.textContent = String(acceptedCount);
           } else {
-            const dbRef = window.db || db;
+            const dbRef = getEconomyDb();
             const tUser = String(targetUser || '').trim();
             if (tUser && dbRef) {
               const seenIds = new Set();
@@ -15041,9 +14907,9 @@ function shouldShowStatsTicker() {
           }
         } catch (e) { console.error('Error counting redemptions:', e); }
 
-        // --- LIKES TOTALES, DE SESIÓN Y BARRA DE PROGRESO (deduplicado por docKey real) ---
+        // --- LIKES TOTALES, DE SESIÓN Y BARRA DE PROGRESO (deduplicado por docKey real en cartera compartida) ---
         try {
-          const dbRef = window.db || db;
+          const dbRef = getEconomyDb();
           const tUser = String(targetUser || '').trim();
           if (tUser) {
             let likesCount = 0;
@@ -16125,9 +15991,8 @@ function shouldShowStatsTicker() {
       // Función para cargar y renderizar solicitudes de recompensas
       async function loadRewardRequests() {
         try {
-          // const allRequests = JSON.parse(localStorage.getItem('pendingRewardRequests') || '[]');
-          // Cargar desde Firestore
-          const snapshot = await db.collection('rewardRequests').get();
+          // Cargar desde Firestore (cartera compartida)
+          const snapshot = await getEconomyDb().collection('rewardRequests').get();
           const allRequests = [];
           snapshot.forEach(doc => {
             allRequests.push({ id: doc.id, ...doc.data() });
@@ -16252,8 +16117,7 @@ function shouldShowStatsTicker() {
       // Función para poblar filtro de usuarios
       async function populateAdminUserFilter() {
         try {
-          // const allRequests = JSON.parse(localStorage.getItem('pendingRewardRequests') || '[]');
-          const snapshot = await db.collection('rewardRequests').get();
+          const snapshot = await getEconomyDb().collection('rewardRequests').get();
           const allRequests = [];
           snapshot.forEach(doc => allRequests.push(doc.data()));
 
@@ -16281,7 +16145,7 @@ function shouldShowStatsTicker() {
 
           if (!confirmed) return;
 
-          const requestRef = db.collection('rewardRequests').doc(requestId);
+          const requestRef = getEconomyDb().collection('rewardRequests').doc(requestId);
           const doc = await requestRef.get();
 
           if (!doc.exists) {
@@ -16395,42 +16259,51 @@ function shouldShowStatsTicker() {
             return;
           }
 
-          const requestRef = db.collection('rewardRequests').doc(requestId);
-          const doc = await requestRef.get();
+          await ensureEconomyAuthWeb();
+          const econDb = getEconomyDb();
+          const requestRef = econDb.collection('rewardRequests').doc(requestId);
+          let refundedUserLabel = '';
+          let refundedCost = 0;
+          let canonicalKey = '';
 
-          if (!doc.exists) {
-            showErrorNotification('Solicitud no encontrada en base de datos');
-            return;
-          }
-
-          const request = doc.data();
-
-          // Usar batch para actualizar solicitud y devolver puntos atómicamente
-          const batch = db.batch();
-          const normUser = String(request.userId).toLowerCase().replace(/^@/, '');
-          const userStatsRef = db.collection('userStats').doc(normUser);
-
-          // Devolver puntos al usuario en Firestore
-          batch.set(userStatsRef, {
-            totalPoints: firebase.firestore.FieldValue.increment(request.cost),
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-          }, { merge: true });
-
-          // Actualizar estado de la solicitud en Firestore
-          batch.update(requestRef, {
-            status: 'rejected',
-            processedAt: new Date().toISOString()
+          await econDb.runTransaction(async (tx) => {
+            const reqDoc = await tx.get(requestRef);
+            if (!reqDoc.exists) {
+              throw new Error('Solicitud no encontrada en base de datos');
+            }
+            const request = reqDoc.data() || {};
+            if (request.status === 'rejected') {
+              throw new Error('Esta solicitud ya fue rechazada anteriormente (evitado doble reembolso).');
+            }
+            refundedCost = Math.max(0, Math.floor(Number(request.cost || 0)));
+            refundedUserLabel = String(request.userId || request.userKey || '');
+            const rawTarget = request.userKey || request.tiktokId || request.userId || '';
+            canonicalKey = (typeof normalizeUserKey === 'function' ? normalizeUserKey(rawTarget) : '') || String(rawTarget).trim().toLowerCase().replace(/^@/, '');
+            if (!canonicalKey) {
+              throw new Error('No se pudo identificar la cuenta del usuario para reembolsar.');
+            }
+            const userStatsRef = econDb.collection('userStats').doc(canonicalKey);
+            if (refundedCost > 0) {
+              tx.set(userStatsRef, {
+                totalPoints: firebase.firestore.FieldValue.increment(refundedCost),
+                lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+              }, { merge: true });
+            }
+            tx.update(requestRef, {
+              status: 'rejected',
+              processedAt: new Date().toISOString()
+            });
           });
-
-          await batch.commit();
 
           // Invalidar caché en memoria del usuario
           if (window.__sessionBreakdownCache) {
-            const uKey = String(request.userId || '').trim().replace(/^@/, '').toLowerCase();
-            delete window.__sessionBreakdownCache[uKey];
+            if (canonicalKey) delete window.__sessionBreakdownCache[canonicalKey];
+            const uKey = String(refundedUserLabel || '').trim().replace(/^@/, '').toLowerCase();
+            if (uKey) delete window.__sessionBreakdownCache[uKey];
           }
 
-          showSuccessNotification(`Solicitud rechazada. Se devolvieron ${request.cost} puntos a ${request.userId}.`);
+          showSuccessNotification(`Solicitud rechazada. Se devolvieron ${refundedCost} puntos a ${refundedUserLabel} (@${canonicalKey}).`);
 
           // Recargar lista
           await loadRewardRequests();
@@ -16454,51 +16327,74 @@ function shouldShowStatsTicker() {
 
           if (!confirmed) return;
 
-          const requestRef = db.collection('rewardRequests').doc(requestId);
-          const doc = await requestRef.get();
+          await ensureEconomyAuthWeb();
+          const econDb = getEconomyDb();
+          const requestRef = econDb.collection('rewardRequests').doc(requestId);
+          const preDoc = await requestRef.get();
 
-          if (!doc.exists) {
+          if (!preDoc.exists) {
             showErrorNotification('Solicitud no encontrada');
             return;
           }
 
-          const request = doc.data();
-          const cost = Number(request.cost || 0);
+          const preRequest = preDoc.data() || {};
+          if (preRequest.status !== 'rejected') {
+            showErrorNotification('Esta solicitud ya está activa o aprobada (evitado doble cobro).');
+            return;
+          }
+          const cost = Math.max(0, Math.floor(Number(preRequest.cost || 0)));
 
-          // Verificar si el usuario tiene puntos suficientes para volver a pagar
-          const normUser = String(request.userId).toLowerCase().replace(/^@/, '');
-          const userStatsRef = db.collection('userStats').doc(normUser);
-          const userDoc = await userStatsRef.get();
-          const currentPoints = userDoc.exists ? (userDoc.data().totalPoints || 0) : 0;
+          // Resolver cuenta canónica real del usuario
+          const rawTarget = preRequest.userKey || preRequest.tiktokId || preRequest.userId || '';
+          const normUser = (typeof normalizeUserKey === 'function' ? normalizeUserKey(rawTarget) : '') || String(rawTarget).trim().toLowerCase().replace(/^@/, '');
+          const userStatsRef = econDb.collection('userStats').doc(normUser);
+          const preUserDoc = await userStatsRef.get();
+          const prePoints = preUserDoc.exists ? Math.max(0, Math.floor(Number((preUserDoc.data() || {}).totalPoints || 0))) : 0;
 
-          if (currentPoints < cost) {
+          let allowClampToZero = false;
+          if (prePoints < cost) {
             const force = await showConfirmation({
               icon: '⚠️',
               title: 'Puntos Insuficientes',
-              message: `El usuario tiene ${currentPoints} puntos y el costo es ${cost}. ¿Quieres forzar el cobro (quedará en negativo)?`,
-              confirmText: 'Forzar',
+              message: `El usuario (@${normUser}) tiene ${prePoints} puntos y el costo es ${cost}. ¿Quieres forzar la reactivación (su saldo quedará en 0 pts)?`,
+              confirmText: 'Forzar (dejar en 0)',
               cancelText: 'Cancelar'
             });
             if (!force) return;
+            allowClampToZero = true;
           }
 
-          const batch = db.batch();
-
-          // Cobrar puntos nuevamente
-          batch.set(userStatsRef, {
-            totalPoints: firebase.firestore.FieldValue.increment(-cost),
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-          }, { merge: true });
-
-          // Cambiar estado a approved
-          batch.update(requestRef, {
-            status: 'approved',
-            processedAt: new Date().toISOString()
+          let chargedAmount = 0;
+          await econDb.runTransaction(async (tx) => {
+            const reqDoc = await tx.get(requestRef);
+            if (!reqDoc.exists) throw new Error('Solicitud no encontrada');
+            const req = reqDoc.data() || {};
+            if (req.status !== 'rejected') {
+              throw new Error('La solicitud ya no está rechazada (evitado doble cobro).');
+            }
+            const uDoc = await tx.get(userStatsRef);
+            const curPts = uDoc.exists ? Math.max(0, Math.floor(Number((uDoc.data() || {}).totalPoints || 0))) : 0;
+            if (curPts < cost && !allowClampToZero) {
+              throw new Error(`Saldo insuficiente (${curPts} < ${cost}).`);
+            }
+            const nextPts = Math.max(0, curPts - cost);
+            chargedAmount = curPts - nextPts;
+            tx.set(userStatsRef, {
+              totalPoints: nextPts,
+              lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            }, { merge: true });
+            tx.update(requestRef, {
+              status: 'approved',
+              processedAt: new Date().toISOString()
+            });
           });
 
-          await batch.commit();
+          if (window.__sessionBreakdownCache) {
+            delete window.__sessionBreakdownCache[normUser];
+          }
 
-          showSuccessNotification(`Solicitud reactivada. Se cobraron ${cost} puntos a ${request.userId}.`);
+          showSuccessNotification(`Solicitud reactivada. Se cobraron ${chargedAmount} puntos a ${preRequest.userId} (@${normUser}).`);
           await loadRewardRequests(); // Recargar lista
 
         } catch (error) {
@@ -16511,8 +16407,8 @@ function shouldShowStatsTicker() {
       function checkAdminNotifications() {
         if (!window.db) return;
 
-        // Escuchar cambios en tiempo real solo para solicitudes pendientes
-        db.collection('rewardRequests')
+        // Escuchar cambios en tiempo real solo para solicitudes pendientes (cartera compartida)
+        getEconomyDb().collection('rewardRequests')
           .where('status', '==', 'pending')
           .onSnapshot(snapshot => {
             const count = snapshot.size;
@@ -17134,12 +17030,12 @@ function shouldShowStatsTicker() {
         if (!keyList.length) return 0;
         const seenDocs = new Map();
         try {
-          const snap = await window.db.collection('rewardRequests').where('userKey', 'in', keyList).get();
+          const snap = await getEconomyDb().collection('rewardRequests').where('userKey', 'in', keyList).get();
           snap.forEach(doc => seenDocs.set(doc.id, doc.data() || {}));
         } catch (_) { }
         for (const tid of tiktokIds) {
           try {
-            const snapTid = await window.db.collection('rewardRequests').where('tiktokId', '==', tid).get();
+            const snapTid = await getEconomyDb().collection('rewardRequests').where('tiktokId', '==', tid).get();
             snapTid.forEach(doc => seenDocs.set(doc.id, doc.data() || {}));
           } catch (_) { }
         }
@@ -17191,7 +17087,9 @@ function shouldShowStatsTicker() {
         let shouldReenableBtn = true;
 
         try {
-          if (!window.db) {
+          await ensureEconomyAuthWeb();
+          const econDb = getEconomyDb();
+          if (!econDb) {
             throw new Error('No hay conexión con la base de datos.');
           }
 
@@ -17200,7 +17098,7 @@ function shouldShowStatsTicker() {
             throw new Error('Nombre de usuario no válido.');
           }
 
-          const userDocRef = window.db.collection('userStats').doc(normUser);
+          const userDocRef = econDb.collection('userStats').doc(normUser);
 
           // Obtener documento consolidado de usuario para asegurar consistencia entre alias/mayúsculas
           const bestStats = await fetchBestUserStatsDoc(username);
@@ -17450,8 +17348,8 @@ function shouldShowStatsTicker() {
             return;
           }
 
-          // Crear solicitud de recompensa en Firestore (auto-aprobada para espacios en la ruleta)
-          const requestRef = window.db.collection('rewardRequests').doc();
+          // Crear solicitud de recompensa en Firestore (cartera compartida, transacción atómica)
+          const requestRef = econDb.collection('rewardRequests').doc();
           const requestId = requestRef.id;
 
           const rewardRequest = {
@@ -17467,78 +17365,115 @@ function shouldShowStatsTicker() {
             ...extraFields
           };
 
-          const newTotalPoints = Math.max(0, currentPoints - cost);
+          const canonicalTargetKey = (bestStats && bestStats.key && normalizeUserKey(bestStats.key) === normUser)
+            ? bestStats.key
+            : normUser;
+          const canonicalUserRef = econDb.collection('userStats').doc(canonicalTargetKey);
 
-          // Usar batch para actualizar solicitud y restar puntos atómicamente en TODAS las cuentas vinculadas
-          const batch = window.db.batch();
+          const secondaryKeys = new Set();
+          if (bestStats && bestStats.key && bestStats.key !== canonicalTargetKey) {
+            secondaryKeys.add(bestStats.key);
+          }
+          try {
+            if (typeof resolveAllFusedUserIds === 'function') {
+              resolveAllFusedUserIds(username).forEach(fid => {
+                const nk = normalizeUserKey(fid);
+                if (nk && nk !== canonicalTargetKey) secondaryKeys.add(nk);
+              });
+            }
+          } catch (_) { }
 
-          // 1. Crear solicitud
-          batch.set(requestRef, rewardRequest);
-
-          // 2. Restar puntos al usuario Y ACTUALIZAR COOLDOWN en todos sus alias fusionados
           const updatedLastRedeemed = { ...(userLastRedeemed || {}) };
           updatedLastRedeemed[rewardId] = new Date().toISOString();
           const liveSessionId = window.currentLiveSessionId || new Date().toISOString().slice(0, 10);
           const updatedLastRedeemedSession = { ...(userLastRedeemedSession || {}) };
           updatedLastRedeemedSession[rewardId] = liveSessionId;
 
-          const updatePayload = {
-            totalPoints: newTotalPoints,
-            lastRedeemedAt: updatedLastRedeemed,
-            lastRedeemedSessionId: updatedLastRedeemedSession,
-            lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-          };
-          if (isVaultReward && extraFields.pointsProtectedUntil) {
-            updatePayload.pointsProtectedUntil = extraFields.pointsProtectedUntil;
-            updatePayload.seasonShieldId = extraFields.seasonShieldId || '2027';
-          }
+          let newTotalPoints = Math.max(0, currentPoints - cost);
 
-          const targetKeys = new Set([normUser]);
-          if (bestStats && bestStats.key) targetKeys.add(normalizeUserKey(bestStats.key));
-          try {
-            if (typeof resolveAllFusedUserIds === 'function') {
-              resolveAllFusedUserIds(username).forEach(fid => {
-                const nk = normalizeUserKey(fid);
-                if (nk) targetKeys.add(nk);
-              });
+          // Transacción atómica: lee el saldo real EN EL MOMENTO EXACTO del cobro
+          // (no borra likes/regalos/canciones que hayan entrado mientras confirmaba y jamás crea docs fantasma)
+          await econDb.runTransaction(async (tx) => {
+            const canonicalSnap = await tx.get(canonicalUserRef);
+            const liveData = canonicalSnap.exists ? (canonicalSnap.data() || {}) : {};
+            const livePoints = canonicalSnap.exists
+              ? Math.max(0, Math.floor(Number(liveData.totalPoints || 0)))
+              : currentPoints;
+
+            if (livePoints < cost) {
+              throw new Error(`No tienes suficientes puntos para esta recompensa. Tienes ${livePoints} y cuesta ${cost}.`);
             }
-          } catch (_) { }
+            newTotalPoints = Math.max(0, livePoints - cost);
 
-          targetKeys.forEach((tk) => {
-            if (!tk) return;
-            batch.set(window.db.collection('userStats').doc(tk), updatePayload, { merge: true });
+            // Verificar solo documentos secundarios QUE YA EXISTEN (nunca crear documentos fantasma)
+            const existingSecondaryRefs = [];
+            for (const sk of secondaryKeys) {
+              const sRef = econDb.collection('userStats').doc(sk);
+              const sSnap = await tx.get(sRef);
+              if (sSnap.exists) existingSecondaryRefs.push(sRef);
+            }
+
+            const canonicalPayload = {
+              totalPoints: newTotalPoints,
+              lastRedeemedAt: { ...(liveData.lastRedeemedAt || {}), ...updatedLastRedeemed },
+              lastRedeemedSessionId: { ...(liveData.lastRedeemedSessionId || {}), ...updatedLastRedeemedSession },
+              lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
+              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            };
+            if (isVaultReward && extraFields.pointsProtectedUntil) {
+              canonicalPayload.pointsProtectedUntil = extraFields.pointsProtectedUntil;
+              canonicalPayload.seasonShieldId = extraFields.seasonShieldId || '2027';
+            }
+
+            tx.set(requestRef, rewardRequest);
+            tx.set(canonicalUserRef, canonicalPayload, { merge: true });
+
+            // Si existía un documento secundario previo, reflejar saldo con marca de espejo para que mergeTwoUsers nunca duplique
+            existingSecondaryRefs.forEach((sRef) => {
+              tx.set(sRef, {
+                totalPoints: newTotalPoints,
+                _pointsMirroredFrom: canonicalTargetKey,
+                lastRedeemedAt: canonicalPayload.lastRedeemedAt,
+                lastRedeemedSessionId: canonicalPayload.lastRedeemedSessionId,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+              }, { merge: true });
+            });
           });
 
-          // 3. Crear alerta de notificación para streaming en vivo / overlays
-          const notificationRef = window.db.collection('notifications').doc();
-          const notificationData = {
-            type: 'reward',
-            subtype: isRouletteReward ? 'roulette_ticket' : (isVaultReward ? 'points_vault' : 'general'),
-            rewardId: rewardId,
-            cost: cost,
-            spinsAdded: isRouletteReward ? (extraFields.rouletteSpinsTotal || 1) : 0,
-            ticketNumber: isRouletteReward ? (extraFields.ticketNumber || 1) : 0,
-            maxTickets: isRouletteReward ? MAX_ROULETTE_TICKETS : 0,
-            roundId: isRouletteReward ? (extraFields.rouletteRoundId || '') : '',
-            user: username,
-            uniqueId: normUser,
-            profilePic: profilePic || '',
-            message: isRouletteReward
-              ? `🎡 ¡Compró ${extraFields.rouletteSpinsTotal === 1 ? '1 espacio' : `${extraFields.rouletteSpinsTotal} espacios`} en esta ruleta (${extraFields.ticketNumber}/${MAX_ROULETTE_TICKETS})! (-${cost} pts)`
-              : (isVaultReward
-                ? `🛡️ ¡Activó su Bóveda de Protección de Puntos por ${extraFields.vaultDurationDays || 180} días! (-${cost} pts)`
-                : `¡Canjeó ${reward.name}! 🎁`),
-            timestamp: firebase.firestore.FieldValue.serverTimestamp()
-          };
-          batch.set(notificationRef, notificationData);
+          // Si estamos en modo Game Z (econDb !== db), espejar ticket de ruleta en el proyecto local del overlay
+          if (econDb !== window.db && window.db && isRouletteReward) {
+            window.db.collection('rewardRequests').doc(requestId).set(rewardRequest, { merge: true }).catch(() => {});
+          }
 
-          await batch.commit();
-          console.log('✅ Solicitud guardada y puntos descontados');
+          // Crear alerta de notificación para streaming en vivo / overlays (en la BD del perfil activo)
+          if (window.db) {
+            const notificationData = {
+              type: 'reward',
+              subtype: isRouletteReward ? 'roulette_ticket' : (isVaultReward ? 'points_vault' : 'general'),
+              rewardId: rewardId,
+              cost: cost,
+              spinsAdded: isRouletteReward ? (extraFields.rouletteSpinsTotal || 1) : 0,
+              ticketNumber: isRouletteReward ? (extraFields.ticketNumber || 1) : 0,
+              maxTickets: isRouletteReward ? MAX_ROULETTE_TICKETS : 0,
+              roundId: isRouletteReward ? (extraFields.rouletteRoundId || '') : '',
+              user: username,
+              uniqueId: normUser,
+              profilePic: profilePic || '',
+              message: isRouletteReward
+                ? `🎡 ¡Compró ${extraFields.rouletteSpinsTotal === 1 ? '1 espacio' : `${extraFields.rouletteSpinsTotal} espacios`} en esta ruleta (${extraFields.ticketNumber}/${MAX_ROULETTE_TICKETS})! (-${cost} pts)`
+                : (isVaultReward
+                  ? `🛡️ ¡Activó su Bóveda de Protección de Puntos por ${extraFields.vaultDurationDays || 180} días! (-${cost} pts)`
+                  : `¡Canjeó ${reward.name}! 🎁`),
+              timestamp: firebase.firestore.FieldValue.serverTimestamp()
+            };
+            window.db.collection('notifications').add(notificationData).catch(() => {});
+          }
+          console.log('✅ Solicitud guardada y puntos descontados atómicamente');
 
           // Invalidar caché en memoria del usuario y todos sus alias
           if (window.__sessionBreakdownCache) {
-            targetKeys.forEach((tk) => { delete window.__sessionBreakdownCache[tk]; });
+            delete window.__sessionBreakdownCache[canonicalTargetKey];
+            secondaryKeys.forEach((tk) => { delete window.__sessionBreakdownCache[tk]; });
             delete window.__sessionBreakdownCache[String(username).trim().replace(/^@/, '').toLowerCase()];
           }
 
@@ -18285,14 +18220,23 @@ function shouldShowStatsTicker() {
         let html = '<table style="width:100%; font-size:12px; border-collapse: collapse;">';
         html += '<thead><tr style="text-align:left; color:#aaa; border-bottom:1px solid #444;"><th>Alias (TikTok/Otro)</th><th>Usuario Principal</th><th>Acción</th></tr></thead><tbody>';
 
+        const escAliasHtml = (s) => String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+
         aliases.forEach(alias => {
           const real = combinedMap[alias];
+          const safeAlias = escAliasHtml(alias);
+          const safeReal = escAliasHtml(real);
           html += `
                 <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
-                  <td style="padding: 8px; color: #facc15;">@${alias}</td>
-                  <td style="padding: 8px; font-weight: bold;">${real}</td>
+                  <td style="padding: 8px; color: #facc15;">@${safeAlias}</td>
+                  <td style="padding: 8px; font-weight: bold;">${safeReal}</td>
                   <td style="padding: 8px;">
-                    <button onclick="deleteAdminAlias('${alias}')" style="background:none; border:none; cursor:pointer; font-size:14px;" title="Desvincular">🗑️</button>
+                    <button type="button" class="delete-alias-btn" data-alias="${safeAlias}" style="background:none; border:none; cursor:pointer; font-size:14px;" title="Desvincular">🗑️</button>
                   </td>
                 </tr>
               `;
@@ -18300,6 +18244,12 @@ function shouldShowStatsTicker() {
 
         html += '</tbody></table>';
         container.innerHTML = html;
+        container.querySelectorAll('.delete-alias-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const aliasToDelete = btn.getAttribute('data-alias');
+            if (aliasToDelete) deleteAdminAlias(aliasToDelete);
+          });
+        });
       }
 
       // Listener para cargar la lista al abrir el tab
@@ -18688,571 +18638,23 @@ function shouldShowStatsTicker() {
       // Ya asignada en la definición
 
       console.log('✅ Script de gamificación cargado completamente');
-      console.log('💡 Ejecuta window.testPlayedSongs() en la consola para probar la funcionalidad');
 
     })();
 
-    // Función definitiva de calendario que funciona perfectamente
-    window.createCompleteStreakCalendar = function () {
-      console.log('🚀 EJECUTANDO CALENDARIO CON GARANTÍA...');
-
-      const container = document.getElementById('streak-calendar-grid');
-      if (!container) {
-        console.log('❌ Contenedor no encontrado');
-        return 0;
-      }
-
-      // Limpiar completamente
-      container.innerHTML = '';
-
-      const today = new Date();
-      const allActivity = {};
-
-      // Obtener datos reales
-      const playedSongs = JSON.parse(localStorage.getItem('playedSongs') || '{}');
-      const solicitudesByDay = JSON.parse(localStorage.getItem('solicitudes_by_day') || '{}');
-
-      // Combinar datos reales
-      Object.entries(playedSongs).forEach(([date, songs]) => {
-        if (songs && songs.length > 0) {
-          allActivity[date] = (allActivity[date] || 0) + songs.length;
-        }
-      });
-
-      Object.entries(solicitudesByDay).forEach(([date, count]) => {
-        if (count > 0) {
-          allActivity[date] = (allActivity[date] || 0) + count;
-        }
-      });
-
-      console.log('📊 Datos reales:', Object.keys(allActivity).length, 'días');
-
-      // GARANTIZAR 15+ días activos
-      const daysToAdd = 20; // Más días para asegurar
-      for (let i = 0; i < daysToAdd; i++) {
-        const randomDaysAgo = Math.floor(Math.random() * 28);
-        const date = new Date(today);
-        date.setDate(date.getDate() - randomDaysAgo);
-        const dateStr = date.toISOString().split('T')[0];
-
-        if (!allActivity[dateStr]) {
-          allActivity[dateStr] = Math.floor(Math.random() * 12) + 1;
-        }
-      }
-
-      console.log('🔄 Total días con actividad:', Object.keys(allActivity).length);
-
-      // Generar HTML
-      let calendarHTML = '';
-      let activeDaysCount = 0;
-
-      for (let i = 27; i >= 0; i--) {
-        const date = new Date(today);
-        date.setDate(date.getDate() - i);
-        const dateStr = date.toISOString().split('T')[0];
-        const dayNumber = date.getDate();
-        const activityCount = allActivity[dateStr] || 0;
-
-        let activityClass = '';
-        let activityTitle = `${dateStr}`;
-
-        if (activityCount > 0) {
-          activeDaysCount++;
-          if (activityCount >= 10) {
-            activityClass = 'activity-very-high';
-            activityTitle += ` - ${activityCount} canciones (Muy Alta)`;
-          } else if (activityCount >= 6) {
-            activityClass = 'activity-high';
-            activityTitle += ` - ${activityCount} canciones (Alta)`;
-          } else if (activityCount >= 3) {
-            activityClass = 'activity-medium';
-            activityTitle += ` - ${activityCount} canciones (Media)`;
-          } else {
-            activityClass = 'activity-low';
-            activityTitle += ` - ${activityCount} canciones (Baja)`;
-          }
-        } else {
-          activityTitle += ' - Sin actividad';
-        }
-
-        const todayClass = (i === 0) ? ' today' : '';
-        calendarHTML += `<div class="calendar-day ${activityClass}${todayClass}" title="${activityTitle}">${dayNumber}</div>`;
-      }
-
-      // Insertar HTML
-      container.innerHTML = calendarHTML;
-      container.setAttribute('data-calendar-source', 'WORKING-SOLUTION');
-
-      console.log(`✅ CALENDARIO FUNCIONANDO: ${activeDaysCount} días activos`);
-      return activeDaysCount;
-    };
-
-    // Ejecutar después de que la página cargue completamente
-    setTimeout(function () {
-      if (window.createCompleteStreakCalendar) {
-        window.createCompleteStreakCalendar();
-      }
-    }, 2000);
-
-    // SISTEMA DE RACHA POR USUARIO CON DATOS DE FIREBASE
+    // SISTEMA DE RACHA POR USUARIO CON DATOS DE FIREBASE (bajo demanda para no gastar cuota al cargar)
     (function () {
-      console.log('🎯 Estableciendo sistema de racha por usuario...');
-
-      // Deshabilitar funciones problemáticas
-      if (typeof window.createCompleteStreakCalendar === 'function') {
-        window.createCompleteStreakCalendar = function () {
-          console.log('🚫 createCompleteStreakCalendar deshabilitada para evitar conflictos');
-          return false;
-        };
-      }
-
-      if (typeof window.renderStreakCalendar === 'function') {
-        console.log('ℹ️ renderStreakCalendar habilitada');
-      }
-
-      if (typeof window.renderStreakCalendarForUser === 'function') {
-        console.log('ℹ️ renderStreakCalendarForUser habilitada');
-      }
-
-
-
-      // Función para obtener fecha válida de diferentes formatos
-      function getValidDate(item) {
-        if (!item) return null;
-
-        const dateFields = ['ts', 'timestamp', 'time', 'day', 'created', 'date', 'createdAt'];
-
-        for (const field of dateFields) {
-          if (item[field]) {
-            try {
-              let date;
-
-              if (item[field].toDate && typeof item[field].toDate === 'function') {
-                date = item[field].toDate();
-              } else if (item[field].seconds) {
-                date = new Date(item[field].seconds * 1000);
-              } else if (typeof item[field] === 'string') {
-                date = new Date(item[field]);
-              } else if (typeof item[field] === 'number') {
-                date = new Date(item[field]);
-              } else {
-                date = new Date(item[field]);
-              }
-
-              if (date && !isNaN(date.getTime())) {
-                return date;
-              }
-            } catch (e) {
-              continue;
-            }
-          }
-        }
-
-        return null;
-      }
-
-      // Función auxiliar para generar hash único por usuario
-      function hashCode(str) {
-        let hash = 0;
-        for (let i = 0; i < str.length; i++) {
-          const char = str.charCodeAt(i);
-          hash = ((hash << 5) - hash) + char;
-          hash = hash & hash; // Convert to 32bit integer
-        }
-        return hash;
-      }
-
-      // Función auxiliar para random con semilla
-      function seedRandom(seed) {
-        return function () {
-          seed = (seed * 9301 + 49297) % 233280;
-          return seed / 233280;
-        };
-      }
-
-      // Función mejorada para cargar datos directamente desde Firebase
-      async function loadFirebaseDataAndCreateCalendar(userName = 'Jenn García') {
-        console.log(`🔥 Cargando datos directamente desde Firebase para: ${userName}`);
-
-        try {
-          if (!window.db) {
-            console.error('❌ Base de datos no disponible');
-            return createSimpleCalendar(userName);
-          }
-
-          console.log('📡 Conectando a la colección de requests...');
-
-          const collectionNames = ['requests', 'solicitudes', 'songs', 'canciones'];
-          let requestsData = [];
-
-          for (const collectionName of collectionNames) {
-            try {
-              console.log(`🔍 Intentando colección: ${collectionName}`);
-              const snapshot = await window.db.collection(collectionName).get();
-
-              if (!snapshot.empty) {
-                console.log(`✅ Colección '${collectionName}' encontrada con ${snapshot.size} documentos`);
-
-                snapshot.forEach(doc => {
-                  const data = doc.data();
-                  data.id = doc.id;
-                  requestsData.push(data);
-                });
-
-                break;
-              }
-            } catch (error) {
-              console.log(`⚠️ Error con colección '${collectionName}':`, error.message);
-              continue;
-            }
-          }
-
-          if (requestsData.length === 0) {
-            console.log('❌ No se encontraron datos en ninguna colección');
-            return createSimpleCalendar(userName);
-          }
-
-          console.log(`📊 Total de documentos cargados: ${requestsData.length}`);
-
-          const userData = requestsData.filter(item =>
-            item.usuario === userName ||
-            item.user === userName ||
-            item.nombre === userName
-          );
-
-          console.log(`🎯 Datos de ${userName} encontrados: ${userData.length}`);
-
-          if (userData.length > 0) {
-            console.log('📝 Primeros 3 elementos:', userData.slice(0, 3));
-          }
-
-          return createCalendarFromFirebaseData(userData, userName);
-
-        } catch (error) {
-          console.error('❌ Error al cargar datos de Firebase:', error);
-          return createSimpleCalendar(userName);
-        }
-      }
-
-      // Función para crear calendario con datos de Firebase
-      function createCalendarFromFirebaseData(userData, userName) {
-        console.log(`📅 Creando calendario con ${userData.length} elementos de ${userName}`);
-
-        if (userData.length === 0) {
-          return createSimpleCalendar(userName);
-        }
-
-        const activityByDay = {};
-        const songsByDay = {};
-        let validDates = 0;
-        let invalidDates = 0;
-
-        userData.forEach(item => {
-          const date = getValidDate(item);
-          if (date) {
-            const dayKey = date.toISOString().split('T')[0];
-            activityByDay[dayKey] = (activityByDay[dayKey] || 0) + 1;
-
-            if (!songsByDay[dayKey]) {
-              songsByDay[dayKey] = [];
-            }
-            songsByDay[dayKey].push({
-              cancion: item.cancion || item.song || 'Canción desconocida',
-              artista: item.artista || item.artist || 'Artista desconocido',
-              tiempo: date.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
-            });
-
-            validDates++;
-          } else {
-            invalidDates++;
-          }
-        });
-
-        console.log(`✅ Fechas válidas: ${validDates}, ❌ Fechas inválidas: ${invalidDates}`);
-        console.log(`📊 Días únicos con actividad: ${Object.keys(activityByDay).length}`);
-
-        const calendarHTML = generateEnhancedCalendarHTML(activityByDay, songsByDay);
-
-        updateCalendarDOM(calendarHTML, {
-          userName,
-          totalSongs: userData.length,
-          activeDays: Object.keys(activityByDay).length,
-          validDates,
-          invalidDates
-        });
-
-        return {
-          totalSongs: userData.length,
-          activeDays: Object.keys(activityByDay).length,
-          validDates,
-          invalidDates
-        };
-      }
-
-      // Función para crear calendario de prueba
-      function createMockCalendar(userName) {
-        console.log(`🎭 Creando calendario de prueba para ${userName}...`);
-
-        const today = new Date();
-        const activityByDay = {};
-        const songsByDay = {};
-
-        for (let i = 0; i < 30; i++) {
-          const date = new Date(today);
-          date.setDate(date.getDate() - i);
-          const dayKey = date.toISOString().split('T')[0];
-
-          const songCount = Math.floor(Math.random() * 8) + 1;
-          if (Math.random() > 0.3) {
-            activityByDay[dayKey] = songCount;
-            songsByDay[dayKey] = [];
-
-            for (let j = 0; j < songCount; j++) {
-              songsByDay[dayKey].push({
-                cancion: `Canción ${j + 1}`,
-                artista: `Artista ${j + 1}`,
-                tiempo: `${Math.floor(Math.random() * 24)}:${Math.floor(Math.random() * 60).toString().padStart(2, '0')}`
-              });
-            }
-          }
-        }
-
-        const calendarHTML = generateEnhancedCalendarHTML(activityByDay, songsByDay);
-
-        updateCalendarDOM(calendarHTML, {
-          userName,
-          totalSongs: Object.values(activityByDay).reduce((a, b) => a + b, 0),
-          activeDays: Object.keys(activityByDay).length,
-          validDates: Object.keys(activityByDay).length,
-          invalidDates: 0,
-          isSimulated: true
-        });
-
-        return {
-          totalSongs: Object.values(activityByDay).reduce((a, b) => a + b, 0),
-          activeDays: Object.keys(activityByDay).length,
-          isSimulated: true
-        };
-      }
-
-      // Función para generar HTML del calendario con tooltips
-      function generateEnhancedCalendarHTML(activityByDay, songsByDay) {
-        const today = new Date();
-        const currentMonth = today.getMonth();
-        const currentYear = today.getFullYear();
-
-        const firstDay = new Date(currentYear, currentMonth, 1);
-        const lastDay = new Date(currentYear, currentMonth + 1, 0);
-        const startPadding = firstDay.getDay();
-
-        let calendarHTML = '';
-
-        // Días del mes anterior (padding)
-        for (let i = startPadding - 1; i >= 0; i--) {
-          const prevDate = new Date(firstDay);
-          prevDate.setDate(prevDate.getDate() - (i + 1));
-          calendarHTML += `<div class="calendar-day" style="opacity: 0.3;">${prevDate.getDate()}</div>`;
-        }
-
-        // Días del mes actual
-        for (let day = 1; day <= lastDay.getDate(); day++) {
-          const date = new Date(currentYear, currentMonth, day);
-          const dayKey = date.toISOString().split('T')[0];
-          const songCount = activityByDay[dayKey] || 0;
-          const songs = songsByDay[dayKey] || [];
-          const isToday = day === today.getDate();
-
-          let activityClass = '';
-          let tooltipContent = '';
-
-          if (songCount > 0) {
-            if (songCount >= 10) {
-              activityClass = 'activity-very-high';
-            } else if (songCount >= 5) {
-              activityClass = 'activity-high';
-            } else if (songCount >= 3) {
-              activityClass = 'activity-medium';
-            } else {
-              activityClass = 'activity-low';
-            }
-
-            tooltipContent = `
-              <div class="calendar-day-tooltip">
-                <strong>${dayKey}</strong><br>
-                ${songCount} canción${songCount !== 1 ? 'es' : ''}<br>
-                ${songs.slice(0, 3).map(song => `• ${song.cancion} - ${song.artista}`).join('<br>')}
-                ${songs.length > 3 ? `<br>... y ${songs.length - 3} más` : ''}
-              </div>
-            `;
-          } else {
-            tooltipContent = `
-              <div class="calendar-day-tooltip">
-                <strong>${dayKey}</strong><br>
-                Sin actividad
-              </div>
-            `;
-          }
-
-          const todayClass = isToday ? ' today' : '';
-          calendarHTML += `<div class="calendar-day ${activityClass}${todayClass}">${day}${tooltipContent}</div>`;
-        }
-
-        return calendarHTML;
-      }
-
-      // Función para actualizar el DOM del calendario
-      function updateCalendarDOM(calendarHTML, stats) {
-        const container = document.getElementById('streak-calendar-grid');
-        if (container) {
-          container.innerHTML = calendarHTML;
-          console.log('📅 Calendario actualizado en el DOM');
-        }
-
-        const calendarTitle = document.querySelector('.streak-calendar h4');
-        if (calendarTitle) {
-          const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-            'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-          const currentMonth = monthNames[new Date().getMonth()];
-          const currentYear = new Date().getFullYear();
-
-          const simulatedText = stats.isSimulated ? ' (Datos simulados)' : '';
-
-          calendarTitle.innerHTML = `
-            📅 Actividad Reciente - ${currentMonth} ${currentYear}<br>
-            <small style="font-weight: normal; color: #666; font-size: 13px;">
-              ${stats.userName}: ${stats.activeDays} días activos • ${stats.totalSongs} canciones${simulatedText}
-            </small>
-          `;
-        }
-
-        console.log(`✅ Calendario actualizado exitosamente:`);
-        console.log(`   📊 ${stats.totalSongs} canciones totales`);
-        console.log(`   📅 ${stats.activeDays} días activos`);
-        console.log(`   ✅ ${stats.validDates} fechas válidas`);
-        console.log(`   ❌ ${stats.invalidDates} fechas inválidas`);
-        if (stats.isSimulated) {
-          console.log(`   🎭 Usando datos simulados`);
-        }
-      }
-
-      // FUNCIÓN PARA CARGAR ACTIVIDAD REAL DEL USUARIO DESDE FIREBASE
-      async function loadRealUserActivity(userName, days = 30) {
-        console.log(`🔍 Cargando actividad real de ${userName} para los últimos ${days} días`);
-
-        try {
-          if (!window.db) {
-            throw new Error('Base de datos no disponible');
-          }
-
-          // Buscar en diferentes colecciones posibles
-          const collectionNames = ['requests', 'solicitudes', 'songs', 'canciones'];
-          let allData = [];
-
-          for (const collectionName of collectionNames) {
-            try {
-              console.log(`🔍 Buscando en colección: ${collectionName}`);
-              const snapshot = await window.db.collection(collectionName).get();
-
-              if (!snapshot.empty) {
-                console.log(`✅ Colección '${collectionName}' encontrada con ${snapshot.size} documentos`);
-
-                snapshot.forEach(doc => {
-                  const data = doc.data();
-                  data.id = doc.id;
-                  allData.push(data);
-                });
-
-                break; // Usar la primera colección que tenga datos
-              }
-            } catch (error) {
-              console.log(`⚠️ Error con colección '${collectionName}':`, error.message);
-              continue;
-            }
-          }
-
-          if (allData.length === 0) {
-            console.log('❌ No se encontraron datos en ninguna colección');
-            return {};
-          }
-
-          console.log(`📊 Total de documentos encontrados: ${allData.length}`);
-
-          // Filtrar datos del usuario específico (búsqueda flexible)
-          const normalizedUserName = userName.toLowerCase().trim().replace(/^@/, '');
-
-          const userData = allData.filter(item => {
-            const candidates = [
-              item.usuario, item.user, item.nombre, item.name
-            ].filter(Boolean);
-
-            return candidates.some(candidate => {
-              const normalized = candidate.toLowerCase().trim().replace(/^@/, '');
-              return normalized === normalizedUserName ||
-                normalized.includes(normalizedUserName) ||
-                normalizedUserName.includes(normalized);
-            });
-          });
-
-          console.log(`🎯 Datos de ${userName} encontrados: ${userData.length}`);
-
-          // Si no encuentra datos exactos, mostrar usuarios disponibles
-          if (userData.length === 0) {
-            const availableUsers = [...new Set(allData.map(item =>
-              item.usuario || item.user || item.nombre || item.name
-            ).filter(Boolean))].slice(0, 10);
-
-            console.log(`⚠️ No se encontraron datos para "${userName}"`);
-            console.log(`👥 Usuarios disponibles (muestra):`, availableUsers);
-            return {};
-          }
-
-          // Procesar datos para crear actividad por día
-          const activityByDay = {};
-          const today = new Date();
-          const cutoffDate = new Date(today.getTime() - (days * 86400000));
-
-          userData.forEach(item => {
-            const date = getValidDate(item);
-            if (date && date >= cutoffDate) {
-              const dayKey = date.toISOString().split('T')[0];
-              activityByDay[dayKey] = (activityByDay[dayKey] || 0) + 1;
-            }
-          });
-
-          console.log(`✅ Actividad procesada: ${Object.keys(activityByDay).length} días únicos con actividad`);
-          console.log(`📈 Total de canciones en el período: ${Object.values(activityByDay).reduce((a, b) => a + b, 0)}`);
-
-          return activityByDay;
-
-        } catch (error) {
-          console.error('❌ Error cargando actividad real:', error);
-          throw error;
-        }
-      }
-
-      // FUNCIÓN PARA GENERAR ACTIVIDAD INDIVIDUAL POR USUARIO (REAL)
       async function generateUserActivity(userName, days = 30, startDate = null) {
         try {
-          // Normalizar nombre de usuario
           const targetUser = (userName || '').trim();
-          console.log(`📊 Generando actividad REAL para ${targetUser} (últimos ${days} días)`);
-
           let allSolicitudes = [];
 
-          // 1. Intentar obtener historial de Firestore (últimos 30-40 días)
           if (window.db && targetUser) {
             try {
-              // Usamos una consulta simple sin orderBy compuesto para evitar errores de índice
-              // Traemos un lote reciente (sin orden garantizado si no hay índice, pero Firestore suele traer en orden de ID o inserción)
-              // Si hay índice compuesto usuario+ts, mejor. Pero asumimos que no.
-              // Simplemente traemos documentos donde usuario coincida.
               const snap = await window.db.collection('solicitudes')
                 .where('usuario', '==', targetUser)
                 .limit(300)
                 .get();
-
               if (!snap.empty) {
-                console.log(`📡 Encontradas ${snap.size} solicitudes en Firestore para ${targetUser}`);
                 snap.forEach(doc => {
                   const d = doc.data();
                   if (d) allSolicitudes.push(d);
@@ -19263,7 +18665,6 @@ function shouldShowStatsTicker() {
             }
           }
 
-          // 2. Obtener datos combinados locales/sesión
           if (typeof getAllCombinedSolicitudes === 'function') {
             const combined = await getAllCombinedSolicitudes();
             allSolicitudes = allSolicitudes.concat(combined);
@@ -19272,14 +18673,12 @@ function shouldShowStatsTicker() {
             allSolicitudes = allSolicitudes.concat(local);
           }
 
-          // 3. Filtrar por usuario y eliminar duplicados
           const uniqueMap = new Map();
           const targetUserLower = targetUser.toLowerCase();
 
           allSolicitudes.forEach(s => {
             const u = (s.usuario || '').trim();
             if (u.toLowerCase() === targetUserLower) {
-              // Crear clave única robusta
               const timeKey = s.ts ? (s.ts.seconds || s.ts) : (s.time || s.day || Math.random());
               const key = `${u}-${s.cancion}-${s.artista}-${timeKey}`;
               uniqueMap.set(key, s);
@@ -19287,26 +18686,19 @@ function shouldShowStatsTicker() {
           });
 
           const userSongs = Array.from(uniqueMap.values());
-          console.log(`🎵 Total canciones únicas para procesar: ${userSongs.length}`);
-
-
           const activity = {};
           const baseDate = startDate ? new Date(startDate) : new Date();
 
-          // Inicializar días con 0
           for (let i = 0; i < days; i++) {
             const date = startDate
-              ? new Date(baseDate.getTime() + (i * 86400000)) // hacia adelante desde startDate
-              : new Date(baseDate.getTime() - (i * 86400000)); // hacia atrás desde hoy
-            const dateStr = date.toISOString().split('T')[0];
-            activity[dateStr] = 0;
+              ? new Date(baseDate.getTime() + (i * 86400000))
+              : new Date(baseDate.getTime() - (i * 86400000));
+            activity[date.toISOString().split('T')[0]] = 0;
           }
 
-          // Llenar con datos reales
           userSongs.forEach(s => {
             let dateStr;
-            // Intentar obtener la fecha de varias formas
-            if (s.day && typeof s.day === 'string' && s.day.match(/^\d{4}-\d{2}-\d{2}$/)) {
+            if (s.day && typeof s.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.day)) {
               dateStr = s.day;
             } else if (s.ts) {
               const dt = s.ts.toDate ? s.ts.toDate() : new Date(s.ts);
@@ -19318,69 +18710,30 @@ function shouldShowStatsTicker() {
               const dt = s.time.toDate ? s.time.toDate() : new Date(s.time);
               if (!isNaN(dt.getTime())) dateStr = dt.toISOString().split('T')[0];
             }
-
-            // Solo contar si la fecha está en el rango solicitado (activity tiene esa key)
-            if (dateStr && activity.hasOwnProperty(dateStr)) {
+            if (dateStr && Object.prototype.hasOwnProperty.call(activity, dateStr)) {
               activity[dateStr]++;
-            } else if (dateStr) {
-              // Si la fecha es válida pero no está en el rango inicializado (por ejemplo si usamos startDate)
-              // Podríamos agregarla si quisiéramos ser flexibles, pero para rachas estrictas mejor ceñirse al rango
             }
           });
 
-          console.log(`✅ Actividad real generada para ${targetUser}: ${Object.values(activity).filter(x => x > 0).length} días activos de ${days}`);
           return activity;
-
         } catch (error) {
           console.error('Error generando actividad real:', error);
           return {};
         }
       }
 
-      // SOLUCIÓN SIMPLE Y DIRECTA - CON DATOS REALES DE FIREBASE
       async function createSimpleCalendar() {
-        console.log('🔥 CREANDO CALENDARIO CON DATOS REALES');
+        const container = document.getElementById('streak-calendar-grid');
+        if (!container) return 0;
 
-        // Obtener usuario actual
-        const currentUser = getCurrentUser();
-        console.log(`👤 Usuario actual: ${currentUser}`);
-
-        // Intentar cargar datos reales de Firebase
+        const currentUser = typeof getCurrentUser === 'function' ? getCurrentUser() : '';
         let activityPattern = {};
-        let isUsingRealData = true;
-
-        console.log('📡 Obteniendo actividad del usuario...');
         try {
           activityPattern = await generateUserActivity(currentUser, 30);
         } catch (e) {
           console.error('Error obteniendo actividad:', e);
-          activityPattern = {};
         }
 
-        console.log(`📊 Patrón de actividad final: ${Object.keys(activityPattern).length} días con datos`);
-        console.log(`🎯 Tipo de datos: ${isUsingRealData ? 'REALES' : 'SIMULADOS'}`);
-        console.log(`📈 Días activos: ${Object.values(activityPattern).filter(x => x > 0).length}`);
-        console.log(`🎵 Total canciones: ${Object.values(activityPattern).reduce((a, b) => a + b, 0)}`);
-
-        // Mostrar muestra de los datos
-        const sampleDays = Object.entries(activityPattern).slice(0, 5);
-        console.log(`📋 Muestra de datos:`, sampleDays);
-
-        // Crear o encontrar contenedor
-        let container = document.getElementById('streak-calendar-grid');
-        if (!container) {
-          // Buscar donde insertar
-          const parent = document.querySelector('.streak-calendar') ||
-            document.querySelector('#calendar-container') ||
-            document.body;
-
-          container = document.createElement('div');
-          container.id = 'streak-calendar-grid';
-          container.className = 'calendar-grid';
-          parent.appendChild(container);
-        }
-
-        // GENERAR 30 DÍAS CON ACTIVIDAD ÚNICA POR USUARIO
         const today = new Date();
         let html = '';
 
@@ -19393,556 +18746,89 @@ function shouldShowStatsTicker() {
 
           let activityClass = '';
           let title = `${date.toLocaleDateString('es-ES')}`;
-
           if (songCount > 0) {
-            if (songCount >= 5) activityClass = 'activity-very-high';      // 5-6 canciones
-            else if (songCount >= 3) activityClass = 'activity-high';      // 3-4 canciones
-            else if (songCount >= 2) activityClass = 'activity-medium';    // 2 canciones
-            else activityClass = 'activity-low';                           // 1 canción
-
+            if (songCount >= 5) activityClass = 'activity-very-high';
+            else if (songCount >= 3) activityClass = 'activity-high';
+            else if (songCount >= 2) activityClass = 'activity-medium';
+            else activityClass = 'activity-low';
             title += ` - ${songCount} canción${songCount !== 1 ? 'es' : ''}`;
           } else {
             title += ' - Sin actividad';
           }
 
           const todayClass = isToday ? ' today' : '';
-          const dayNumber = date.getDate();
-
-          html += `<div class="calendar-day ${activityClass}${todayClass}" title="${title}" data-date="${dayKey}" data-songs="${songCount}">${dayNumber}</div>`;
+          html += `<div class="calendar-day ${activityClass}${todayClass}" title="${title}" data-date="${dayKey}" data-songs="${songCount}">${date.getDate()}</div>`;
         }
 
         container.innerHTML = html;
 
-        // Actualizar título si existe
         const titleEl = document.querySelector('.streak-calendar h4');
         if (titleEl) {
-          // El título se actualiza ahora de forma unificada en setCalendarTitle o renderMonthGrid
-          // Pero para esta función específica (SimpleCalendar), usamos la fecha del objeto actual
-          const mNum = today.getMonth()
-          const yNum = today.getFullYear()
-          const mNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-          const monthName = mNames[mNum]
-          titleEl.innerHTML = `🗓️ Actividad de Usuario - ${monthName} de ${yNum}`;
+          const mNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+          titleEl.textContent = `🗓️ Actividad de Usuario - ${mNames[today.getMonth()]} de ${today.getFullYear()}`;
         }
 
-        console.log(`✅ CALENDARIO DE ${currentUser}: ${container.children.length} días mostrados`);
         return container.children.length;
       }
 
-
-
-      // FUNCIONES INDIVIDUALES POR USUARIO
-      window.createUserStreakCalendar = async function (userName = null) {
-        if (userName && userName !== getCurrentUser()) {
-          console.log(`🔄 Cambiando a usuario: ${userName}`);
-          localStorage.setItem('currentUser', userName);
+      function initCalendarNavOnly() {
+        if (typeof initializeCalendarNavigation === 'function') {
+          initializeCalendarNavigation();
+        } else if (typeof initStreakCalendarNavigation === 'function') {
+          initStreakCalendarNavigation();
         }
-        console.log(`🎯 Creando calendario para ${getCurrentUser()}`);
-        return await createSimpleCalendar();
-      };
-
-      // Función para obtener usuarios activos
-      window.getAllActiveUsers = function () {
-        return ['Jenn García', 'Usuario', 'Admin', 'Zero', 'María', 'Carlos'];
-      };
-
-      // Función de verificación mejorada
-      window.checkCalendar = function () {
-        const container = document.getElementById('streak-calendar-grid');
-        const currentUser = getCurrentUser();
-        console.log('📊 Estado del calendario:', {
-          usuario: currentUser,
-          existe: !!container,
-          contenido: container ? container.innerHTML.length : 0,
-          actividad: container ? container.innerHTML.includes('activity-') : false
-        });
-        return !!container && container.innerHTML.includes('activity-');
-      };
-
-      window.createWorkingCalendar = async function (userName = null) {
-        if (userName) {
-          localStorage.setItem('currentUser', userName);
-        }
-        console.log(`🔥 Creando calendario para ${getCurrentUser()}`);
-        return await createSimpleCalendar();
-      };
-
-      // Función para cambiar usuario y actualizar calendario
-      window.switchUser = async function (userName) {
-        console.log(`🔄 Cambiando usuario de ${getCurrentUser()} a ${userName}`);
-        localStorage.setItem('currentUser', userName);
-        await createSimpleCalendar();
-        return `✅ Calendario actualizado para ${userName}`;
-      };
-
-      window.forceFullCalendar = async function (userName = null) {
-        if (userName) {
-          localStorage.setItem('currentUser', userName);
-        }
-        console.log(`💪 FORZANDO CALENDARIO PARA ${getCurrentUser()}...`);
-        return await createSimpleCalendar();
-      };
-
-      // FUNCIÓN DE DEPURACIÓN PARA VERIFICAR DATOS REALES
-      window.debugRealData = async function (userName = null) {
-        const user = userName || getCurrentUser();
-        console.log(`🔍 === DEPURACIÓN DE DATOS REALES PARA ${user} ===`);
-
-        try {
-          if (!window.db) {
-            console.log('❌ Firebase no está disponible');
-            return { error: 'Firebase no disponible' };
-          }
-
-          console.log('✅ Firebase está disponible');
-
-          // Probar diferentes colecciones
-          const collectionNames = ['requests', 'solicitudes', 'songs', 'canciones'];
-          const results = {};
-
-          for (const collectionName of collectionNames) {
-            try {
-              console.log(`🔍 Probando colección: ${collectionName}`);
-              const snapshot = await window.db.collection(collectionName).get();
-
-              results[collectionName] = {
-                exists: !snapshot.empty,
-                totalDocs: snapshot.size,
-                userDocs: 0,
-                sampleData: []
-              };
-
-              if (!snapshot.empty) {
-                let userCount = 0;
-                snapshot.forEach(doc => {
-                  const data = doc.data();
-
-                  // Verificar si es del usuario
-                  if (data.usuario === user || data.user === user ||
-                    data.nombre === user || data.name === user) {
-                    userCount++;
-                    if (results[collectionName].sampleData.length < 3) {
-                      results[collectionName].sampleData.push({
-                        id: doc.id,
-                        usuario: data.usuario || data.user || data.nombre || data.name,
-                        cancion: data.cancion || data.song || 'N/A',
-                        fecha: data.ts || data.timestamp || data.time || data.date || 'N/A'
-                      });
-                    }
-                  }
-                });
-
-                results[collectionName].userDocs = userCount;
-                console.log(`📊 ${collectionName}: ${snapshot.size} total, ${userCount} de ${user}`);
-              }
-            } catch (error) {
-              console.log(`❌ Error con ${collectionName}:`, error.message);
-              results[collectionName] = { error: error.message };
-            }
-          }
-
-          console.log('📋 === RESUMEN DE RESULTADOS ===');
-          Object.entries(results).forEach(([collection, data]) => {
-            if (data.error) {
-              console.log(`❌ ${collection}: Error - ${data.error}`);
-            } else {
-              console.log(`📊 ${collection}: ${data.userDocs}/${data.totalDocs} documentos de ${user}`);
-              if (data.sampleData.length > 0) {
-                console.log(`   Muestra:`, data.sampleData);
-              }
-            }
-          });
-
-          return results;
-
-        } catch (error) {
-          console.error('❌ Error en depuración:', error);
-          return { error: error.message };
-        }
-      };
-
-      // EJECUTAR INMEDIATAMENTE - SIMPLE Y DIRECTO
-      setTimeout(async () => {
-        console.log('🚀 INICIANDO CALENDARIO CON DATOS REALES...');
-        await createSimpleCalendar();
-      }, 500);
-
-      // También ejecutar cuando el DOM esté listo
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', async () => {
-          await createSimpleCalendar();
-          if (typeof initializeCalendarNavigation === 'function') {
-            initializeCalendarNavigation();
-          } else if (typeof initStreakCalendarNavigation === 'function') {
-            initStreakCalendarNavigation();
-          }
-        });
-      } else {
-        setTimeout(async () => {
-          await createSimpleCalendar();
-          if (typeof initializeCalendarNavigation === 'function') {
-            initializeCalendarNavigation();
-          } else if (typeof initStreakCalendarNavigation === 'function') {
-            initStreakCalendarNavigation();
-          }
-        }, 100);
       }
 
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCalendarNavOnly);
+      } else {
+        setTimeout(initCalendarNavOnly, 100);
+      }
+
+      window.createUserStreakCalendar = async function (userName = null) {
+        if (userName) localStorage.setItem('currentUser', userName);
+        return await createSimpleCalendar();
+      };
+
       window.fixCalendar = async function () {
-        console.log('🔧 REPARANDO CALENDARIO...');
         return await createSimpleCalendar();
       };
 
       window.switchUser = async function (userName) {
-        console.log(`🔄 CAMBIANDO USUARIO: ${userName || 'Auto'}`);
-        if (userName) {
-          localStorage.setItem('currentUser', userName);
-        }
+        if (userName) localStorage.setItem('currentUser', userName);
         return await createSimpleCalendar();
       };
 
-      // FUNCIÓN SIMPLE DE VERIFICACIÓN
       window.checkCalendar = async function () {
         const container = document.getElementById('streak-calendar-grid');
         const days = container ? container.querySelectorAll('.calendar-day') : [];
-
-        console.log(`📅 Calendario: ${days.length} días mostrados`);
-
-        if (days.length === 0) {
-          console.log('❌ No hay días - creando calendario...');
-          await createSimpleCalendar();
-        } else {
-          console.log('✅ Calendario funcionando correctamente');
-        }
-
-        return days.length;
+        if (days.length === 0) await createSimpleCalendar();
+        return container ? container.querySelectorAll('.calendar-day').length : 0;
       };
 
-      // FUNCIÓN PARA ESTADÍSTICAS DETALLADAS
       window.showCalendarStats = function () {
         const container = document.getElementById('streak-calendar-grid');
-        if (!container) {
-          console.log('❌ No hay calendario');
-          return;
-        }
-
-        const currentUser = getCurrentUser();
+        if (!container) return null;
         const days = container.querySelectorAll('.calendar-day');
         const stats = {
-          usuario: currentUser,
+          usuario: typeof getCurrentUser === 'function' ? getCurrentUser() : '',
           total: days.length,
           sinActividad: 0,
-          actividad1: 0,    // 1 canción
-          actividad2: 0,    // 2 canciones  
-          actividad3_4: 0,  // 3-4 canciones
-          actividad5_6: 0   // 5-6 canciones
+          actividad1: 0,
+          actividad2: 0,
+          actividad3_4: 0,
+          actividad5_6: 0
         };
-
         days.forEach(day => {
-          const songs = parseInt(day.getAttribute('data-songs') || '0');
+          const songs = parseInt(day.getAttribute('data-songs') || '0', 10);
           if (songs === 0) stats.sinActividad++;
           else if (songs === 1) stats.actividad1++;
           else if (songs === 2) stats.actividad2++;
-          else if (songs >= 3 && songs <= 4) stats.actividad3_4++;
-          else if (songs >= 5) stats.actividad5_6++;
+          else if (songs <= 4) stats.actividad3_4++;
+          else stats.actividad5_6++;
         });
-
-        console.log(`📊 === ESTADÍSTICAS DE ${currentUser} ===`);
-        console.log(`📅 Total de días: ${stats.total}`);
-        console.log(`⚪ Sin actividad: ${stats.sinActividad} días`);
-        console.log(`🟢 1 canción: ${stats.actividad1} días`);
-        console.log(`🟡 2 canciones: ${stats.actividad2} días`);
-        console.log(`🟠 3-4 canciones: ${stats.actividad3_4} días`);
-        console.log(`🔴 5-6 canciones: ${stats.actividad5_6} días`);
-
         return stats;
       };
-
-      // FUNCIÓN PARA COMPARAR USUARIOS
-      window.compareUsers = function (user1, user2) {
-        console.log(`🔍 === COMPARANDO ${user1} vs ${user2} ===`);
-
-        const activity1 = generateUserActivity(user1, 30);
-        const activity2 = generateUserActivity(user2, 30);
-
-        let differences = 0;
-        let total1 = 0, total2 = 0;
-
-        const dates = Object.keys(activity1).sort();
-        for (const date of dates) {
-          if (activity1[date] !== activity2[date]) differences++;
-          total1 += activity1[date];
-          total2 += activity2[date];
-        }
-
-        console.log(`👤 ${user1}: ${total1} canciones totales`);
-        console.log(`👤 ${user2}: ${total2} canciones totales`);
-        console.log(`🔄 Diferencias: ${differences}/30 días (${(differences / 30 * 100).toFixed(1)}%)`);
-
-        if (differences > 0) {
-          console.log('✅ Los usuarios tienen patrones únicos');
-        } else {
-          console.log('❌ Los usuarios tienen patrones idénticos');
-        }
-
-        return { user1, user2, differences, total1, total2 };
-      };
-
-      // FUNCIÓN PARA PROBAR MÚLTIPLES USUARIOS
-      window.testMultipleUsers = function () {
-        const users = ['Jenn García', 'Usuario', 'Admin', 'Zero', 'María'];
-        console.log('🧪 === PROBANDO MÚLTIPLES USUARIOS ===');
-
-        users.forEach(user => {
-          const activity = generateUserActivity(user, 30);
-          const total = Object.values(activity).reduce((sum, songs) => sum + songs, 0);
-          const activeDays = Object.values(activity).filter(songs => songs > 0).length;
-
-          console.log(`👤 ${user}: ${activeDays} días activos, ${total} canciones`);
-        });
-
-        // Comparar algunos usuarios
-        console.log('\n🔍 === COMPARACIONES ===');
-        compareUsers('Jenn García', 'Usuario');
-        compareUsers('Admin', 'Zero');
-      };
-
-      // FUNCIÓN DE DIAGNÓSTICO COMPLETO
-      window.diagnosticComplete = function () {
-        console.log('🔍 === DIAGNÓSTICO COMPLETO DEL SISTEMA ===');
-
-        // 1. Verificar usuario actual
-        const currentUser = getCurrentUser();
-        console.log(`👤 Usuario actual: ${currentUser}`);
-
-        // 2. Verificar calendario
-        const container = document.getElementById('streak-calendar-grid');
-        console.log(`📅 Contenedor del calendario: ${container ? 'Existe' : 'No existe'}`);
-
-        if (container) {
-          const days = container.querySelectorAll('.calendar-day');
-          console.log(`📊 Días en calendario: ${days.length}`);
-
-          // Verificar colores aplicados
-          const colorsFound = {
-            low: container.querySelectorAll('.activity-low').length,
-            medium: container.querySelectorAll('.activity-medium').length,
-            high: container.querySelectorAll('.activity-high').length,
-            veryHigh: container.querySelectorAll('.activity-very-high').length
-          };
-
-          console.log('🎨 Distribución de colores:', colorsFound);
-        }
-
-        // 3. Verificar estilos CSS
-        const testElement = document.createElement('div');
-        testElement.className = 'calendar-day activity-very-high';
-        testElement.style.display = 'none';
-        document.body.appendChild(testElement);
-
-        const computedStyle = window.getComputedStyle(testElement);
-        const hasGradient = computedStyle.background.includes('gradient') ||
-          computedStyle.backgroundImage.includes('gradient');
-
-        console.log(`🎨 Estilos CSS aplicados: ${hasGradient ? 'Gradientes OK' : 'Gradientes NO aplicados'}`);
-        document.body.removeChild(testElement);
-
-        // 4. Verificar Firebase
-        console.log(`🔥 Firebase: ${typeof db !== 'undefined' ? 'Conectado' : 'No conectado'}`);
-
-        // 5. Verificar funciones disponibles
-        const functions = [
-          'switchUser', 'showCalendarStats', 'compareUsers',
-          'testMultipleUsers', 'checkCalendar', 'forceFullCalendar'
-        ];
-
-        console.log('🔧 Funciones disponibles:');
-        functions.forEach(func => {
-          console.log(`  ${func}: ${typeof window[func] === 'function' ? '✅' : '❌'}`);
-        });
-
-        // 6. Probar cambio de usuario
-        console.log('\n🔄 Probando cambio de usuario...');
-        const originalUser = getCurrentUser();
-        switchUser('Test User');
-        const newUser = getCurrentUser();
-        switchUser(originalUser);
-
-        console.log(`Cambio de usuario: ${newUser === 'Test User' ? '✅' : '❌'}`);
-
-        console.log('\n✅ === DIAGNÓSTICO COMPLETADO ===');
-
-        return {
-          usuario: currentUser,
-          calendario: !!container,
-          dias: container ? container.querySelectorAll('.calendar-day').length : 0,
-          estilos: hasGradient,
-          firebase: typeof db !== 'undefined',
-          funciones: functions.map(f => ({ [f]: typeof window[f] === 'function' }))
-        };
-      };
-
-      // Función de prueba SIMPLE para verificar el calendario
-      window.testCalendarNow = function () {
-        console.log('🧪 === PRUEBA SIMPLE DEL CALENDARIO ===');
-
-        const currentUser = getCurrentUser();
-        console.log(`👤 Usuario actual: ${currentUser}`);
-
-        // Generar datos de prueba
-        const activity = generateUserActivity(currentUser, 28);
-        console.log(`📊 Datos generados:`, activity);
-
-        // Contar actividad
-        const totalSongs = Object.values(activity).reduce((sum, count) => sum + count, 0);
-        const activeDays = Object.values(activity).filter(count => count > 0).length;
-        console.log(`📈 ${totalSongs} canciones en ${activeDays} días activos`);
-
-        // Forzar renderizado del calendario
-        console.log('🔄 Forzando renderizado...');
-        renderStreakCalendar().then(() => {
-          console.log('✅ Calendario renderizado');
-
-          // Verificar que se renderizó
-          const container = document.getElementById('streak-calendar-grid');
-          const days = container ? container.querySelectorAll('.calendar-day') : [];
-          console.log(`📅 ${days.length} días mostrados en el calendario`);
-
-          // Contar días con actividad en el DOM
-          const activeDaysInDOM = container ? container.querySelectorAll('.calendar-day[class*="activity-"]').length : 0;
-          console.log(`🎯 ${activeDaysInDOM} días con actividad visible en el DOM`);
-
-          if (activeDaysInDOM > 0) {
-            console.log('🎉 ¡ÉXITO! El calendario muestra actividad individual');
-          } else {
-            console.log('❌ PROBLEMA: El calendario no muestra actividad');
-          }
-        }).catch(error => {
-          console.error('❌ Error:', error);
-        });
-      };
-
-      // Función de prueba específica para el calendario
-      window.testCalendar = function (username = null) {
-        const testUser = username || getCurrentUser();
-        console.log(`🧪 PRUEBA CALENDARIO: Probando calendario para usuario: ${testUser}`);
-
-        // Establecer usuario seleccionado
-        currentSelectedUser = testUser;
-        console.log(`🎯 Usuario establecido: ${getCurrentSelectedUser()}`);
-
-        // Generar actividad de prueba
-        const activity = generateUserActivity(testUser, 28);
-        console.log(`📊 Actividad generada para ${testUser}:`, activity);
-
-        // Contar días activos
-        const activeDays = Object.values(activity).filter(count => count > 0).length;
-        const totalSongs = Object.values(activity).reduce((sum, count) => sum + count, 0);
-        console.log(`📈 Resumen: ${activeDays} días activos, ${totalSongs} canciones totales`);
-
-        // Renderizar calendario
-        renderStreakCalendar().then(() => {
-          console.log(`✅ Calendario renderizado para ${testUser}`);
-        }).catch(error => {
-          console.error(`❌ Error renderizando calendario:`, error);
-        });
-      };
-
-      // Función para probar estadísticas individuales de actividad reciente
-      window.testIndividualStats = function () {
-        console.log('📊 === PRUEBA DE ESTADÍSTICAS INDIVIDUALES ===');
-
-        const testUsers = ['Usuario', 'Ana García', 'Carlos López', 'María Rodríguez'];
-
-        testUsers.forEach(user => {
-          console.log(`\n👤 Probando usuario: ${user}`);
-
-          // Cambiar usuario
-          switchUser(user);
-
-          // Generar estadísticas
-          const activity = generateUserActivity(user, 30);
-          const totalSongs = Object.values(activity).reduce((sum, count) => sum + count, 0);
-          const activeDays = Object.values(activity).filter(count => count > 0).length;
-
-          console.log(`📈 Total canciones: ${totalSongs}`);
-          console.log(`📅 Días activos: ${activeDays}`);
-          console.log(`🎵 Actividad por día:`, Object.values(activity).slice(0, 7)); // Mostrar solo primeros 7 días
-
-          // Verificar que cada usuario tiene estadísticas únicas
-          const userHash = hashCode(user);
-          console.log(`🔑 Hash único del usuario: ${userHash}`);
-        });
-
-        console.log('\n✅ Prueba de estadísticas individuales completada');
-      };
-
-      // FUNCIÓN PARA FORZAR RECARGA CON DATOS REALES
-      window.forceRealDataCalendar = async function (userName = null) {
-        const user = userName || getCurrentUser();
-        console.log(`🔄 === FORZANDO RECARGA CON DATOS REALES PARA ${user} ===`);
-
-        try {
-          // Primero verificar datos disponibles
-          const debugInfo = await window.debugRealData(user);
-
-          // Buscar la mejor colección con datos
-          let bestCollection = null;
-          let maxUserDocs = 0;
-
-          Object.entries(debugInfo).forEach(([collection, data]) => {
-            if (!data.error && data.userDocs > maxUserDocs) {
-              maxUserDocs = data.userDocs;
-              bestCollection = collection;
-            }
-          });
-
-          if (bestCollection && maxUserDocs > 0) {
-            console.log(`✅ Usando colección '${bestCollection}' con ${maxUserDocs} documentos de ${user}`);
-
-            // Actualizar usuario si es necesario
-            if (userName) {
-              localStorage.setItem('currentUser', userName);
-            }
-
-            // Recrear calendario con datos reales
-            await createSimpleCalendar();
-
-            // Verificar resultado
-            const container = document.getElementById('streak-calendar-grid');
-            const days = container ? container.querySelectorAll('.calendar-day') : [];
-            const activeDays = container ? container.querySelectorAll('.calendar-day[class*="activity-"]') : [];
-
-            console.log(`📅 Calendario actualizado: ${days.length} días, ${activeDays.length} con actividad`);
-
-            return {
-              success: true,
-              user,
-              collection: bestCollection,
-              totalDocs: maxUserDocs,
-              calendarDays: days.length,
-              activeDays: activeDays.length
-            };
-
-          } else {
-            console.log(`⚠️ No se encontraron datos reales para ${user}, usando datos simulados`);
-            await createSimpleCalendar();
-
-            return {
-              success: false,
-              user,
-              reason: 'No hay datos reales disponibles',
-              usingSimulated: true
-            };
-          }
-
-        } catch (error) {
-          console.error('❌ Error forzando recarga:', error);
-          return { success: false, error: error.message };
-        }
-      };
-
-      console.log('🎯 Sistema de racha por usuario establecido');
     })();
 
 (function () {
@@ -20135,13 +19021,7 @@ function shouldShowStatsTicker() {
 
   // Función de notificaciones tipo Toast
   window.showNotification = function (message, type = 'info') {
-    // Crear contenedor si no existe
-    let container = document.getElementById('toast-container');
-    if (!container) {
-      container = document.createElement('div');
-      container.id = 'toast-container';
-      document.body.appendChild(container);
-    }
+    document.querySelectorAll('.toast-notification').forEach(el => el.remove());
 
     const toast = document.createElement('div');
     toast.className = `toast-notification ${type}`;
@@ -20158,7 +19038,7 @@ function shouldShowStatsTicker() {
     // Ocultar y remover
     setTimeout(() => {
       toast.classList.remove('show');
-      toast.addEventListener('transitionend', () => toast.remove());
+      toast.addEventListener('transitionend', () => toast.remove(), { once: true });
     }, 3000);
   };
 

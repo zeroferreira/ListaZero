@@ -361,8 +361,10 @@
           if (banner) {
             if (maintenanceMsg) {
               if (bannerText) bannerText.textContent = maintenanceMsg;
+              banner.hidden = false;
               banner.style.display = 'flex';
             } else {
+              banner.hidden = true;
               banner.style.display = 'none';
             }
           }
@@ -1054,212 +1056,29 @@
         });
       }
 
-      // Modo Admin: gestión de VIP y visualización de usuarios registrados
-      const ADMIN_PASS = '1415130*';
-      const adminBtn = document.getElementById('admin-btn');
-      const adminPanel = document.getElementById('admin-panel');
-
-      // Referencias del modal
-      const adminModal = document.getElementById('admin-modal');
-      const adminPassInput = document.getElementById('admin-pass-input');
-      const adminPassError = document.getElementById('admin-pass-error');
-      const adminPassCancelBtn = document.getElementById('admin-pass-cancel');
-      const adminPassConfirmBtn = document.getElementById('admin-pass-confirm');
-
-      const vipAddBtn = document.getElementById('vip-add');
-      const vipListEl = document.getElementById('vip-list');
-      const usersSelectEl = document.getElementById('all-users-select');
-      const wipeAllBtn = document.getElementById('wipe-all');
-
-      function normUser(u) {
-        return String(u || '').trim().toLowerCase().replace(/^@/, '');
-      }
-      function escapeHTML(str) {
-        return String(str)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
-      }
-
-      function getVipUsers() {
-        const arr = JSON.parse(localStorage.getItem('vipUsers') || '[]');
-        return Array.isArray(arr) ? arr : [];
-      }
-      function setVipUsers(arr) {
-        localStorage.setItem('vipUsers', JSON.stringify(arr));
-      }
-      function renderVipList() {
-        const vipUsers = getVipUsers();
-        vipListEl.innerHTML = vipUsers.map(u => `
-          <li>
-            <span>@${escapeHTML(u)}</span>
-            <button type="button" class="remove-btn" data-user="${escapeHTML(u)}">Eliminar</button>
-          </li>
-        `).join('');
-      }
-      async function renderAllUsersSelect() {
-        if (!usersSelectEl) return;
-        const users = await collectRegisteredUsers();
-        usersSelectEl.innerHTML = '<option value="">Selecciona un usuario</option>' +
-          users.map(u => `<option value="${escapeHTML(u)}">@${escapeHTML(u)}</option>`).join('');
-      }
-
-      function hasActiveAdminSession() {
-        try {
-          const params = new URLSearchParams(window.location.search);
-          if (params.get('admin') === 'true') {
-            localStorage.setItem('isAdminMode', 'true');
-            localStorage.setItem('isAdminAuthenticated', 'true');
-            sessionStorage.setItem('isAdminMode', 'true');
-            sessionStorage.setItem('isAdminAuthenticated', 'true');
-            return true;
-          }
-          return localStorage.getItem('isAdminMode') === 'true' ||
-            localStorage.getItem('isAdminAuthenticated') === 'true' ||
-            sessionStorage.getItem('isAdminMode') === 'true' ||
-            sessionStorage.getItem('isAdminAuthenticated') === 'true';
-        } catch (_) {
-          return false;
-        }
-      }
-
-      const isAdminLoggedIn = hasActiveAdminSession();
-
-      // Asegurar oculto al cargar o restaurar sesión
-      if (adminModal) adminModal.hidden = true;
-      if (isAdminLoggedIn) {
-        if (adminPanel) {
-          if (document.readyState === 'complete') {
-            initializeAdminPanelOnLoad();
-          } else {
-            window.addEventListener('load', initializeAdminPanelOnLoad);
-          }
-        }
-      } else {
-        if (adminPanel) adminPanel.hidden = true;
-      }
-
-      function initializeAdminPanelOnLoad() {
-        setTimeout(() => {
-          try {
-            if (adminPanel) {
-              adminPanel.hidden = false;
-              renderVipList?.();
-              renderAllUsersSelect?.();
-            }
-          } catch (e) {
-            console.error('Error al abrir panel de administración autologueado en index:', e);
-          }
-        }, 500);
-      }
-
-      // Abrir modal solo al hacer click en "Modo Admin"
-      adminBtn?.addEventListener('click', () => {
-        if (!adminModal || !adminPassInput || !adminPassError) return;
-        adminModal.hidden = false;
-        adminPassInput.value = '';
-        adminPassError.hidden = true;
-        adminPassInput.focus();
-      });
-
-      function tryOpenAdmin() {
-        const pass = adminPassInput?.value;
-        if (pass === ADMIN_PASS) {
-          if (!adminModal || !adminPanel) return;
-          adminModal.hidden = true;
-          adminPanel.hidden = false;
-          try {
-            localStorage.setItem('isAdminMode', 'true');
-            localStorage.setItem('isAdminAuthenticated', 'true');
-            sessionStorage.setItem('isAdminMode', 'true');
-            sessionStorage.setItem('isAdminAuthenticated', 'true');
-          } catch (_) { }
-          // Inicializar contenido del panel
-          renderVipList?.();
-          renderAllUsersSelect?.();
-        } else {
-          if (!adminPassError || !adminPassInput) return;
-          adminPassError.hidden = false;
-          adminPassInput.focus();
-        }
-      }
-
-      adminPassConfirmBtn?.addEventListener('click', tryOpenAdmin);
-      adminPassCancelBtn?.addEventListener('click', () => {
-        if (adminModal) adminModal.hidden = true; // cerrar modal sin abrir panel
-      });
-      adminPassInput?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          tryOpenAdmin();
-        }
-      });
-
-      vipAddBtn?.addEventListener('click', async () => {
-          const raw = usersSelectEl?.value || '';
-          const user = normUser(raw);
-          if (!user) {
-            alert('Selecciona un usuario registrado.');
-            return;
-          }
-          const vipUsers = getVipUsers();
-          if (vipUsers.includes(user)) {
-            alert('Ese usuario ya es VIP.');
-            return;
-          }
-          
-          try {
-            await db.collection('vipUsers').doc(user).set({ 
-              name: user,
-              activatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            }, { merge: true });
-            
-            vipUsers.push(user);
-            setVipUsers(vipUsers);
-            renderVipList();
-            alert('Usuario VIP agregado correctamente.');
-          } catch (err) {
-            console.error('Error guardando VIP:', err);
-            alert('Error al guardar VIP en la nube.');
-          }
-        });
-
-      vipListEl?.addEventListener('click', (e) => {
-        const btn = e.target.closest('.remove-btn');
-        if (!btn) return;
-        const user = btn.getAttribute('data-user');
-        if (!user) return;
-        const vipUsers = getVipUsers().filter(u => u !== user);
-        setVipUsers(vipUsers);
-        renderVipList();
-      });
-
-      wipeAllBtn?.addEventListener('click', () => {
-        const ok = confirm('Esto borrará todas las solicitudes guardadas (todos los días). ¿Quieres continuar?');
-        if (!ok) return;
-        localStorage.removeItem('solicitudes_by_day');
-        localStorage.removeItem('solicitudes');
-        renderAllUsersSelect();
-        alert('Solicitudes borradas. La lista está limpia.');
-      });
     })();
 
   let USER_ALIASES_MAP = {};
+  let __userAliasesPromise = null;
   async function loadUserAliases() {
-    try {
-      if (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length) {
-        const db = firebase.firestore();
-        const doc = await db.collection('systemConfig').doc('userAliases').get();
-        if (doc.exists) {
-          USER_ALIASES_MAP = doc.data() || {};
-          console.log('🔗 Alias de usuarios cargados en index.js:', Object.keys(USER_ALIASES_MAP).length);
+    if (__userAliasesPromise) return __userAliasesPromise;
+    __userAliasesPromise = (async () => {
+      try {
+        if (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length) {
+          const db = firebase.firestore();
+          const doc = await db.collection('systemConfig').doc('userAliases').get();
+          if (doc.exists) {
+            USER_ALIASES_MAP = doc.data() || {};
+            console.log('🔗 Alias de usuarios cargados en index.js:', Object.keys(USER_ALIASES_MAP).length);
+          }
         }
+      } catch (e) {
+        console.error('Error cargando alias en index.js:', e);
+        __userAliasesPromise = null;
       }
-    } catch (e) {
-      console.error('Error cargando alias en index.js:', e);
-    }
+      return USER_ALIASES_MAP;
+    })();
+    return __userAliasesPromise;
   }
   setTimeout(loadUserAliases, 1000);
 
@@ -1280,26 +1099,7 @@
 
 // Autenticación: ya se gestiona arriba durante la inicialización principal.
 
-  // ===== FUNCIONES DE GAMIFICACIÓN =====
-  
-  function getSongDay(s) {
-    const t = s?.timestamp || s?.ts || s?.time;
-    try {
-      const d = t ? new Date(t) : new Date();
-      return d.toISOString().split('T')[0];
-    } catch (_) {
-      return '';
-    }
-  }
-
-  // Configuración del sistema de puntos
-  const POINTS_CONFIG = {
-    SONG_REQUEST: 25,
-    DAILY_BONUS: 5,
-    STREAK_MULTIPLIER: 2,
-    VIP_BONUS: 40
-  };
-
+  // ===== FUNCIONES DE GAMIFICACIÓN (solo lectura/hidratación para el indicador de puntos) =====
   function getGamificationData(usuario) {
     const allStr = localStorage.getItem('gamificationData') || '{}';
     const all = JSON.parse(allStr);
@@ -1313,106 +1113,6 @@
       streaks: { current: 0, best: 0, lastActivity: null, calendar: {} },
       stats: { totalSongs: 0, uniqueArtists: 0, activeDays: 0, isVip: false }
     };
-  }
-
-  function saveGamificationData(usuario, data) {
-    if (!usuario || usuario === 'null' || usuario === 'undefined' || usuario.toLowerCase() === 'text/plain') {
-      console.warn(`⚠️ Intento de guardar datos para usuario inválido: ${usuario}`);
-      return;
-    }
-    const u = normalizeUserKey(usuario);
-    const allStr = localStorage.getItem('gamificationData') || '{}';
-    const all = JSON.parse(allStr);
-    all[u] = data;
-    localStorage.setItem('gamificationData', JSON.stringify(all));
-    try {
-      const db = firebase.firestore();
-      db.collection('userStats').doc(u).set({
-        gamification: data,
-        currentStreak: Number((data.streaks && data.streaks.current) || 0),
-        bestStreak: Number((data.streaks && data.streaks.best) || 0),
-        lastActivity: (data.streaks && data.streaks.lastActivity) || null,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      }, { merge: true });
-    } catch (_) {}
-  }
-
-  function addPoints(usuario, points) {
-    const data = getGamificationData(usuario);
-    data.points += points;
-    data.xp += points;
-    const newLevel = calculateLevel(data.xp);
-    if (newLevel > data.level) data.level = newLevel;
-    saveGamificationData(usuario, data);
-    return data;
-  }
-
-  function calculateLevel(xp) {
-    const levels = [
-      { level: 1, xpRequired: 0 },
-      { level: 2, xpRequired: 100 },
-      { level: 3, xpRequired: 250 },
-      { level: 4, xpRequired: 500 },
-      { level: 5, xpRequired: 1000 },
-      { level: 6, xpRequired: 2000 },
-      { level: 7, xpRequired: 5000 }
-    ];
-    
-    for (let i = levels.length - 1; i >= 0; i--) {
-      if (xp >= levels[i].xpRequired) {
-        return levels[i].level;
-      }
-    }
-    return 1;
-  }
-
-  function updateStreak(usuario) {
-    const data = getGamificationData(usuario);
-    const today = new Date().toISOString().split('T')[0];
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-
-    function getRequestsForDay(day) {
-      const byDay = JSON.parse(localStorage.getItem('solicitudes_by_day') || '{}');
-      if (Array.isArray(byDay[day]) && byDay[day].length) return byDay[day];
-      const arr = JSON.parse(localStorage.getItem('solicitudes') || '[]');
-      return arr.filter(s => {
-        const sday = s.day || getSongDay(s);
-        return sday === day;
-      });
-    }
-
-    const norm = v => String(v || '').trim().replace(/^@/, '').toLowerCase();
-    const todayRequests = getRequestsForDay(today);
-    const distinctUsersToday = new Set(todayRequests.map(s => s && norm(s.usuario))).size;
-    const userRequestedToday = todayRequests.some(s => s && norm(s.usuario) === norm(usuario));
-
-    // Día válido: 2+ usuarios distintos y el usuario actual solicitó
-    const todayValid = distinctUsersToday >= 2 && userRequestedToday;
-
-    if (!todayValid) {
-      // Día inválido: no modificar la racha ni el calendario
-      saveGamificationData(usuario, data);
-      return data.streaks.current;
-    }
-
-    // Consecutividad: incrementa solo si ayer también fue válido
-    const yesterdayValid = !!data.streaks.calendar[yesterday];
-    if (yesterdayValid) {
-      data.streaks.current++;
-    } else if (data.streaks.lastActivity !== today) {
-      data.streaks.current = 1;
-    }
-
-    // Record: conservar y actualizar si se supera
-    if (data.streaks.current > data.streaks.best) {
-      data.streaks.best = data.streaks.current;
-    }
-
-    data.streaks.lastActivity = today;
-    data.streaks.calendar[today] = true; // solo marcamos días válidos
-
-    saveGamificationData(usuario, data);
-    return data.streaks.current;
   }
 
   (function migrateLegacyGamification(){
@@ -1433,106 +1133,14 @@
       localStorage.setItem('gamificationData', JSON.stringify(all));
     } catch (_){}
   })();
-  function calculateUserStats(usuario) {
-    const solicitudes = JSON.parse(localStorage.getItem('solicitudes') || '[]');
-    const vipUsers = JSON.parse(localStorage.getItem('vipUsers') || '[]');
-    
-    const uNorm = normalizeUserKey(usuario);
-    const userSongs = solicitudes.filter(s => normalizeUserKey(s.usuario) === uNorm);
-    const uniqueArtists = [...new Set(userSongs.map(s => s.artista))].length;
-    const uniqueDays = [...new Set(userSongs.map(s => s.fecha?.split('T')[0]))].length;
-    const isVip = vipUsers.map(v => normalizeUserKey(v)).includes(uNorm);
 
-    return {
-      totalSongs: userSongs.length,
-      uniqueArtists,
-      activeDays: uniqueDays,
-      isVip
-    };
-  }
-
-  function processNewSongRequest(usuario) {
-    const streakDays = updateStreak(usuario);
-    let points = POINTS_CONFIG.SONG_REQUEST;
-    
-    // Bonus por racha
-    if (streakDays > 1) {
-      points += POINTS_CONFIG.STREAK_MULTIPLIER * Math.min(streakDays - 1, 10);
-    }
-    
-    // Bonus VIP
-    const vipUsers = JSON.parse(localStorage.getItem('vipUsers') || '[]');
-    if (vipUsers.includes(usuario)) {
-      points += POINTS_CONFIG.VIP_BONUS;
-    }
-    
-    const data = addPoints(usuario, points);
-    
-    // Actualizar estadísticas
-    const stats = calculateUserStats(usuario);
-    data.stats = { ...data.stats, ...stats };
-    saveGamificationData(usuario, data);
-    
-    // Mostrar notificación de puntos ganados
-    showPointsNotification(points, streakDays);
-  }
-
-  function showPointsNotification(points, streak) {
-    // Crear notificación temporal
-    const notification = document.createElement('div');
-    notification.style.cssText = `
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      background: linear-gradient(135deg, #4CAF50, #45a049);
-      color: white;
-      padding: 16px 20px;
-      border-radius: 12px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-      z-index: 1000;
-      animation: slideInRight 0.3s ease;
-      max-width: 300px;
-      font-family: 'Avenir', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    `;
-    
-    let message = `+${points} puntos ganados! 🎵`;
-    if (streak > 1) {
-      message += `<br><small>Racha de ${streak} días! 🔥</small>`;
-    }
-    
-    notification.innerHTML = `
-      <div style="display: flex; align-items: center; gap: 12px;">
-        <div style="font-size: 24px;">🏆</div>
-        <div style="font-size: 14px; line-height: 1.3;">${message}</div>
-      </div>
-    `;
-    
-    document.body.appendChild(notification);
-    
-    setTimeout(() => {
-      notification.remove();
-    }, 3000);
-  }
-
-  // Agregar estilos para la animación
-  const style = document.createElement('style');
-  style.textContent = `
-    @keyframes slideInRight {
-      from { transform: translateX(100%); opacity: 0; }
-      to { transform: translateX(0); opacity: 1; }
-    }
-  `;
-  document.head.appendChild(style);
-
-  // Ejemplo: cuando envías la solicitud, asegúrate de usar serverTimestamp() del SDK compat
-  // await db.collection('solicitudes').add({
-  //   usuario, cancion, artista, day,
-  //   ts: firebase.firestore.FieldValue.serverTimestamp(),
-  // });
   (async function hydrateCurrentUserPoints(){
     try {
       const currentRaw = String(localStorage.getItem('currentUser') || '').trim();
       if (!currentRaw) return;
+      if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') return;
+      const activeCfg = window.ZERO_FM_FIREBASE || (firebase.apps && firebase.apps[0] && firebase.apps[0].options);
+      if (!activeCfg || !activeCfg.databaseURL) return;
       await loadUserAliases();
       const current = normalizeUserKey(currentRaw);
       const rtdb = firebase.database();

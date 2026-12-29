@@ -1456,6 +1456,745 @@
         .container.streamer-mode #iframe-control-roulette-page {
             height: 420px !important;
         }
+
+        /* =========================================================================
+           NETFLIX-STYLE CIRCULAR PROFILE PICKER & MODALS
+           ========================================================================= */
+        .zfm-header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .zfm-profile-pill {
+            --profile-accent: #ff0050;
+            display: inline-flex;
+            align-items: center;
+            gap: 11px;
+            padding: 6px 14px 6px 7px;
+            border-radius: 999px;
+            background: rgba(18, 18, 32, 0.72);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #fff;
+            cursor: pointer;
+            font-family: inherit;
+            text-align: left;
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                        border-color 0.22s ease,
+                        box-shadow 0.22s ease,
+                        background-color 0.22s ease;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+        }
+
+        .zfm-profile-pill:hover,
+        .zfm-profile-pill:focus-visible {
+            transform: translateY(-2px);
+            border-color: var(--profile-accent);
+            background: rgba(24, 24, 42, 0.9);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 18px color-mix(in srgb, var(--profile-accent) 35%, transparent);
+            outline: none;
+        }
+
+        .zfm-profile-pill-avatar {
+            position: relative;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            flex-shrink: 0;
+            box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22);
+            overflow: visible;
+        }
+
+        .zfm-profile-pill-avatar-inner {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .zfm-profile-pill-avatar-inner img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .zfm-profile-pill-live-dot {
+            position: absolute;
+            right: -1px;
+            bottom: -1px;
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            background: #22c55e;
+            border: 2px solid #0b0b14;
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+        }
+
+        .zfm-profile-pill-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+            min-width: 0;
+        }
+
+        .zfm-profile-pill-name {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #fff;
+            line-height: 1.15;
+            white-space: nowrap;
+            max-width: 160px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .zfm-profile-pill-sub {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            line-height: 1.15;
+            white-space: nowrap;
+        }
+
+        .zfm-profile-pill-chevron {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-left: 2px;
+            transition: transform 0.2s ease, color 0.2s ease;
+        }
+
+        .zfm-profile-pill:hover .zfm-profile-pill-chevron {
+            color: #fff;
+            transform: translateY(1px);
+        }
+
+        /* Circular Profile Row & Cards (shared between Netflix Modal & Config panel) */
+        .zfm-nf-grid {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: flex-start;
+            gap: 28px;
+        }
+
+        .zfm-nf-grid.compact {
+            justify-content: flex-start;
+            gap: 20px;
+        }
+
+        .zfm-nf-card {
+            --profile-accent: #ff0050;
+            --avatar-size: 132px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            width: calc(var(--avatar-size) + 26px);
+            background: transparent;
+            border: none;
+            padding: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            color: inherit;
+            text-align: center;
+            outline: none;
+            position: relative;
+        }
+
+        .zfm-nf-grid.compact .zfm-nf-card {
+            --avatar-size: 92px;
+            width: 116px;
+            gap: 8px;
+        }
+
+        .zfm-nf-card:disabled {
+            opacity: 0.55;
+            cursor: wait;
+        }
+
+        .zfm-nf-avatar-ring {
+            position: relative;
+            width: var(--avatar-size);
+            height: var(--avatar-size);
+            border-radius: 50%;
+            padding: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                        box-shadow 0.28s ease,
+                        background 0.28s ease;
+        }
+
+        .zfm-nf-card.is-active .zfm-nf-avatar-ring {
+            background: linear-gradient(135deg, #ffffff 0%, var(--profile-accent) 100%);
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12),
+                        0 12px 32px color-mix(in srgb, var(--profile-accent) 42%, transparent);
+        }
+
+        .zfm-nf-card:hover .zfm-nf-avatar-ring,
+        .zfm-nf-card:focus-visible .zfm-nf-avatar-ring {
+            transform: scale(1.07) translateY(-4px);
+            background: linear-gradient(135deg, #ffffff 0%, var(--profile-accent) 100%);
+            box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18),
+                        0 18px 42px color-mix(in srgb, var(--profile-accent) 52%, transparent);
+        }
+
+        .zfm-nf-avatar {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: inset 0 2px 10px rgba(255, 255, 255, 0.28),
+                        inset 0 -10px 22px rgba(0, 0, 0, 0.35);
+        }
+
+        .zfm-nf-avatar::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 56%);
+            pointer-events: none;
+        }
+
+        .zfm-nf-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            transition: transform 0.35s ease;
+        }
+
+        .zfm-nf-card:hover .zfm-nf-avatar img {
+            transform: scale(1.06);
+        }
+
+        .zfm-nf-avatar-emoji {
+            font-size: calc(var(--avatar-size) * 0.43);
+            line-height: 1;
+            filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+            user-select: none;
+            position: relative;
+            z-index: 1;
+        }
+
+        .zfm-nf-active-badge {
+            position: absolute;
+            left: 50%;
+            bottom: -7px;
+            transform: translateX(-50%);
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #0d111a;
+            border: 1.5px solid #4ade80;
+            color: #86efac;
+            font-size: 0.64rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+            z-index: 3;
+        }
+
+        .zfm-nf-active-badge::before {
+            content: '';
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #22c55e;
+            box-shadow: 0 0 6px #22c55e;
+        }
+
+        .zfm-nf-edit-overlay {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: rgba(6, 6, 14, 0.62);
+            backdrop-filter: blur(2px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 2;
+            transition: background-color 0.2s ease;
+        }
+
+        .zfm-nf-edit-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.9);
+            background: rgba(15, 15, 28, 0.72);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.15rem;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+            transition: transform 0.2s ease, background-color 0.2s ease;
+        }
+
+        .zfm-nf-grid.compact .zfm-nf-edit-icon {
+            width: 34px;
+            height: 34px;
+            font-size: 0.92rem;
+        }
+
+        .zfm-nf-card:hover .zfm-nf-edit-icon {
+            transform: scale(1.12);
+            background: var(--profile-accent);
+            border-color: #fff;
+        }
+
+        .zfm-nf-name {
+            margin-top: 4px;
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #c9c9e2;
+            line-height: 1.2;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            transition: color 0.22s ease;
+        }
+
+        .zfm-nf-grid.compact .zfm-nf-name {
+            font-size: 0.9rem;
+        }
+
+        .zfm-nf-card.is-active .zfm-nf-name,
+        .zfm-nf-card:hover .zfm-nf-name,
+        .zfm-nf-card:focus-visible .zfm-nf-name {
+            color: #ffffff;
+        }
+
+        .zfm-nf-handle {
+            font-size: 0.76rem;
+            color: var(--text-secondary);
+            line-height: 1.2;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .zfm-nf-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.66rem;
+            font-weight: 600;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #cbd5e1;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* Add Profile "+" Circle */
+        .zfm-nf-add-ring {
+            width: var(--avatar-size);
+            height: var(--avatar-size);
+            border-radius: 50%;
+            border: 2px dashed rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.03);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(255, 255, 255, 0.65);
+            font-size: calc(var(--avatar-size) * 0.36);
+            font-weight: 300;
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                        border-color 0.25s ease,
+                        background-color 0.25s ease,
+                        color 0.25s ease,
+                        box-shadow 0.25s ease;
+        }
+
+        .zfm-nf-card.is-add:hover .zfm-nf-add-ring,
+        .zfm-nf-card.is-add:focus-visible .zfm-nf-add-ring {
+            transform: scale(1.07) translateY(-4px);
+            border-style: solid;
+            border-color: rgba(255, 255, 255, 0.85);
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            box-shadow: 0 14px 36px rgba(124, 58, 237, 0.3);
+        }
+
+        /* Native <dialog> Modals (Modern Web Guidance: top-layer + scroll containment + @starting-style) */
+        dialog.zfm-modal-dialog {
+            margin: auto;
+            padding: 0;
+            border: none;
+            background: transparent;
+            color: #fff;
+            max-width: min(920px, calc(100vw - 32px));
+            max-height: calc(100dvh - 32px);
+            overflow: visible;
+            opacity: 0;
+            transition-property: opacity, transform, display, overlay;
+            transition-duration: 0.26s;
+            transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+            transition-behavior: allow-discrete;
+        }
+
+        dialog.zfm-modal-dialog:modal {
+            overscroll-behavior: contain;
+        }
+
+        dialog.zfm-modal-dialog::backdrop {
+            background-color: rgba(5, 5, 12, 0);
+            backdrop-filter: blur(0px);
+            -webkit-backdrop-filter: blur(0px);
+            overflow: hidden;
+            overscroll-behavior: contain;
+            transition-property: background-color, backdrop-filter, display, overlay;
+            transition-duration: 0.26s;
+            transition-timing-function: ease-out;
+            transition-behavior: allow-discrete;
+        }
+
+        dialog.zfm-modal-dialog[open]:where(:not([data-closing])) {
+            opacity: 1;
+        }
+
+        dialog.zfm-modal-dialog[open]:where(:not([data-closing]))::backdrop {
+            background-color: rgba(5, 5, 12, 0.88);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            dialog.zfm-modal-dialog {
+                transform: scale(0.94) translateY(10px);
+            }
+            dialog.zfm-modal-dialog[open]:where(:not([data-closing])) {
+                transform: scale(1) translateY(0);
+            }
+        }
+
+        @starting-style {
+            dialog.zfm-modal-dialog[open]:where(:not([data-closing])) {
+                opacity: 0;
+            }
+            dialog.zfm-modal-dialog[open]:where(:not([data-closing]))::backdrop {
+                background-color: rgba(5, 5, 12, 0);
+                backdrop-filter: blur(0px);
+                -webkit-backdrop-filter: blur(0px);
+            }
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            @starting-style {
+                dialog.zfm-modal-dialog[open]:where(:not([data-closing])) {
+                    transform: scale(0.94) translateY(10px);
+                }
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            dialog.zfm-modal-dialog,
+            dialog.zfm-modal-dialog::backdrop {
+                transition-duration: 0.1s;
+            }
+        }
+
+        .zfm-nf-dialog-panel {
+            --spotlight-color: #7c3aed;
+            position: relative;
+            width: min(860px, calc(100vw - 32px));
+            max-height: calc(100dvh - 40px);
+            overflow-y: auto;
+            padding: 40px 36px 34px;
+            border-radius: 26px;
+            background: radial-gradient(circle at 50% -15%, color-mix(in srgb, var(--spotlight-color) 24%, transparent), transparent 60%),
+                        linear-gradient(180deg, rgba(16, 16, 28, 0.96) 0%, rgba(9, 9, 17, 0.98) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 32px 90px rgba(0, 0, 0, 0.72),
+                        0 0 60px color-mix(in srgb, var(--spotlight-color) 18%, transparent);
+            text-align: center;
+            transition: box-shadow 0.4s ease;
+        }
+
+        .zfm-dialog-close-btn {
+            position: absolute;
+            top: 18px;
+            right: 18px;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.05);
+            color: #cbd5e1;
+            font-size: 1.15rem;
+            line-height: 1;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+        }
+
+        .zfm-dialog-close-btn:hover,
+        .zfm-dialog-close-btn:focus-visible {
+            background: rgba(255, 255, 255, 0.16);
+            color: #fff;
+            transform: rotate(90deg);
+            outline: none;
+        }
+
+        .zfm-nf-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: #cbd5e1;
+            margin-bottom: 14px;
+        }
+
+        .zfm-nf-title {
+            font-size: clamp(1.7rem, 3.2vw, 2.45rem);
+            font-weight: 800;
+            letter-spacing: -0.025em;
+            color: #fff;
+            background: none;
+            -webkit-text-fill-color: #fff;
+            justify-content: center;
+            margin: 0 0 8px 0;
+        }
+
+        .zfm-nf-subtitle {
+            color: var(--text-secondary);
+            font-size: 0.94rem;
+            margin: 0 auto 34px;
+            max-width: 520px;
+            line-height: 1.45;
+        }
+
+        .zfm-nf-footer {
+            margin-top: 34px;
+            padding-top: 22px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .zfm-nf-manage-btn {
+            padding: 10px 26px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            background: transparent;
+            color: #d4d4eb;
+            font-family: inherit;
+            font-size: 0.88rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            cursor: pointer;
+            transition: all 0.22s ease;
+        }
+
+        .zfm-nf-manage-btn:hover,
+        .zfm-nf-manage-btn:focus-visible {
+            border-color: #fff;
+            color: #fff;
+            background: rgba(255, 255, 255, 0.08);
+            outline: none;
+        }
+
+        .zfm-nf-manage-btn.is-done {
+            background: #ffffff;
+            color: #090912;
+            border-color: #ffffff;
+            box-shadow: 0 6px 22px rgba(255, 255, 255, 0.25);
+        }
+
+        .zfm-nf-manage-btn.is-done:hover {
+            background: #e2e8f0;
+            color: #090912;
+        }
+
+        /* Profile Editor Dialog */
+        .zfm-editor-panel {
+            position: relative;
+            width: min(540px, calc(100vw - 32px));
+            max-height: calc(100dvh - 36px);
+            overflow-y: auto;
+            padding: 28px 28px 24px;
+            border-radius: 22px;
+            background: linear-gradient(180deg, rgba(18, 18, 32, 0.98) 0%, rgba(10, 10, 18, 0.99) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.13);
+            box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+            text-align: left;
+        }
+
+        .zfm-editor-title {
+            font-size: 1.35rem;
+            font-weight: 800;
+            color: #fff;
+            background: none;
+            -webkit-text-fill-color: #fff;
+            margin: 0 0 18px 0;
+        }
+
+        .zfm-swatch-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .zfm-swatch-btn {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: 2px solid transparent;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-size: 0.85rem;
+            font-weight: 800;
+            transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+
+        .zfm-swatch-btn:hover {
+            transform: scale(1.12);
+        }
+
+        .zfm-swatch-btn.selected {
+            border-color: #fff;
+            transform: scale(1.12);
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22);
+        }
+
+        .zfm-emoji-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .zfm-emoji-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.04);
+            font-size: 1.15rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+        }
+
+        .zfm-emoji-btn:hover {
+            transform: scale(1.1);
+            background: rgba(255, 255, 255, 0.12);
+        }
+
+        .zfm-emoji-btn.selected {
+            border-color: #fff;
+            background: rgba(124, 58, 237, 0.35);
+            box-shadow: 0 0 12px rgba(124, 58, 237, 0.4);
+        }
+
+        /* Cinematic Switching Overlay */
+        .zfm-switching-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 25000;
+            background: rgba(6, 6, 12, 0.92);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 18px;
+            text-align: center;
+            padding: 24px;
+            animation: fadeIn 0.25s ease-out;
+        }
+
+        .zfm-switching-spinner {
+            position: relative;
+            width: 146px;
+            height: 146px;
+            border-radius: 50%;
+            padding: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .zfm-switching-spinner::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg, transparent 20%, var(--switch-accent, #ff0050) 65%, #ffffff 100%);
+            animation: zfmSpinRing 1.15s linear infinite;
+        }
+
+        .zfm-switching-spinner-inner {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 4px solid #090913;
+        }
+
+        .zfm-switching-spinner-inner img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        @keyframes zfmSpinRing {
+            to { transform: rotate(360deg); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .zfm-switching-spinner::before {
+                animation: none;
+            }
+        }
     </style>
 
 
@@ -1469,6 +2208,6 @@
 
     <div id="root"></div>
 
-    <script src="dashboard.js?v=1798356127488"></script>
+    <script src="dashboard.js?v=1798532306612"></script>
 </body>
 </html>

@@ -2886,20 +2886,14 @@
         .then(() => console.log("Song marked as played in Firestore:", idsArray))
         .catch(err => console.error("Error marking song as played:", err));
 
-      // Otorgar puntos y actualizar userTotals si no es skip
+      // Otorgar puntos y actualizar userTotals si no es skip (solo en modo standalone cuando el bot NO está activo)
       const requesterUser = match && (match.usuario || match.username || match.user);
       if (requesterUser && !doSkip) {
-        const u = String(requesterUser).trim().replace(/^@/, '').toLowerCase();
-        if (u) {
+        const rawU = String(requesterUser).trim().replace(/^@/, '').toLowerCase();
+        if (rawU) {
           try {
-            const totalsRef = db.collection('playedSongs').doc('userTotals');
-            const totalsPayload = { lastUpdated: firebase.firestore.FieldValue.serverTimestamp() };
-            totalsPayload[`totals.${u}`] = firebase.firestore.FieldValue.increment(1);
-            totalsPayload[`counts.${currentDay}.${u}`] = firebase.firestore.FieldValue.increment(1);
-            totalsRef.set(totalsPayload, { merge: true }).catch(() => {});
-
-            // ⚠️ Protección anti-doble otorgamiento:
-            // Si el bot de TikTok está corriendo, él ya otorgó los puntos vía el webhook de Cider (index.js).
+            // ⚠️ Protección anti-doble otorgamiento (tanto para totalPoints como para playedSongs/userTotals):
+            // Si el bot de TikTok está corriendo, él ya incrementó userTotals y otorgó los puntos vía el webhook de Cider (index.js).
             // Primero verificamos el bot local (/api/status = 0 lecturas Firestore) y luego fallback a Firestore (margen 6 min).
             const checkBotActive = async () => {
               const apiBase = window.location.protocol === 'file:' ? 'http://localhost:3000' : '';
@@ -2917,16 +2911,47 @@
                 : 0;
               return generalData.botActive === true && (Date.now() - lastUpdate) < (6 * 60 * 1000);
             };
-            checkBotActive().then((botIsActive) => {
+            checkBotActive().then(async (botIsActive) => {
               if (!botIsActive) {
-                const statsRef = db.collection('userStats').doc(u);
-                statsRef.set({
-                  totalPoints: firebase.firestore.FieldValue.increment(25),
+                // Resolver alias canónico si está cargado en caché local
+                let canonicalU = rawU;
+                try {
+                  const aliasMap = window.userAliasesMap || {};
+                  const seen = new Set();
+                  while (aliasMap[canonicalU] && !seen.has(canonicalU)) {
+                    seen.add(canonicalU);
+                    canonicalU = String(aliasMap[canonicalU]).trim().replace(/^@/, '').toLowerCase();
+                  }
+                } catch (_) {}
+
+                const totalsRef = db.collection('playedSongs').doc('userTotals');
+                const totalsPayload = { lastUpdated: firebase.firestore.FieldValue.serverTimestamp() };
+                totalsPayload[`totals.${canonicalU}`] = firebase.firestore.FieldValue.increment(1);
+                totalsPayload[`counts.${currentDay}.${canonicalU}`] = firebase.firestore.FieldValue.increment(1);
+                totalsRef.set(totalsPayload, { merge: true }).catch(() => {});
+
+                const badgeVal = String((match && match.badge) || '').trim().toLowerCase();
+                const isVipStandalone =
+                  badgeVal === 'vip' || badgeVal === 'z0-vip' || badgeVal === 'z0-platino' ||
+                  (typeof vipUsersSet !== 'undefined' && (vipUsersSet.has(canonicalU) || vipUsersSet.has(rawU))) ||
+                  (typeof z0VipUsersSet !== 'undefined' && (z0VipUsersSet.has(canonicalU) || z0VipUsersSet.has(rawU))) ||
+                  (typeof z0PlatinumUsersSet !== 'undefined' && (z0PlatinumUsersSet.has(canonicalU) || z0PlatinumUsersSet.has(rawU)));
+                const awardPts = 25 + (isVipStandalone ? 40 : 0);
+
+                const statsRef = db.collection('userStats').doc(canonicalU);
+                const statsPayload = {
+                  totalPoints: firebase.firestore.FieldValue.increment(awardPts),
+                  totalSongPoints: firebase.firestore.FieldValue.increment(25),
+                  lastEconomyActivityAt: firebase.firestore.FieldValue.serverTimestamp(),
                   lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
-                }, { merge: true }).catch(() => {});
-                console.log(`💰 Puntos otorgados a @${u} por reproducción en Cider (+25 pts) [modo standalone]`);
+                };
+                if (isVipStandalone) {
+                  statsPayload.totalVipSongPoints = firebase.firestore.FieldValue.increment(40);
+                }
+                statsRef.set(statsPayload, { merge: true }).catch(() => {});
+                console.log(`💰 Puntos otorgados a @${canonicalU} por reproducción en Cider (+${awardPts} pts${isVipStandalone ? ' · 25+40 VIP' : ''}) [modo standalone]`);
               } else {
-                console.log(`ℹ️ Puntos por reproducción de @${u} ya otorgados por el bot de TikTok. Skipping duplicado.`);
+                console.log(`ℹ️ Puntos y userTotals de @${rawU} ya gestionados por el bot de TikTok. Skipping duplicado.`);
               }
             }).catch((err) => {
               console.warn("Error comprobando botActive para puntos en queue.js:", err);

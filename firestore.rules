@@ -12,7 +12,7 @@ service cloud.firestore {
     // - solicitudes/{doc}: { usuario, cancion, artista, day (YYYY-MM-DD), ts (request.time), ... }
     // - userStats/{userId}: { totalPoints?: number (0..10M), totalSongs?: number (0..10M), totalCheckInPoints?: number (0..10M), ... }
     // - rewards/{doc}: { name: string (1..120), cost: number (1..1M), description: string (<=500) }
-    // - rewardRequests/{doc}: { userId: string (1..128), rewardName: string (1..120), cost: number (1..1M), status: enum }
+    // - rewardRequests/{doc}: { userId: string (1..128), rewardName: string (1..120), cost: number (1..1M, o 0 si source == 'top_liker_reward' && autoApproved == true), status: enum }
     // - redeemedRewards/{doc}: { userId: string (1..128), rewardName: string (1..120), cost: number (1..1M) }
     // ===============================================================
 
@@ -111,10 +111,16 @@ service cloud.firestore {
              data.rewardName.size() > 0 &&
              data.rewardName.size() <= 120 &&
              data.cost is number &&
-             data.cost > 0 &&
-             data.cost <= 1000000 &&
+             (
+               (data.cost > 0 && data.cost <= 1000000) ||
+               (data.cost == 0 &&
+                data.get('source', '') == 'top_liker_reward' &&
+                data.get('autoApproved', false) == true)
+             ) &&
+             (!('source' in data) || data.source == null || (data.source is string && data.source.size() <= 64)) &&
+             (!('autoApproved' in data) || data.autoApproved == null || data.autoApproved is bool) &&
              data.status is string &&
-             data.status in ['pending', 'approved', 'rejected', 'cancelled', 'completed'];
+             data.status in ['pending', 'approved', 'rejected', 'cancelled', 'completed', 'delivered'];
     }
 
     // Validador para historial de recompensas canjeadas

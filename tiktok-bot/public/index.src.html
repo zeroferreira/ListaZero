@@ -1452,6 +1452,745 @@
         .container.streamer-mode #iframe-control-roulette-page {
             height: 420px !important;
         }
+
+        /* =========================================================================
+           NETFLIX-STYLE CIRCULAR PROFILE PICKER & MODALS
+           ========================================================================= */
+        .zfm-header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .zfm-profile-pill {
+            --profile-accent: #ff0050;
+            display: inline-flex;
+            align-items: center;
+            gap: 11px;
+            padding: 6px 14px 6px 7px;
+            border-radius: 999px;
+            background: rgba(18, 18, 32, 0.72);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: #fff;
+            cursor: pointer;
+            font-family: inherit;
+            text-align: left;
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                        border-color 0.22s ease,
+                        box-shadow 0.22s ease,
+                        background-color 0.22s ease;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+        }
+
+        .zfm-profile-pill:hover,
+        .zfm-profile-pill:focus-visible {
+            transform: translateY(-2px);
+            border-color: var(--profile-accent);
+            background: rgba(24, 24, 42, 0.9);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 18px color-mix(in srgb, var(--profile-accent) 35%, transparent);
+            outline: none;
+        }
+
+        .zfm-profile-pill-avatar {
+            position: relative;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            flex-shrink: 0;
+            box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22);
+            overflow: visible;
+        }
+
+        .zfm-profile-pill-avatar-inner {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .zfm-profile-pill-avatar-inner img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .zfm-profile-pill-live-dot {
+            position: absolute;
+            right: -1px;
+            bottom: -1px;
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            background: #22c55e;
+            border: 2px solid #0b0b14;
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+        }
+
+        .zfm-profile-pill-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+            min-width: 0;
+        }
+
+        .zfm-profile-pill-name {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #fff;
+            line-height: 1.15;
+            white-space: nowrap;
+            max-width: 160px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .zfm-profile-pill-sub {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            line-height: 1.15;
+            white-space: nowrap;
+        }
+
+        .zfm-profile-pill-chevron {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-left: 2px;
+            transition: transform 0.2s ease, color 0.2s ease;
+        }
+
+        .zfm-profile-pill:hover .zfm-profile-pill-chevron {
+            color: #fff;
+            transform: translateY(1px);
+        }
+
+        /* Circular Profile Row & Cards (shared between Netflix Modal & Config panel) */
+        .zfm-nf-grid {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: flex-start;
+            gap: 28px;
+        }
+
+        .zfm-nf-grid.compact {
+            justify-content: flex-start;
+            gap: 20px;
+        }
+
+        .zfm-nf-card {
+            --profile-accent: #ff0050;
+            --avatar-size: 132px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            width: calc(var(--avatar-size) + 26px);
+            background: transparent;
+            border: none;
+            padding: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            color: inherit;
+            text-align: center;
+            outline: none;
+            position: relative;
+        }
+
+        .zfm-nf-grid.compact .zfm-nf-card {
+            --avatar-size: 92px;
+            width: 116px;
+            gap: 8px;
+        }
+
+        .zfm-nf-card:disabled {
+            opacity: 0.55;
+            cursor: wait;
+        }
+
+        .zfm-nf-avatar-ring {
+            position: relative;
+            width: var(--avatar-size);
+            height: var(--avatar-size);
+            border-radius: 50%;
+            padding: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                        box-shadow 0.28s ease,
+                        background 0.28s ease;
+        }
+
+        .zfm-nf-card.is-active .zfm-nf-avatar-ring {
+            background: linear-gradient(135deg, #ffffff 0%, var(--profile-accent) 100%);
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12),
+                        0 12px 32px color-mix(in srgb, var(--profile-accent) 42%, transparent);
+        }
+
+        .zfm-nf-card:hover .zfm-nf-avatar-ring,
+        .zfm-nf-card:focus-visible .zfm-nf-avatar-ring {
+            transform: scale(1.07) translateY(-4px);
+            background: linear-gradient(135deg, #ffffff 0%, var(--profile-accent) 100%);
+            box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18),
+                        0 18px 42px color-mix(in srgb, var(--profile-accent) 52%, transparent);
+        }
+
+        .zfm-nf-avatar {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: inset 0 2px 10px rgba(255, 255, 255, 0.28),
+                        inset 0 -10px 22px rgba(0, 0, 0, 0.35);
+        }
+
+        .zfm-nf-avatar::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 56%);
+            pointer-events: none;
+        }
+
+        .zfm-nf-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            transition: transform 0.35s ease;
+        }
+
+        .zfm-nf-card:hover .zfm-nf-avatar img {
+            transform: scale(1.06);
+        }
+
+        .zfm-nf-avatar-emoji {
+            font-size: calc(var(--avatar-size) * 0.43);
+            line-height: 1;
+            filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+            user-select: none;
+            position: relative;
+            z-index: 1;
+        }
+
+        .zfm-nf-active-badge {
+            position: absolute;
+            left: 50%;
+            bottom: -7px;
+            transform: translateX(-50%);
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #0d111a;
+            border: 1.5px solid #4ade80;
+            color: #86efac;
+            font-size: 0.64rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+            z-index: 3;
+        }
+
+        .zfm-nf-active-badge::before {
+            content: '';
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #22c55e;
+            box-shadow: 0 0 6px #22c55e;
+        }
+
+        .zfm-nf-edit-overlay {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: rgba(6, 6, 14, 0.62);
+            backdrop-filter: blur(2px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 2;
+            transition: background-color 0.2s ease;
+        }
+
+        .zfm-nf-edit-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.9);
+            background: rgba(15, 15, 28, 0.72);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.15rem;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+            transition: transform 0.2s ease, background-color 0.2s ease;
+        }
+
+        .zfm-nf-grid.compact .zfm-nf-edit-icon {
+            width: 34px;
+            height: 34px;
+            font-size: 0.92rem;
+        }
+
+        .zfm-nf-card:hover .zfm-nf-edit-icon {
+            transform: scale(1.12);
+            background: var(--profile-accent);
+            border-color: #fff;
+        }
+
+        .zfm-nf-name {
+            margin-top: 4px;
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #c9c9e2;
+            line-height: 1.2;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            transition: color 0.22s ease;
+        }
+
+        .zfm-nf-grid.compact .zfm-nf-name {
+            font-size: 0.9rem;
+        }
+
+        .zfm-nf-card.is-active .zfm-nf-name,
+        .zfm-nf-card:hover .zfm-nf-name,
+        .zfm-nf-card:focus-visible .zfm-nf-name {
+            color: #ffffff;
+        }
+
+        .zfm-nf-handle {
+            font-size: 0.76rem;
+            color: var(--text-secondary);
+            line-height: 1.2;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .zfm-nf-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.66rem;
+            font-weight: 600;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #cbd5e1;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* Add Profile "+" Circle */
+        .zfm-nf-add-ring {
+            width: var(--avatar-size);
+            height: var(--avatar-size);
+            border-radius: 50%;
+            border: 2px dashed rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.03);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(255, 255, 255, 0.65);
+            font-size: calc(var(--avatar-size) * 0.36);
+            font-weight: 300;
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                        border-color 0.25s ease,
+                        background-color 0.25s ease,
+                        color 0.25s ease,
+                        box-shadow 0.25s ease;
+        }
+
+        .zfm-nf-card.is-add:hover .zfm-nf-add-ring,
+        .zfm-nf-card.is-add:focus-visible .zfm-nf-add-ring {
+            transform: scale(1.07) translateY(-4px);
+            border-style: solid;
+            border-color: rgba(255, 255, 255, 0.85);
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            box-shadow: 0 14px 36px rgba(124, 58, 237, 0.3);
+        }
+
+        /* Native <dialog> Modals (Modern Web Guidance: top-layer + scroll containment + @starting-style) */
+        dialog.zfm-modal-dialog {
+            margin: auto;
+            padding: 0;
+            border: none;
+            background: transparent;
+            color: #fff;
+            max-width: min(920px, calc(100vw - 32px));
+            max-height: calc(100dvh - 32px);
+            overflow: visible;
+            opacity: 0;
+            transition-property: opacity, transform, display, overlay;
+            transition-duration: 0.26s;
+            transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+            transition-behavior: allow-discrete;
+        }
+
+        dialog.zfm-modal-dialog:modal {
+            overscroll-behavior: contain;
+        }
+
+        dialog.zfm-modal-dialog::backdrop {
+            background-color: rgba(5, 5, 12, 0);
+            backdrop-filter: blur(0px);
+            -webkit-backdrop-filter: blur(0px);
+            overflow: hidden;
+            overscroll-behavior: contain;
+            transition-property: background-color, backdrop-filter, display, overlay;
+            transition-duration: 0.26s;
+            transition-timing-function: ease-out;
+            transition-behavior: allow-discrete;
+        }
+
+        dialog.zfm-modal-dialog[open]:where(:not([data-closing])) {
+            opacity: 1;
+        }
+
+        dialog.zfm-modal-dialog[open]:where(:not([data-closing]))::backdrop {
+            background-color: rgba(5, 5, 12, 0.88);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            dialog.zfm-modal-dialog {
+                transform: scale(0.94) translateY(10px);
+            }
+            dialog.zfm-modal-dialog[open]:where(:not([data-closing])) {
+                transform: scale(1) translateY(0);
+            }
+        }
+
+        @starting-style {
+            dialog.zfm-modal-dialog[open]:where(:not([data-closing])) {
+                opacity: 0;
+            }
+            dialog.zfm-modal-dialog[open]:where(:not([data-closing]))::backdrop {
+                background-color: rgba(5, 5, 12, 0);
+                backdrop-filter: blur(0px);
+                -webkit-backdrop-filter: blur(0px);
+            }
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            @starting-style {
+                dialog.zfm-modal-dialog[open]:where(:not([data-closing])) {
+                    transform: scale(0.94) translateY(10px);
+                }
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            dialog.zfm-modal-dialog,
+            dialog.zfm-modal-dialog::backdrop {
+                transition-duration: 0.1s;
+            }
+        }
+
+        .zfm-nf-dialog-panel {
+            --spotlight-color: #7c3aed;
+            position: relative;
+            width: min(860px, calc(100vw - 32px));
+            max-height: calc(100dvh - 40px);
+            overflow-y: auto;
+            padding: 40px 36px 34px;
+            border-radius: 26px;
+            background: radial-gradient(circle at 50% -15%, color-mix(in srgb, var(--spotlight-color) 24%, transparent), transparent 60%),
+                        linear-gradient(180deg, rgba(16, 16, 28, 0.96) 0%, rgba(9, 9, 17, 0.98) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 32px 90px rgba(0, 0, 0, 0.72),
+                        0 0 60px color-mix(in srgb, var(--spotlight-color) 18%, transparent);
+            text-align: center;
+            transition: box-shadow 0.4s ease;
+        }
+
+        .zfm-dialog-close-btn {
+            position: absolute;
+            top: 18px;
+            right: 18px;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.05);
+            color: #cbd5e1;
+            font-size: 1.15rem;
+            line-height: 1;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+        }
+
+        .zfm-dialog-close-btn:hover,
+        .zfm-dialog-close-btn:focus-visible {
+            background: rgba(255, 255, 255, 0.16);
+            color: #fff;
+            transform: rotate(90deg);
+            outline: none;
+        }
+
+        .zfm-nf-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: #cbd5e1;
+            margin-bottom: 14px;
+        }
+
+        .zfm-nf-title {
+            font-size: clamp(1.7rem, 3.2vw, 2.45rem);
+            font-weight: 800;
+            letter-spacing: -0.025em;
+            color: #fff;
+            background: none;
+            -webkit-text-fill-color: #fff;
+            justify-content: center;
+            margin: 0 0 8px 0;
+        }
+
+        .zfm-nf-subtitle {
+            color: var(--text-secondary);
+            font-size: 0.94rem;
+            margin: 0 auto 34px;
+            max-width: 520px;
+            line-height: 1.45;
+        }
+
+        .zfm-nf-footer {
+            margin-top: 34px;
+            padding-top: 22px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .zfm-nf-manage-btn {
+            padding: 10px 26px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            background: transparent;
+            color: #d4d4eb;
+            font-family: inherit;
+            font-size: 0.88rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            cursor: pointer;
+            transition: all 0.22s ease;
+        }
+
+        .zfm-nf-manage-btn:hover,
+        .zfm-nf-manage-btn:focus-visible {
+            border-color: #fff;
+            color: #fff;
+            background: rgba(255, 255, 255, 0.08);
+            outline: none;
+        }
+
+        .zfm-nf-manage-btn.is-done {
+            background: #ffffff;
+            color: #090912;
+            border-color: #ffffff;
+            box-shadow: 0 6px 22px rgba(255, 255, 255, 0.25);
+        }
+
+        .zfm-nf-manage-btn.is-done:hover {
+            background: #e2e8f0;
+            color: #090912;
+        }
+
+        /* Profile Editor Dialog */
+        .zfm-editor-panel {
+            position: relative;
+            width: min(540px, calc(100vw - 32px));
+            max-height: calc(100dvh - 36px);
+            overflow-y: auto;
+            padding: 28px 28px 24px;
+            border-radius: 22px;
+            background: linear-gradient(180deg, rgba(18, 18, 32, 0.98) 0%, rgba(10, 10, 18, 0.99) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.13);
+            box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+            text-align: left;
+        }
+
+        .zfm-editor-title {
+            font-size: 1.35rem;
+            font-weight: 800;
+            color: #fff;
+            background: none;
+            -webkit-text-fill-color: #fff;
+            margin: 0 0 18px 0;
+        }
+
+        .zfm-swatch-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .zfm-swatch-btn {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: 2px solid transparent;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            font-size: 0.85rem;
+            font-weight: 800;
+            transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+
+        .zfm-swatch-btn:hover {
+            transform: scale(1.12);
+        }
+
+        .zfm-swatch-btn.selected {
+            border-color: #fff;
+            transform: scale(1.12);
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.22);
+        }
+
+        .zfm-emoji-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .zfm-emoji-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.04);
+            font-size: 1.15rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+        }
+
+        .zfm-emoji-btn:hover {
+            transform: scale(1.1);
+            background: rgba(255, 255, 255, 0.12);
+        }
+
+        .zfm-emoji-btn.selected {
+            border-color: #fff;
+            background: rgba(124, 58, 237, 0.35);
+            box-shadow: 0 0 12px rgba(124, 58, 237, 0.4);
+        }
+
+        /* Cinematic Switching Overlay */
+        .zfm-switching-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 25000;
+            background: rgba(6, 6, 12, 0.92);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 18px;
+            text-align: center;
+            padding: 24px;
+            animation: fadeIn 0.25s ease-out;
+        }
+
+        .zfm-switching-spinner {
+            position: relative;
+            width: 146px;
+            height: 146px;
+            border-radius: 50%;
+            padding: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .zfm-switching-spinner::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg, transparent 20%, var(--switch-accent, #ff0050) 65%, #ffffff 100%);
+            animation: zfmSpinRing 1.15s linear infinite;
+        }
+
+        .zfm-switching-spinner-inner {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 4px solid #090913;
+        }
+
+        .zfm-switching-spinner-inner img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        @keyframes zfmSpinRing {
+            to { transform: rotate(360deg); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .zfm-switching-spinner::before {
+                animation: none;
+            }
+        }
     </style>
 
 
@@ -1662,6 +2401,22 @@
             const [profileFirebaseInput, setProfileFirebaseInput] = React.useState('');
             const [profileFirebaseStatus, setProfileFirebaseStatus] = React.useState('');
             const [isSwitchingProfile, setIsSwitchingProfile] = React.useState(false);
+            const [switchingTargetProfile, setSwitchingTargetProfile] = React.useState(null);
+            const [isProfilePickerOpen, setIsProfilePickerOpen] = React.useState(false);
+            const [isManageProfilesMode, setIsManageProfilesMode] = React.useState(false);
+            const [hoveredProfileAccent, setHoveredProfileAccent] = React.useState('#7c3aed');
+            const [askProfileOnOpen, setAskProfileOnOpen] = React.useState(() => {
+                try { return localStorage.getItem('zfm_ask_profile_on_open') === 'true'; } catch (_) { return false; }
+            });
+            const [profileEditorState, setProfileEditorState] = React.useState(null);
+            const [profileEditorError, setProfileEditorError] = React.useState('');
+            const [profileEditorBusy, setProfileEditorBusy] = React.useState(false);
+            const [confirmDeleteProfileTarget, setConfirmDeleteProfileTarget] = React.useState('');
+            const [isConfigManageMode, setIsConfigManageMode] = React.useState(false);
+            const profilePickerDialogRef = React.useRef(null);
+            const profileEditorDialogRef = React.useRef(null);
+            const profileAvatarInputRef = React.useRef(null);
+            const autoOpenedPickerRef = React.useRef(false);
             const [isEditingUsername, setIsEditingUsername] = React.useState(false);
             
             // Estados y referencias para evitar conflictos al arrastrar controles del reproductor de YouTube
@@ -7041,9 +7796,438 @@
                 setTimeout(checkServer, 2200);
             };
 
-            const handleProfileChange = async (newProfile) => {
-                if (!newProfile || newProfile === activeProfile) return;
+            const PROFILE_THEME_PRESETS = [
+                { id: 'tiktok-pink', label: 'Zero Pink', gradient: 'linear-gradient(135deg, #ff0050 0%, #7c3aed 100%)', accent: '#ff0050' },
+                { id: 'gaming-neon', label: 'Gaming Neon', gradient: 'linear-gradient(135deg, #8b5cf6 0%, #ec4899 55%, #f97316 100%)', accent: '#a855f7' },
+                { id: 'ocean-cyan', label: 'Ocean Cyan', gradient: 'linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%)', accent: '#06b6d4' },
+                { id: 'emerald-pulse', label: 'Emerald', gradient: 'linear-gradient(135deg, #10b981 0%, #06b6d4 100%)', accent: '#10b981' },
+                { id: 'sunset-gold', label: 'Sunset Gold', gradient: 'linear-gradient(135deg, #f59e0b 0%, #ef4444 100%)', accent: '#f59e0b' },
+                { id: 'royal-indigo', label: 'Royal', gradient: 'linear-gradient(135deg, #6366f1 0%, #a855f7 100%)', accent: '#6366f1' },
+                { id: 'crimson-rose', label: 'Crimson', gradient: 'linear-gradient(135deg, #f43f5e 0%, #be123c 100%)', accent: '#f43f5e' },
+                { id: 'aurora-mint', label: 'Aurora', gradient: 'linear-gradient(135deg, #22d3ee 0%, #a855f7 100%)', accent: '#22d3ee' }
+            ];
+            const PROFILE_EMOJI_OPTIONS = ['🎧', '🎮', '🎵', '🔥', '🎙️', '💿', '👾', '⚡', '🌟', '🎸', '🕹️', '👑', '🚀', '🎭', '💎', '🎬'];
+
+            const getProfileVisual = (profileName) => {
+                const det = profileDetails.find(d => d.name === profileName) || {};
+                const lower = String(profileName || '').toLowerCase();
+                const isGaming = det.projectId === 'zer0-gaming' || /(?:game|jueg|gaming)/i.test(lower);
+                const fallbackTheme = isGaming
+                    ? PROFILE_THEME_PRESETS[1]
+                    : (lower === 'zeroferreira' ? PROFILE_THEME_PRESETS[2] : PROFILE_THEME_PRESETS[0]);
+                const matchedTheme = PROFILE_THEME_PRESETS.find(t => t.id === det.themeId) || fallbackTheme;
+                const fallbackDisplay = isGaming
+                    ? (lower === 'gamez' ? 'Game Z' : profileName)
+                    : (lower === 'zer0ferreira' ? 'Zero FM' : (lower === 'zeroferreira' ? 'Zero Legacy' : profileName));
+                return {
+                    name: profileName,
+                    displayName: det.displayName || fallbackDisplay || 'Perfil',
+                    tiktokUsername: det.tiktokUsername || profileName || '',
+                    projectId: det.projectId || '',
+                    avatarEmoji: det.avatarEmoji || (isGaming ? '🎮' : (lower === 'zeroferreira' ? '💿' : '🎧')),
+                    avatarImage: det.avatarImage || '',
+                    themeId: matchedTheme.id,
+                    gradient: det.gradient || matchedTheme.gradient,
+                    accentColor: det.accentColor || matchedTheme.accent,
+                    subtitle: det.subtitle !== undefined && det.subtitle !== '' ? det.subtitle : (isGaming ? 'Gaming' : 'Música')
+                };
+            };
+
+            const refreshProfilesList = async () => {
                 try {
+                    const r = await fetch('/api/profiles', { cache: 'no-store' });
+                    if (!r.ok) return;
+                    const data = await r.json();
+                    setProfiles(data.profiles || ['zer0ferreira']);
+                    if (data.activeProfile) setActiveProfile(data.activeProfile);
+                    if (Array.isArray(data.profileDetails)) setProfileDetails(data.profileDetails);
+                    if (data.activeProjectId) setActiveProjectId(data.activeProjectId);
+                    if (data.configHash) setProfileConfigHash(data.configHash);
+                } catch (_) {}
+            };
+
+            // Native <dialog> top-layer exit animation helper (Modern Web Guidance fallback for Firefox/Safari)
+            const supportsDisplayTransitionRef = React.useRef(undefined);
+            const canTransitionDisplay = () => {
+                if (supportsDisplayTransitionRef.current !== undefined) return supportsDisplayTransitionRef.current;
+                if (!window.CSS || typeof window.CSS.supports !== 'function' || !window.CSS.supports('transition-behavior', 'allow-discrete') || !document.body) {
+                    return false;
+                }
+                const probe = document.createElement('div');
+                probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+                document.body.appendChild(probe);
+                getComputedStyle(probe).display;
+                probe.style.display = 'none';
+                supportsDisplayTransitionRef.current = getComputedStyle(probe).display === 'block';
+                probe.remove();
+                return supportsDisplayTransitionRef.current;
+            };
+
+            const closeDialogSmoothly = async (dialogEl, onAfterClose) => {
+                if (!dialogEl || !dialogEl.open) {
+                    if (typeof onAfterClose === 'function') onAfterClose();
+                    return;
+                }
+                const supportsTopLayerExit = Boolean(window.CSS && window.CSS.supports && window.CSS.supports('overlay', 'auto') && canTransitionDisplay());
+                if (!supportsTopLayerExit) {
+                    dialogEl.setAttribute('data-closing', '');
+                    const animations = typeof dialogEl.getAnimations === 'function' ? dialogEl.getAnimations({ subtree: true }) : [];
+                    if (animations.length > 0) {
+                        await Promise.race([
+                            Promise.allSettled(animations.map(a => a.finished)),
+                            new Promise(r => setTimeout(r, 320))
+                        ]);
+                    }
+                    if (!dialogEl.hasAttribute('data-closing')) return;
+                    dialogEl.removeAttribute('data-closing');
+                }
+                if (dialogEl.open) dialogEl.close();
+                if (typeof onAfterClose === 'function') onAfterClose();
+            };
+
+            const openProfilePicker = (manageMode = false) => {
+                setIsManageProfilesMode(Boolean(manageMode));
+                setHoveredProfileAccent(getProfileVisual(activeProfile).accentColor);
+                setIsProfilePickerOpen(true);
+            };
+
+            const closeProfilePicker = () => {
+                try { sessionStorage.setItem('zfm_profile_picker_seen', '1'); } catch (_) {}
+                closeDialogSmoothly(profilePickerDialogRef.current, () => {
+                    setIsProfilePickerOpen(false);
+                    setIsManageProfilesMode(false);
+                });
+            };
+
+            const openCreateProfileModal = () => {
+                const nextPreset = PROFILE_THEME_PRESETS[profiles.length % PROFILE_THEME_PRESETS.length];
+                setProfileEditorError('');
+                setConfirmDeleteProfileTarget('');
+                setProfileEditorState({
+                    mode: 'create',
+                    originalName: '',
+                    profileId: '',
+                    idTouched: false,
+                    displayName: '',
+                    tiktokUsername: '',
+                    subtitle: 'Live',
+                    avatarEmoji: '🎙️',
+                    avatarImage: '',
+                    themeId: nextPreset.id,
+                    firebaseRaw: '',
+                    switchAfterCreate: true
+                });
+            };
+
+            const openEditProfileModal = (profileName) => {
+                const vis = getProfileVisual(profileName);
+                setProfileEditorError('');
+                setConfirmDeleteProfileTarget('');
+                setProfileEditorState({
+                    mode: 'edit',
+                    originalName: profileName,
+                    profileId: profileName,
+                    idTouched: true,
+                    displayName: vis.displayName,
+                    tiktokUsername: vis.tiktokUsername,
+                    subtitle: vis.subtitle,
+                    avatarEmoji: vis.avatarEmoji,
+                    avatarImage: vis.avatarImage,
+                    themeId: vis.themeId,
+                    firebaseRaw: '',
+                    switchAfterCreate: false
+                });
+            };
+
+            const closeProfileEditorModal = () => {
+                if (profileEditorBusy) return;
+                closeDialogSmoothly(profileEditorDialogRef.current, () => {
+                    setProfileEditorState(null);
+                    setProfileEditorError('');
+                    setConfirmDeleteProfileTarget('');
+                });
+            };
+
+            // Sincronizar <dialog> del selector estilo Netflix con showModal(), cancel y fallback closedby="any"
+            React.useEffect(() => {
+                const dialog = profilePickerDialogRef.current;
+                if (!dialog) return;
+                if (isProfilePickerOpen && !dialog.open) {
+                    dialog.removeAttribute('data-closing');
+                    try { dialog.showModal(); } catch (_) {}
+                }
+            }, [isProfilePickerOpen]);
+
+            React.useEffect(() => {
+                const dialog = profilePickerDialogRef.current;
+                if (!dialog) return;
+                const handleCancel = (e) => {
+                    e.preventDefault();
+                    closeProfilePicker();
+                };
+                const handleNativeClose = () => {
+                    dialog.returnValue = '';
+                    try { sessionStorage.setItem('zfm_profile_picker_seen', '1'); } catch (_) {}
+                    setIsProfilePickerOpen(false);
+                    setIsManageProfilesMode(false);
+                };
+                dialog.addEventListener('cancel', handleCancel);
+                dialog.addEventListener('close', handleNativeClose);
+
+                let cleanupFallback = null;
+                if (!('closedBy' in HTMLDialogElement.prototype)) {
+                    const isOutside = (e) => {
+                        const r = dialog.getBoundingClientRect();
+                        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                    };
+                    let pressedOutside = false;
+                    const onDown = (e) => { pressedOutside = isOutside(e); };
+                    const onUp = (e) => { if (pressedOutside && isOutside(e)) closeProfilePicker(); };
+                    dialog.addEventListener('pointerdown', onDown);
+                    dialog.addEventListener('pointerup', onUp);
+                    cleanupFallback = () => {
+                        dialog.removeEventListener('pointerdown', onDown);
+                        dialog.removeEventListener('pointerup', onUp);
+                    };
+                }
+                return () => {
+                    dialog.removeEventListener('cancel', handleCancel);
+                    dialog.removeEventListener('close', handleNativeClose);
+                    if (cleanupFallback) cleanupFallback();
+                };
+            }, []);
+
+            // Sincronizar <dialog> del editor/creador de perfil con showModal()
+            React.useEffect(() => {
+                const dialog = profileEditorDialogRef.current;
+                if (!dialog) return;
+                if (profileEditorState && !dialog.open) {
+                    dialog.removeAttribute('data-closing');
+                    try { dialog.showModal(); } catch (_) {}
+                }
+            }, [profileEditorState]);
+
+            React.useEffect(() => {
+                const dialog = profileEditorDialogRef.current;
+                if (!dialog) return;
+                const handleCancel = (e) => {
+                    e.preventDefault();
+                    closeProfileEditorModal();
+                };
+                const handleNativeClose = () => {
+                    dialog.returnValue = '';
+                    setProfileEditorState(null);
+                    setProfileEditorError('');
+                    setConfirmDeleteProfileTarget('');
+                };
+                dialog.addEventListener('cancel', handleCancel);
+                dialog.addEventListener('close', handleNativeClose);
+                return () => {
+                    dialog.removeEventListener('cancel', handleCancel);
+                    dialog.removeEventListener('close', handleNativeClose);
+                };
+            }, [profileEditorBusy]);
+
+            // Abrir automáticamente el selector Netflix al iniciar sesión del navegador si el usuario lo activó
+            React.useEffect(() => {
+                if (autoOpenedPickerRef.current) return;
+                if (!askProfileOnOpen || profiles.length < 2) return;
+                try {
+                    if (sessionStorage.getItem('zfm_profile_picker_seen') === '1') {
+                        autoOpenedPickerRef.current = true;
+                        return;
+                    }
+                } catch (_) {}
+                autoOpenedPickerRef.current = true;
+                openProfilePicker(false);
+            }, [askProfileOnOpen, profiles.length]);
+
+            const handleProfileAvatarFileUpload = (e) => {
+                const file = e.target && e.target.files && e.target.files[0];
+                if (!file) return;
+                if (!file.type || !file.type.startsWith('image/')) {
+                    setProfileEditorError('Selecciona un archivo de imagen válido (PNG, JPG o WebP).');
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                        try {
+                            const size = 256;
+                            const canvas = document.createElement('canvas');
+                            canvas.width = size;
+                            canvas.height = size;
+                            const ctx = canvas.getContext('2d');
+                            const minSide = Math.min(img.width, img.height);
+                            const sx = Math.max(0, (img.width - minSide) / 2);
+                            const sy = Math.max(0, (img.height - minSide) / 2);
+                            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+                            let dataUrl = canvas.toDataURL('image/webp', 0.86);
+                            if (!dataUrl || !dataUrl.startsWith('data:image/webp')) {
+                                dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+                            }
+                            setProfileEditorState(prev => prev ? { ...prev, avatarImage: dataUrl } : prev);
+                            setProfileEditorError('');
+                        } catch (err) {
+                            setProfileEditorError('No se pudo procesar la imagen: ' + err.message);
+                        }
+                    };
+                    img.onerror = () => setProfileEditorError('No se pudo leer la imagen seleccionada.');
+                    img.src = reader.result;
+                };
+                reader.readAsDataURL(file);
+                if (e.target) e.target.value = '';
+            };
+
+            const handleSaveProfileEditor = async (e) => {
+                if (e && e.preventDefault) e.preventDefault();
+                if (!profileEditorState || profileEditorBusy) return;
+                const cleanId = String(profileEditorState.profileId || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
+                const cleanDisplay = String(profileEditorState.displayName || '').trim() || cleanId;
+                const cleanTk = String(profileEditorState.tiktokUsername || '').trim().replace(/^@/, '') || cleanId;
+
+                if (!cleanId) {
+                    setProfileEditorError('Escribe un ID de perfil válido (letras, números, guion o guion bajo).');
+                    return;
+                }
+
+                setProfileEditorBusy(true);
+                setProfileEditorError('');
+                try {
+                    if (profileEditorState.mode === 'create') {
+                        const payload = {
+                            profile: cleanId,
+                            tiktokUsername: cleanTk,
+                            displayName: cleanDisplay,
+                            avatarEmoji: profileEditorState.avatarEmoji,
+                            avatarImage: profileEditorState.avatarImage,
+                            themeId: profileEditorState.themeId,
+                            subtitle: profileEditorState.subtitle
+                        };
+                        if (profileEditorState.firebaseRaw && profileEditorState.firebaseRaw.trim()) {
+                            payload.firebaseConfig = profileEditorState.firebaseRaw.trim();
+                        }
+                        const res = await fetch('/api/create-profile', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        const data = await res.json();
+                        if (!res.ok) {
+                            setProfileEditorError(data.error || 'Error al crear perfil.');
+                            setProfileEditorBusy(false);
+                            return;
+                        }
+                        await refreshProfilesList();
+                        const shouldSwitch = Boolean(profileEditorState.switchAfterCreate);
+                        setProfileEditorBusy(false);
+                        if (profileEditorDialogRef.current && profileEditorDialogRef.current.open) {
+                            profileEditorDialogRef.current.close();
+                        }
+                        setProfileEditorState(null);
+                        if (shouldSwitch) {
+                            if (profilePickerDialogRef.current && profilePickerDialogRef.current.open) {
+                                profilePickerDialogRef.current.close();
+                            }
+                            setIsProfilePickerOpen(false);
+                            handleProfileChange(cleanId, {
+                                name: cleanId,
+                                displayName: cleanDisplay,
+                                tiktokUsername: cleanTk,
+                                avatarEmoji: profileEditorState.avatarEmoji,
+                                avatarImage: profileEditorState.avatarImage,
+                                gradient: (PROFILE_THEME_PRESETS.find(t => t.id === profileEditorState.themeId) || PROFILE_THEME_PRESETS[0]).gradient,
+                                accentColor: (PROFILE_THEME_PRESETS.find(t => t.id === profileEditorState.themeId) || PROFILE_THEME_PRESETS[0]).accent
+                            });
+                        } else {
+                            triggerSaveBadge(`✨ Perfil ${cleanDisplay} creado`);
+                        }
+                        return;
+                    }
+
+                    // Edit mode
+                    const origName = profileEditorState.originalName;
+                    const metaRes = await fetch('/api/profile/meta', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            profile: origName,
+                            displayName: cleanDisplay,
+                            tiktokUsername: cleanTk,
+                            avatarEmoji: profileEditorState.avatarEmoji,
+                            avatarImage: profileEditorState.avatarImage,
+                            themeId: profileEditorState.themeId,
+                            subtitle: profileEditorState.subtitle
+                        })
+                    });
+                    const metaData = await metaRes.json();
+                    if (!metaRes.ok || !metaData.success) {
+                        setProfileEditorError(metaData.error || 'Error al guardar cambios del perfil.');
+                        setProfileEditorBusy(false);
+                        return;
+                    }
+
+                    if (origName === activeProfile && cleanTk && cleanTk !== config.tiktokUsername) {
+                        setConfig(prev => ({ ...prev, tiktokUsername: cleanTk }));
+                    }
+
+                    // Si cambió el ID interno de carpeta, renombrar y reiniciar limpiamente
+                    if (cleanId !== origName) {
+                        const renameRes = await fetch('/api/rename-profile', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ oldName: origName, newName: cleanId })
+                        });
+                        const renameData = await renameRes.json();
+                        if (!renameRes.ok) {
+                            setProfileEditorError(renameData.error || 'Se guardó el estilo, pero no se pudo renombrar la carpeta.');
+                            setProfileEditorBusy(false);
+                            await refreshProfilesList();
+                            return;
+                        }
+                        setProfileEditorBusy(false);
+                        if (profileEditorDialogRef.current && profileEditorDialogRef.current.open) {
+                            profileEditorDialogRef.current.close();
+                        }
+                        if (profilePickerDialogRef.current && profilePickerDialogRef.current.open) {
+                            profilePickerDialogRef.current.close();
+                        }
+                        setProfileEditorState(null);
+                        setIsProfilePickerOpen(false);
+                        setSwitchingTargetProfile({
+                            ...getProfileVisual(origName),
+                            name: cleanId,
+                            displayName: cleanDisplay,
+                            avatarEmoji: profileEditorState.avatarEmoji,
+                            avatarImage: profileEditorState.avatarImage
+                        });
+                        waitForBotRestartAndReload(origName === activeProfile ? cleanId : activeProfile, profileConfigHash);
+                        return;
+                    }
+
+                    await refreshProfilesList();
+                    setProfileEditorBusy(false);
+                    closeProfileEditorModal();
+                    triggerSaveBadge(`✨ Perfil "${cleanDisplay}" actualizado`);
+                } catch (err) {
+                    setProfileEditorError('Error de red: ' + err.message);
+                    setProfileEditorBusy(false);
+                }
+            };
+
+            const handleProfileChange = async (newProfile, previewMetaOverride = null) => {
+                if (!newProfile || newProfile === activeProfile) {
+                    if (isProfilePickerOpen) closeProfilePicker();
+                    return;
+                }
+                try {
+                    try { sessionStorage.setItem('zfm_profile_picker_seen', '1'); } catch (_) {}
+                    if (profilePickerDialogRef.current && profilePickerDialogRef.current.open) {
+                        profilePickerDialogRef.current.close();
+                    }
+                    setIsProfilePickerOpen(false);
+                    setSwitchingTargetProfile(previewMetaOverride || getProfileVisual(newProfile));
                     setIsSwitchingProfile(true);
                     const res = await fetch('/api/switch-profile', {
                         method: 'POST',
@@ -7054,39 +8238,18 @@
                         waitForBotRestartAndReload(newProfile, profileConfigHash);
                     } else {
                         setIsSwitchingProfile(false);
+                        setSwitchingTargetProfile(null);
                         alert("Error al cambiar de perfil.");
                     }
                 } catch (e) {
                     setIsSwitchingProfile(false);
+                    setSwitchingTargetProfile(null);
                     alert("Error de red: " + e.message);
                 }
             };
 
-            const handleCreateProfile = async () => {
-                const name = prompt("Escribe el nombre del nuevo perfil (letras y números únicamente, ej: videojuegos):");
-                if (!name) return;
-                const cleanName = name.toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
-                if (!cleanName) return;
-
-                const tiktokInput = prompt(`Usuario de TikTok para el perfil "${cleanName}" (sin @):`, cleanName);
-                if (tiktokInput === null) return;
-                const cleanTiktok = tiktokInput.trim().replace(/^@/, '') || cleanName;
-                
-                try {
-                    const res = await fetch('/api/create-profile', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ profile: cleanName, tiktokUsername: cleanTiktok })
-                    });
-                    if (res.ok) {
-                        handleProfileChange(cleanName);
-                    } else {
-                        const data = await res.json();
-                        alert(data.error || "Error al crear perfil.");
-                    }
-                } catch (e) {
-                    alert("Error: " + e.message);
-                }
+            const handleCreateProfile = () => {
+                openCreateProfileModal();
             };
 
             const handleSaveProfileFirebase = async () => {
@@ -7104,6 +8267,7 @@
                     const data = await res.json();
                     if (res.ok && data.success) {
                         setProfileFirebaseStatus(`✅ Firebase [${data.projectId}] guardado. Reiniciando bot y overlays...`);
+                        setSwitchingTargetProfile(getProfileVisual(activeProfile));
                         waitForBotRestartAndReload(activeProfile, profileConfigHash, true);
                     } else {
                         setProfileFirebaseStatus(`❌ ${data.error || 'Error guardando configuración de Firebase.'}`);
@@ -7113,40 +8277,22 @@
                 }
             };
 
-            const handleRenameProfile = async () => {
-                const name = prompt("Escribe el nuevo nombre para este perfil (letras y números únicamente):", activeProfile);
-                if (!name) return;
-                const cleanName = name.toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
-                if (!cleanName || cleanName === activeProfile) return;
-
-                try {
-                    const res = await fetch('/api/rename-profile', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ oldName: activeProfile, newName: cleanName })
-                    });
-                    if (res.ok) {
-                        waitForBotRestartAndReload(cleanName, profileConfigHash);
-                    } else {
-                        const data = await res.json();
-                        alert(data.error || "Error al renombrar el perfil.");
-                    }
-                } catch (e) {
-                    alert("Error: " + e.message);
-                }
+            const handleRenameProfile = () => {
+                openEditProfileModal(activeProfile);
             };
 
-            const handleDeleteProfile = async (profileToDelete) => {
+            const handleDeleteProfile = async (profileToDelete, skipNativeConfirm = false) => {
                 const target = String(profileToDelete || '').trim();
                 if (!target) return;
                 if (target === activeProfile) {
-                    alert("No puedes eliminar el perfil activo. Cambia primero a otro perfil.");
+                    setProfileEditorError("No puedes eliminar el perfil activo. Cambia primero a otro perfil.");
                     return;
                 }
-                if (!confirm(`¿Eliminar el perfil "${target}"? Se borrará su carpeta local de configuración (no borra tus datos de Firebase).`)) {
+                if (!skipNativeConfirm && !confirm(`¿Eliminar el perfil "${target}"? Se borrará su carpeta local de configuración (no borra tus datos de Firebase).`)) {
                     return;
                 }
                 try {
+                    setProfileEditorBusy(true);
                     const res = await fetch('/api/delete-profile', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -7156,14 +8302,87 @@
                     if (res.ok && data.success) {
                         setProfiles(prev => prev.filter(p => p !== target));
                         setProfileDetails(prev => prev.filter(d => d.name !== target));
+                        setConfirmDeleteProfileTarget('');
+                        setProfileEditorBusy(false);
+                        if (profileEditorState && profileEditorState.originalName === target) {
+                            closeProfileEditorModal();
+                        }
                         triggerSaveBadge(`🗑️ Perfil ${target} eliminado`);
                     } else {
-                        alert(data.error || "Error al eliminar el perfil.");
+                        setProfileEditorBusy(false);
+                        setProfileEditorError(data.error || "Error al eliminar el perfil.");
                     }
                 } catch (e) {
-                    alert("Error de red: " + e.message);
+                    setProfileEditorBusy(false);
+                    setProfileEditorError("Error de red: " + e.message);
                 }
             };
+
+            const renderProfileAvatarCircles = ({ compact = false, manageMode = false, onHoverAccent = null } = {}) => (
+                <div className={`zfm-nf-grid ${compact ? 'compact' : ''}`}>
+                    {profiles.map((p) => {
+                        const vis = getProfileVisual(p);
+                        const isActive = p === activeProfile;
+                        return (
+                            <button
+                                key={p}
+                                type="button"
+                                disabled={isSwitchingProfile}
+                                className={`zfm-nf-card ${isActive ? 'is-active' : ''}`}
+                                style={{ '--profile-accent': vis.accentColor }}
+                                onMouseEnter={() => { if (onHoverAccent) onHoverAccent(vis.accentColor); }}
+                                onFocus={() => { if (onHoverAccent) onHoverAccent(vis.accentColor); }}
+                                onClick={() => {
+                                    if (manageMode) {
+                                        openEditProfileModal(p);
+                                    } else if (isActive) {
+                                        if (isProfilePickerOpen) closeProfilePicker();
+                                    } else {
+                                        handleProfileChange(p, vis);
+                                    }
+                                }}
+                                title={manageMode ? `Editar perfil "${vis.displayName}"` : (isActive ? `Perfil activo: ${vis.displayName}` : `Cambiar al perfil ${vis.displayName} (@${vis.tiktokUsername})`)}
+                            >
+                                <div className="zfm-nf-avatar-ring">
+                                    <div className="zfm-nf-avatar" style={{ background: vis.gradient }}>
+                                        {vis.avatarImage ? (
+                                            <img src={vis.avatarImage} alt={vis.displayName} />
+                                        ) : (
+                                            <span className="zfm-nf-avatar-emoji" aria-hidden="true">{vis.avatarEmoji}</span>
+                                        )}
+                                        {manageMode && (
+                                            <div className="zfm-nf-edit-overlay">
+                                                <span className="zfm-nf-edit-icon" aria-hidden="true">✏️</span>
+                                            </div>
+                                        )}
+                                    </div>
+                                    {isActive && !manageMode && (
+                                        <span className="zfm-nf-active-badge">En uso</span>
+                                    )}
+                                </div>
+                                <span className="zfm-nf-name">{vis.displayName}</span>
+                                <span className="zfm-nf-handle">@{vis.tiktokUsername}</span>
+                                {(vis.subtitle || vis.projectId) && (
+                                    <span className="zfm-nf-tag">
+                                        {vis.subtitle || vis.projectId}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
+                    <button
+                        type="button"
+                        disabled={isSwitchingProfile}
+                        className="zfm-nf-card is-add"
+                        onClick={openCreateProfileModal}
+                        title="Crear nuevo perfil"
+                    >
+                        <div className="zfm-nf-add-ring" aria-hidden="true">+</div>
+                        <span className="zfm-nf-name">Agregar perfil</span>
+                        <span className="zfm-nf-handle">Nuevo canal</span>
+                    </button>
+                </div>
+            );
 
             // Event simulation triggers (por defecto SOLO en vista previa local salvo forceLive o toggle 📡 activo)
             const triggerOverlayTest = async (type, customText, userData, opts = {}) => {
@@ -8337,8 +9556,40 @@
 
                     {/* Header bar */}
                     <header style={{ marginBottom: '30px' }}>
-                        <h1>🎛️ Bot Zero Control</h1>
-                        <div className="subtitle">Configura tu bot de pedidos e interactúa con overlays premium en tiempo real</div>
+                        <div className="zfm-header-top">
+                            <div>
+                                <h1>🎛️ Bot Zero Control</h1>
+                                <div className="subtitle" style={{ marginBottom: '18px' }}>Configura tu bot de pedidos e interactúa con overlays premium en tiempo real</div>
+                            </div>
+                            {(() => {
+                                const activeVis = getProfileVisual(activeProfile);
+                                return (
+                                    <button
+                                        type="button"
+                                        className="zfm-profile-pill"
+                                        style={{ '--profile-accent': activeVis.accentColor }}
+                                        onClick={() => openProfilePicker(false)}
+                                        title="Cambiar o administrar perfiles (estilo Netflix)"
+                                    >
+                                        <span className="zfm-profile-pill-avatar">
+                                            <span className="zfm-profile-pill-avatar-inner" style={{ background: activeVis.gradient }}>
+                                                {activeVis.avatarImage ? (
+                                                    <img src={activeVis.avatarImage} alt={activeVis.displayName} />
+                                                ) : (
+                                                    <span aria-hidden="true">{activeVis.avatarEmoji}</span>
+                                                )}
+                                            </span>
+                                            <span className="zfm-profile-pill-live-dot" aria-hidden="true"></span>
+                                        </span>
+                                        <span className="zfm-profile-pill-meta">
+                                            <span className="zfm-profile-pill-name">{activeVis.displayName}</span>
+                                            <span className="zfm-profile-pill-sub">@{activeVis.tiktokUsername} · Cambiar perfil</span>
+                                        </span>
+                                        <span className="zfm-profile-pill-chevron" aria-hidden="true">▾</span>
+                                    </button>
+                                );
+                            })()}
+                        </div>
 
                         <div className="status-bar">
                             <div className={`badge ${status.ciderConnected ? 'active' : 'inactive'}`}>
@@ -8567,69 +9818,48 @@
                                 {/* SUBPANEL 1: COMANDOS & BOT */}
                                 {activeConfigSub === 'commands' && (
                                     <div className="glass-card">
-                                        {/* Perfil Switcher Section */}
-                                        <div style={{ marginBottom: '25px', paddingBottom: '20px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                                            <h3 style={{ marginBottom: '14px', fontSize: '1.2rem', fontWeight: '700', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                <span>👤 Perfil Activo (Multiusuario)</span>
-                                            </h3>
-                                            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                                                <div style={{ flexGrow: 1 }}>
-                                                    <select 
-                                                        value={activeProfile} 
+                                        {/* Perfil Switcher Section (Netflix-style circular gallery) */}
+                                        <div style={{ marginBottom: '25px', paddingBottom: '22px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '18px' }}>
+                                                <div>
+                                                    <h3 style={{ marginBottom: '4px', fontSize: '1.2rem', fontWeight: '700', color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        <span>✨ Perfiles de Transmisión</span>
+                                                    </h3>
+                                                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                                        {isConfigManageMode
+                                                            ? 'Toca cualquier círculo para cambiar foto, nombre, color, @TikTok o eliminarlo.'
+                                                            : 'Elige un perfil circular para cambiar tu cuenta de TikTok, Firebase y overlays.'}
+                                                    </span>
+                                                </div>
+                                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                                    <button
+                                                        type="button"
+                                                        className={`zfm-nf-manage-btn ${isConfigManageMode ? 'is-done' : ''}`}
+                                                        style={{ padding: '7px 14px', fontSize: '0.78rem' }}
                                                         disabled={isSwitchingProfile}
-                                                        onChange={(e) => handleProfileChange(e.target.value)}
-                                                        style={{ width: '100%', padding: '10px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', borderRadius: '6px' }}
+                                                        onClick={() => setIsConfigManageMode(prev => !prev)}
                                                     >
-                                                        {profiles.map(p => {
-                                                            const det = profileDetails.find(d => d.name === p);
-                                                            const tk = det && det.tiktokUsername ? `@${det.tiktokUsername}` : `@${p}`;
-                                                            const proj = det && det.projectId ? ` · DB: ${det.projectId}` : '';
-                                                            const isGamingDb = det && det.projectId === 'zer0-gaming';
-                                                            let label = `${isGamingDb ? '🎮' : '👤'} ${p} (${tk})${proj}`;
-                                                            if (p === 'gamez' || p === 'videojuegos') label = `🎮 Videojuegos [${p}] (${tk})${proj}`;
-                                                            else if (p === 'zer0ferreira') label = `🎵 Música [${p}] (${tk})${proj}`;
-                                                            else if (p === 'zeroferreira') label = `🎵 Música Legacy [${p}] (${tk})${proj}`;
-                                                            return <option key={p} value={p}>{label}</option>;
-                                                        })}
-                                                    </select>
+                                                        {isConfigManageMode ? '✓ Listo' : '✏️ Administrar'}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="btn"
+                                                        disabled={isSwitchingProfile}
+                                                        onClick={() => openProfilePicker(false)}
+                                                        style={{ padding: '7px 14px', fontSize: '0.78rem', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '999px', fontWeight: '700', color: '#e2e8f0' }}
+                                                        title="Abrir selector de perfiles en pantalla completa"
+                                                    >
+                                                        📺 Pantalla completa
+                                                    </button>
                                                 </div>
-                                                <button 
-                                                    className="btn" 
-                                                    disabled={isSwitchingProfile}
-                                                    onClick={handleRenameProfile}
-                                                    style={{ padding: '10px 14px', background: 'rgba(255,255,255,0.06)', border: 'none', borderRadius: '6px', fontWeight: 'bold' }}
-                                                    title="Renombrar perfil activo"
-                                                >
-                                                    ✏️ Renombrar
-                                                </button>
-                                                <button 
-                                                    className="btn" 
-                                                    disabled={isSwitchingProfile}
-                                                    onClick={handleCreateProfile}
-                                                    style={{ padding: '10px 16px', background: 'linear-gradient(135deg, #ec4899, #8b5cf6)', border: 'none', borderRadius: '6px', fontWeight: 'bold' }}
-                                                >
-                                                    ➕ Crear Perfil
-                                                </button>
                                             </div>
-                                            {profiles.length > 1 && (
-                                                <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-                                                    <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Perfiles inactivos:</span>
-                                                    {profiles.filter(p => p !== activeProfile).map(p => (
-                                                        <button
-                                                            key={`del-${p}`}
-                                                            type="button"
-                                                            disabled={isSwitchingProfile}
-                                                            onClick={() => handleDeleteProfile(p)}
-                                                            style={{ padding: '3px 8px', fontSize: '0.72rem', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.1)', color: '#fca5a5', cursor: 'pointer' }}
-                                                            title={`Eliminar perfil inactivo "${p}"`}
-                                                        >
-                                                            🗑️ {p}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            )}
+
+                                            <div style={{ padding: '18px 14px 12px', borderRadius: '18px', background: 'rgba(0, 0, 0, 0.24)', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                                                {renderProfileAvatarCircles({ compact: true, manageMode: isConfigManageMode })}
+                                            </div>
+
                                             {isSwitchingProfile && (
-                                                <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(124, 58, 237, 0.18)', border: '1px solid rgba(124, 58, 237, 0.45)', color: '#e9d5ff', fontSize: '0.84rem', fontWeight: '600' }}>
+                                                <div style={{ marginTop: '12px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(124, 58, 237, 0.18)', border: '1px solid rgba(124, 58, 237, 0.45)', color: '#e9d5ff', fontSize: '0.84rem', fontWeight: '600' }}>
                                                     🔄 Cambiando perfil y reiniciando el bot... El Dashboard y todos los overlays abiertos en OBS/TikTok Live Studio se recargarán automáticamente en unos segundos.
                                                 </div>
                                             )}
@@ -19946,6 +21176,383 @@
                             </div>
                         </div>
                     )}
+
+                    {/* Netflix-style Fullscreen Profile Picker (<dialog>) */}
+                    <dialog
+                        ref={profilePickerDialogRef}
+                        className="zfm-modal-dialog"
+                        closedby="any"
+                        aria-labelledby="zfm-nf-picker-title"
+                    >
+                        <div className="zfm-nf-dialog-panel" style={{ '--spotlight-color': hoveredProfileAccent }}>
+                            <button
+                                type="button"
+                                className="zfm-dialog-close-btn"
+                                onClick={closeProfilePicker}
+                                aria-label="Cerrar selector de perfiles"
+                            >
+                                ✕
+                            </button>
+
+                            <div className="zfm-nf-eyebrow">
+                                <span>ZERO FM</span>
+                                <span>•</span>
+                                <span>MULTIPERFIL</span>
+                            </div>
+
+                            <h1 id="zfm-nf-picker-title" className="zfm-nf-title">
+                                {isManageProfilesMode ? 'Administrar perfiles' : '¿Quién va a transmitir hoy?'}
+                            </h1>
+
+                            <p className="zfm-nf-subtitle">
+                                {isManageProfilesMode
+                                    ? 'Selecciona un círculo para personalizar su foto, nombre, color, cuenta de TikTok o eliminarlo.'
+                                    : 'Selecciona un perfil para sincronizar tu canal de TikTok, base de datos Firebase y todos tus overlays al instante.'}
+                            </p>
+
+                            {renderProfileAvatarCircles({
+                                compact: false,
+                                manageMode: isManageProfilesMode,
+                                onHoverAccent: setHoveredProfileAccent
+                            })}
+
+                            <div className="zfm-nf-footer">
+                                <button
+                                    type="button"
+                                    className={`zfm-nf-manage-btn ${isManageProfilesMode ? 'is-done' : ''}`}
+                                    onClick={() => setIsManageProfilesMode(prev => !prev)}
+                                >
+                                    {isManageProfilesMode ? '✓ Listo' : '✏️ Administrar perfiles'}
+                                </button>
+
+                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={askProfileOnOpen}
+                                        onChange={(e) => {
+                                            const checked = e.target.checked;
+                                            setAskProfileOnOpen(checked);
+                                            try { localStorage.setItem('zfm_ask_profile_on_open', String(checked)); } catch (_) {}
+                                        }}
+                                        style={{ width: '15px', height: '15px', accentColor: '#ff0050', cursor: 'pointer' }}
+                                    />
+                                    <span>Mostrar esta pantalla de perfiles al abrir el Dashboard</span>
+                                </label>
+                            </div>
+                        </div>
+                    </dialog>
+
+                    {/* Create / Edit Profile Modal (<dialog>) */}
+                    <dialog
+                        ref={profileEditorDialogRef}
+                        className="zfm-modal-dialog"
+                        aria-labelledby="zfm-profile-editor-title"
+                    >
+                        {profileEditorState && (() => {
+                            const selectedTheme = PROFILE_THEME_PRESETS.find(t => t.id === profileEditorState.themeId) || PROFILE_THEME_PRESETS[0];
+                            const isEdit = profileEditorState.mode === 'edit';
+                            const isTargetActive = isEdit && profileEditorState.originalName === activeProfile;
+                            const canDelete = isEdit && !isTargetActive && profiles.length > 1;
+                            const folderChanged = isEdit && String(profileEditorState.profileId || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').trim() !== profileEditorState.originalName;
+                            return (
+                                <form className="zfm-editor-panel" onSubmit={handleSaveProfileEditor}>
+                                    <button
+                                        type="button"
+                                        className="zfm-dialog-close-btn"
+                                        onClick={closeProfileEditorModal}
+                                        aria-label="Cerrar editor de perfil"
+                                        disabled={profileEditorBusy}
+                                    >
+                                        ✕
+                                    </button>
+
+                                    <h1 id="zfm-profile-editor-title" className="zfm-editor-title">
+                                        {isEdit ? '✏️ Personalizar perfil' : '✨ Nuevo perfil'}
+                                    </h1>
+
+                                    {/* Live circular avatar preview */}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '18px', padding: '14px 16px', borderRadius: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', marginBottom: '18px' }}>
+                                        <div
+                                            className="zfm-nf-avatar-ring"
+                                            style={{ width: '88px', height: '88px', flexShrink: 0, background: `linear-gradient(135deg, #fff 0%, ${selectedTheme.accent} 100%)`, boxShadow: `0 10px 28px color-mix(in srgb, ${selectedTheme.accent} 40%, transparent)` }}
+                                        >
+                                            <div className="zfm-nf-avatar" style={{ background: selectedTheme.gradient }}>
+                                                {profileEditorState.avatarImage ? (
+                                                    <img src={profileEditorState.avatarImage} alt="Vista previa" />
+                                                ) : (
+                                                    <span style={{ fontSize: '2.25rem', lineHeight: 1 }} aria-hidden="true">{profileEditorState.avatarEmoji || '🎧'}</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div style={{ fontSize: '1.08rem', fontWeight: 800, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                {profileEditorState.displayName.trim() || profileEditorState.profileId || 'Tu Perfil'}
+                                            </div>
+                                            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '10px' }}>
+                                                @{profileEditorState.tiktokUsername.trim().replace(/^@/, '') || profileEditorState.profileId || 'usuario'} · {profileEditorState.subtitle.trim() || 'Live'}
+                                            </div>
+                                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                                <input
+                                                    ref={profileAvatarInputRef}
+                                                    type="file"
+                                                    accept="image/*"
+                                                    style={{ display: 'none' }}
+                                                    onChange={handleProfileAvatarFileUpload}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => profileAvatarInputRef.current && profileAvatarInputRef.current.click()}
+                                                    style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.18)', background: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                                                >
+                                                    📷 Subir foto
+                                                </button>
+                                                {profileEditorState.avatarImage && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setProfileEditorState(prev => prev ? { ...prev, avatarImage: '' } : prev)}
+                                                        style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.12)', color: '#fca5a5', fontSize: '0.76rem', fontWeight: 600, cursor: 'pointer' }}
+                                                    >
+                                                        Quitar foto
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Display Name & Tag */}
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1.35fr 1fr', gap: '12px', marginBottom: '14px' }}>
+                                        <div>
+                                            <label style={{ marginBottom: '6px', fontSize: '0.82rem' }}>Nombre visible</label>
+                                            <input
+                                                type="text"
+                                                autoFocus
+                                                maxLength={32}
+                                                placeholder="Ej: Zero FM, Game Z..."
+                                                value={profileEditorState.displayName}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    setProfileEditorState(prev => {
+                                                        if (!prev) return prev;
+                                                        const next = { ...prev, displayName: val };
+                                                        if (prev.mode === 'create' && !prev.idTouched) {
+                                                            const slug = val.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24);
+                                                            next.profileId = slug;
+                                                            if (!prev.tiktokUsername) next.tiktokUsername = slug;
+                                                        }
+                                                        return next;
+                                                    });
+                                                }}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label style={{ marginBottom: '6px', fontSize: '0.82rem' }}>Etiqueta / Canal</label>
+                                            <input
+                                                type="text"
+                                                maxLength={24}
+                                                placeholder="Música, Gaming..."
+                                                value={profileEditorState.subtitle}
+                                                onChange={(e) => setProfileEditorState(prev => prev ? { ...prev, subtitle: e.target.value } : prev)}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* TikTok Username & Internal ID */}
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
+                                        <div>
+                                            <label style={{ marginBottom: '6px', fontSize: '0.82rem' }}>Usuario de TikTok (sin @)</label>
+                                            <input
+                                                type="text"
+                                                placeholder="zer0ferreira"
+                                                value={profileEditorState.tiktokUsername}
+                                                onChange={(e) => setProfileEditorState(prev => prev ? { ...prev, tiktokUsername: e.target.value } : prev)}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label style={{ marginBottom: '6px', fontSize: '0.82rem' }}>ID de carpeta</label>
+                                            <input
+                                                type="text"
+                                                placeholder="gamez"
+                                                value={profileEditorState.profileId}
+                                                onChange={(e) => setProfileEditorState(prev => prev ? { ...prev, profileId: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''), idTouched: true } : prev)}
+                                            />
+                                        </div>
+                                    </div>
+                                    {folderChanged && (
+                                        <div style={{ marginBottom: '12px', padding: '8px 10px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#fde68a', fontSize: '0.76rem' }}>
+                                            ⚠️ Cambiar el ID de carpeta renombrará el perfil y reiniciará el bot automáticamente.
+                                        </div>
+                                    )}
+
+                                    {/* Color Theme Swatches */}
+                                    <div style={{ marginBottom: '14px' }}>
+                                        <label style={{ marginBottom: '8px', fontSize: '0.82rem' }}>Color y halo del círculo</label>
+                                        <div className="zfm-swatch-row">
+                                            {PROFILE_THEME_PRESETS.map(theme => (
+                                                <button
+                                                    key={theme.id}
+                                                    type="button"
+                                                    className={`zfm-swatch-btn ${profileEditorState.themeId === theme.id ? 'selected' : ''}`}
+                                                    style={{ background: theme.gradient }}
+                                                    onClick={() => setProfileEditorState(prev => prev ? { ...prev, themeId: theme.id } : prev)}
+                                                    title={theme.label}
+                                                    aria-label={`Color ${theme.label}`}
+                                                >
+                                                    {profileEditorState.themeId === theme.id ? '✓' : ''}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Icon / Emoji Picker */}
+                                    <div style={{ marginBottom: '14px' }}>
+                                        <label style={{ marginBottom: '8px', fontSize: '0.82rem' }}>Ícono (si no usas foto)</label>
+                                        <div className="zfm-emoji-grid">
+                                            {PROFILE_EMOJI_OPTIONS.map(em => (
+                                                <button
+                                                    key={em}
+                                                    type="button"
+                                                    className={`zfm-emoji-btn ${!profileEditorState.avatarImage && profileEditorState.avatarEmoji === em ? 'selected' : ''}`}
+                                                    onClick={() => setProfileEditorState(prev => prev ? { ...prev, avatarEmoji: em, avatarImage: '' } : prev)}
+                                                >
+                                                    {em}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* Optional Image URL */}
+                                    <div style={{ marginBottom: '14px' }}>
+                                        <label style={{ marginBottom: '6px', fontSize: '0.82rem' }}>O pega enlace de imagen (https://...)</label>
+                                        <input
+                                            type="text"
+                                            placeholder="https://... (opcional)"
+                                            value={profileEditorState.avatarImage && profileEditorState.avatarImage.startsWith('data:') ? '' : (profileEditorState.avatarImage || '')}
+                                            onChange={(e) => setProfileEditorState(prev => prev ? { ...prev, avatarImage: e.target.value.trim() } : prev)}
+                                        />
+                                    </div>
+
+                                    {/* Create-only options */}
+                                    {!isEdit && (
+                                        <>
+                                            <details style={{ marginBottom: '12px' }}>
+                                                <summary style={{ cursor: 'pointer', fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                                                    🔥 Configuración Firebase propia (opcional)
+                                                </summary>
+                                                <textarea
+                                                    rows={4}
+                                                    value={profileEditorState.firebaseRaw}
+                                                    onChange={(e) => setProfileEditorState(prev => prev ? { ...prev, firebaseRaw: e.target.value } : prev)}
+                                                    placeholder={'{\n  "apiKey": "...",\n  "projectId": "..."\n}'}
+                                                    style={{ width: '100%', marginTop: '8px', padding: '10px', fontFamily: 'monospace', fontSize: '0.76rem', background: 'rgba(0,0,0,0.45)', color: '#e2e8f0', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', resize: 'vertical' }}
+                                                />
+                                            </details>
+                                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginBottom: '14px', fontSize: '0.82rem', fontWeight: 500, color: '#cbd5e1', cursor: 'pointer' }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={profileEditorState.switchAfterCreate}
+                                                    onChange={(e) => setProfileEditorState(prev => prev ? { ...prev, switchAfterCreate: e.target.checked } : prev)}
+                                                    style={{ width: '15px', height: '15px', accentColor: '#ff0050' }}
+                                                />
+                                                <span>Activar este perfil automáticamente al crearlo</span>
+                                            </label>
+                                        </>
+                                    )}
+
+                                    {profileEditorError && (
+                                        <div style={{ marginBottom: '12px', padding: '9px 12px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#fca5a5', fontSize: '0.8rem' }}>
+                                            ❌ {profileEditorError}
+                                        </div>
+                                    )}
+
+                                    {/* Safe Delete Zone for inactive profiles */}
+                                    {canDelete && (
+                                        <div style={{ marginTop: '6px', marginBottom: '16px', padding: '12px', borderRadius: '12px', background: 'rgba(239, 68, 68, 0.07)', border: '1px solid rgba(239, 68, 68, 0.25)' }}>
+                                            {confirmDeleteProfileTarget === profileEditorState.originalName ? (
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                                    <span style={{ fontSize: '0.8rem', color: '#fecaca', lineHeight: 1.4 }}>
+                                                        ¿Seguro que quieres eliminar <strong>{profileEditorState.displayName || profileEditorState.originalName}</strong>? Se borrará su carpeta local (no borra tus datos en Firebase).
+                                                    </span>
+                                                    <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                                                        <button
+                                                            type="button"
+                                                            disabled={profileEditorBusy}
+                                                            onClick={() => handleDeleteProfile(profileEditorState.originalName, true)}
+                                                            style={{ padding: '7px 12px', borderRadius: '8px', border: '1px solid #ef4444', background: '#dc2626', color: '#fff', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                                                        >
+                                                            Sí, eliminar
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={profileEditorBusy}
+                                                            onClick={() => setConfirmDeleteProfileTarget('')}
+                                                            style={{ padding: '7px 12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(255,255,255,0.06)', color: '#fff', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
+                                                        >
+                                                            Conservar
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                                                    <span style={{ fontSize: '0.78rem', color: '#fca5a5' }}>Zona de peligro (perfil inactivo)</span>
+                                                    <button
+                                                        type="button"
+                                                        disabled={profileEditorBusy}
+                                                        onClick={() => setConfirmDeleteProfileTarget(profileEditorState.originalName)}
+                                                        style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.4)', background: 'rgba(239,68,68,0.12)', color: '#fca5a5', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                                                    >
+                                                        🗑️ Eliminar perfil
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary"
+                                            disabled={profileEditorBusy}
+                                            onClick={closeProfileEditorModal}
+                                        >
+                                            Cancelar
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            className="btn btn-primary"
+                                            disabled={profileEditorBusy}
+                                            style={{ background: selectedTheme.gradient, border: 'none' }}
+                                        >
+                                            {profileEditorBusy ? '⏳ Guardando...' : (isEdit ? '💾 Guardar cambios' : '✨ Crear perfil')}
+                                        </button>
+                                    </div>
+                                </form>
+                            );
+                        })()}
+                    </dialog>
+
+                    {/* Cinematic Profile Switching Overlay */}
+                    {isSwitchingProfile && (() => {
+                        const targetVis = switchingTargetProfile || getProfileVisual(activeProfile);
+                        return (
+                            <div className="zfm-switching-overlay" role="status" aria-live="polite">
+                                <div className="zfm-switching-spinner" style={{ '--switch-accent': targetVis.accentColor }}>
+                                    <div className="zfm-switching-spinner-inner" style={{ background: targetVis.gradient }}>
+                                        {targetVis.avatarImage ? (
+                                            <img src={targetVis.avatarImage} alt={targetVis.displayName} />
+                                        ) : (
+                                            <span style={{ fontSize: '3.2rem', lineHeight: 1 }} aria-hidden="true">{targetVis.avatarEmoji}</span>
+                                        )}
+                                    </div>
+                                </div>
+                                <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#fff', letterSpacing: '-0.02em' }}>
+                                    Cambiando a {targetVis.displayName}...
+                                </div>
+                                <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', maxWidth: '420px', lineHeight: 1.5 }}>
+                                    Reiniciando bot y sincronizando overlays en OBS y TikTok Live Studio. En unos segundos todo cargará automáticamente.
+                                </div>
+                            </div>
+                        );
+                    })()}
                 </div>
             );
         }
