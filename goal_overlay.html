@@ -1981,6 +1981,8 @@
         // =============================================
         //  STATE
         // =============================================
+        let goalConfigHydrated = !!P_TARGET;
+
         let cfg = {
             goalType:       P_TYPE   || 'likes',
             goalTarget:     P_TARGET || 1000,
@@ -2138,6 +2140,7 @@
 
                 function applyGoalOverlayConfigData(d) {
                     if (!d || typeof d !== 'object') return;
+                    goalConfigHydrated = true;
                     console.log('[Firebase] goalOverlayConfig actualizado ✓', d);
 
                     // URL params take priority over Firestore config
@@ -2198,6 +2201,7 @@
                     cfg.outsideShadowOpacity = typeConfig.outsideShadowOpacity !== undefined ? typeConfig.outsideShadowOpacity : (d.outsideShadowOpacity !== undefined ? d.outsideShadowOpacity : 80);
 
                     applyConfig();
+                    if (currentValue > 0) updateProgress(currentValue);
                 }
 
                 function applyGeneralStatsData(d) {
@@ -2715,7 +2719,7 @@
                     emitSparks(100);
                     startConfetti();
                 }
-            } else {
+            } else if (goalConfigHydrated) {
                 // Modo Normal: sparks normales en hitos
                 const milestones = [25, 50, 75, 100];
                 const prevPct    = Math.min(100, (prev / target) * 100);
@@ -2726,7 +2730,7 @@
             }
 
             const pctInt  = Math.round(pct);
-            const isComp  = pct >= 100;
+            const isComp  = goalConfigHydrated && pct >= 100;
 
             // Animate counter
             animateCounter(
@@ -3827,6 +3831,141 @@
             const items = Array.from(likeContributors.values());
 
             if (items.length === 0) {
+                const fillPct = Math.min(100, Math.max(0, window.currentBarPct || 0));
+                const baseHex = cfg.primaryColor || '#ff0a2f';
+                const hiHex = shiftColor(baseHex, 45);
+                const baseRgb = hexToRgb(baseHex) || { r: 255, g: 10, b: 47 };
+                const hiRgb = hexToRgb(hiHex) || { r: 255, g: 90, b: 120 };
+
+                if (mode === 'names-led') {
+                    const LED_COUNT = 34;
+                    let wrap = clip.querySelector('.led-liquid-wrap');
+                    if (!wrap) {
+                        clip.innerHTML = '';
+                        wrap = document.createElement('div');
+                        wrap.className = 'led-liquid-wrap';
+                        const stage = document.createElement('div');
+                        stage.className = 'led-stage';
+                        const backglow = document.createElement('div');
+                        backglow.className = 'led-backglow';
+                        const grid = document.createElement('div');
+                        grid.className = 'led-liquid-grid';
+                        for (let i = 0; i < LED_COUNT; i++) {
+                            const cell = document.createElement('div');
+                            cell.className = 'led-cell';
+                            grid.appendChild(cell);
+                        }
+                        const sheen = document.createElement('div');
+                        sheen.className = 'led-liquid-sheen';
+                        const namesOv = document.createElement('div');
+                        namesOv.className = 'led-names-overlay';
+                        stage.appendChild(backglow);
+                        stage.appendChild(grid);
+                        stage.appendChild(sheen);
+                        stage.appendChild(namesOv);
+                        wrap.appendChild(stage);
+                        clip.appendChild(wrap);
+                    }
+                    const litCount = Math.round((fillPct / 100) * LED_COUNT);
+                    const backglow = wrap.querySelector('.led-backglow');
+                    const sheen = wrap.querySelector('.led-liquid-sheen');
+                    if (backglow) {
+                        backglow.style.width = fillPct + '%';
+                        backglow.style.background = `linear-gradient(90deg, ${baseHex}, ${hiHex})`;
+                    }
+                    if (sheen) sheen.style.width = fillPct + '%';
+                    wrap.querySelectorAll('.led-cell').forEach((cell, idx) => {
+                        if (idx < litCount) {
+                            const t = litCount > 1 ? (idx / (litCount - 1)) : 0;
+                            const r = Math.round(baseRgb.r + (hiRgb.r - baseRgb.r) * t);
+                            const g = Math.round(baseRgb.g + (hiRgb.g - baseRgb.g) * t);
+                            const b = Math.round(baseRgb.b + (hiRgb.b - baseRgb.b) * t);
+                            cell.classList.add('lit');
+                            cell.style.setProperty('--led-c', `rgb(${r}, ${g}, ${b})`);
+                            cell.style.setProperty('--led-g', `rgba(${r}, ${g}, ${b}, 0.72)`);
+                        } else {
+                            cell.classList.remove('lit', 'pulse');
+                        }
+                    });
+                    const namesOv = wrap.querySelector('.led-names-overlay');
+                    if (namesOv) {
+                        namesOv.style.width = Math.max(fillPct, 100) + '%';
+                        namesOv.innerHTML = '<div class="names-empty-hint">❤️ ¡Da tap para meter tu nombre aquí!</div>';
+                    }
+                    return;
+                }
+
+                if (mode === 'names-eq') {
+                    let wrap = clip.querySelector('.eq-flex');
+                    if (!wrap || !wrap.querySelector('[data-user-key="__ambient__"]')) {
+                        clip.innerHTML = '';
+                        wrap = document.createElement('div');
+                        wrap.className = 'eq-flex';
+                        const el = document.createElement('div');
+                        el.className = 'eq-seg';
+                        el.dataset.userKey = '__ambient__';
+                        el.style.flexGrow = '1';
+                        el.style.setProperty('--c-base', baseHex);
+                        el.style.setProperty('--c-hi', hiHex);
+                        el.style.setProperty('--c-dark', `rgba(${baseRgb.r}, ${baseRgb.g}, ${baseRgb.b}, 0.42)`);
+                        const bars = document.createElement('div');
+                        bars.className = 'eq-bars';
+                        for (let b = 0; b < 16; b++) {
+                            const col = document.createElement('div');
+                            col.className = 'eq-bar-col';
+                            const bf = document.createElement('div');
+                            bf.className = 'eq-bar-fill';
+                            const pk = document.createElement('div');
+                            pk.className = 'eq-bar-peak';
+                            col.appendChild(bf);
+                            col.appendChild(pk);
+                            bars.appendChild(col);
+                        }
+                        const nSp = document.createElement('span');
+                        nSp.className = 'eq-name';
+                        nSp.textContent = '❤️ ¡Da tap para meter tu nombre aquí!';
+                        el.appendChild(bars);
+                        el.appendChild(nSp);
+                        wrap.appendChild(el);
+                        clip.appendChild(wrap);
+                    }
+                    startEqLoop();
+                    return;
+                }
+
+                if (mode === 'names-diagonal') {
+                    clip.innerHTML = '';
+                    const wrap = document.createElement('div');
+                    wrap.className = 'diag-flex';
+                    const seg = document.createElement('div');
+                    seg.className = 'diag-seg';
+                    seg.dataset.userKey = '__ambient__';
+                    seg.style.flexGrow = '1';
+                    seg.style.setProperty('--c-base', baseHex);
+                    seg.style.setProperty('--c-hi', hiHex);
+                    seg.innerHTML = '<span class="diag-label"><span class="diag-name">❤️ ¡Da tap para meter tu nombre aquí!</span></span>';
+                    wrap.appendChild(seg);
+                    clip.appendChild(wrap);
+                    return;
+                }
+
+                if (mode === 'names-oled') {
+                    clip.innerHTML = '';
+                    const wrap = document.createElement('div');
+                    wrap.className = 'oled-flex';
+                    const cell = document.createElement('div');
+                    cell.className = 'oled-cell';
+                    cell.dataset.userKey = '__ambient__';
+                    cell.style.flexGrow = '1';
+                    cell.style.setProperty('--c-base', baseHex);
+                    cell.style.setProperty('--c-hi', hiHex);
+                    cell.style.setProperty('--c-glow', `rgba(${baseRgb.r}, ${baseRgb.g}, ${baseRgb.b}, 0.55)`);
+                    cell.innerHTML = '<span class="oled-name">❤️ ¡Da tap para meter tu nombre aquí!</span>';
+                    wrap.appendChild(cell);
+                    clip.appendChild(wrap);
+                    return;
+                }
+
                 clip.innerHTML = '';
                 const hint = document.createElement('div');
                 hint.className = 'names-empty-hint';
@@ -4079,6 +4218,7 @@
 
                 const namesOv = wrap.querySelector('.led-names-overlay');
                 namesOv.style.width = fillPct + '%';
+                namesOv.querySelectorAll('.names-empty-hint').forEach((h) => h.remove());
                 const exMap = new Map();
                 namesOv.querySelectorAll('.wave-name-seg').forEach((el) => exMap.set(el.dataset.userKey, el));
                 const keep = new Set(top.map((x) => x.user.toLowerCase()));
