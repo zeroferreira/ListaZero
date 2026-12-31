@@ -4844,6 +4844,7 @@
                     }, 8000);
                 } else if (event.data.action === 'updateConfig') {
                     console.log("[goal_overlay] Config de prueba recibida:", event.data.payload);
+                    goalConfigHydrated = true;
                     window.isTestActive = false;
                     if (window.testGoalTimeout) clearTimeout(window.testGoalTimeout);
                     const prevLayout = cfg.layoutMode;
@@ -4856,20 +4857,22 @@
                     if (window.lastRealProgress !== undefined) {
                         updateProgress(window.lastRealProgress);
                     } else {
-                        // Restore currentValue progress based on raw current content text
-                        let currentVal = 0;
-                        const elCurrent = document.getElementById('goalCurrent');
-                        if (elCurrent) {
-                            currentVal = parseInt(elCurrent.textContent.replace(/,/g, '')) || 0;
-                        }
-                        updateProgress(currentVal);
+                        updateProgress(currentValue || 0);
                     }
-                    // Si acaba de elegir uno de los temas de nombres en la vista previa, mostrar ráfaga demo inmediata
-                    if (isNamesLayoutMode(cfg.layoutMode) && (prevLayout !== cfg.layoutMode || likeContributors.size === 0)) {
+                    // Si acaba de elegir uno de los temas de nombres en la vista previa, mostrar nombres demo inmediatos y suaves
+                    if (isNamesLayoutMode(cfg.layoutMode)) {
                         if ((window.currentBarPct || 0) < 25) {
-                            updateProgress(Math.round((cfg.goalTarget || 1000) * 0.62));
+                            updateProgress(Math.round((cfg.goalTarget || 1000) * 0.72));
                         }
-                        triggerDemoLikeVolley(4);
+                        if (likeContributors.size === 0) {
+                            upsertContributor('shen', 'Shen', 64, 64);
+                            upsertContributor('mika', 'Mika', 52, 52);
+                            upsertContributor('luna', 'Luna', 38, 38);
+                            upsertContributor('kira', 'Kira', 28, 28);
+                            renderNamesFill('shen', 18);
+                        } else if (prevLayout !== cfg.layoutMode) {
+                            renderNamesFill(null);
+                        }
                     }
                 }
             }

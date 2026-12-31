@@ -3442,6 +3442,8 @@
             }, []);
 
             // Goals Config
+            const [autoApplyGoalStyle, setAutoApplyGoalStyle] = React.useState(false);
+            const demoTapCursorRef = React.useRef(0);
             const [goals, setGoals] = React.useState({
                 follows: {
                     goalTarget: 500,
@@ -7673,21 +7675,22 @@
                 }
             };
 
-            // Goal config save
-            const handleSaveGoalsConfig = async (type = '') => {
+            // Goal config save (acepta overrideGoals para evitar estado obsoleto en cambios de 1 clic)
+            const handleSaveGoalsConfig = async (type = '', overrideGoals = null) => {
+                const payloadGoals = overrideGoals || goals;
                 // Guardar localmente primero
-                localStorage.setItem('offline_goals_config', JSON.stringify(goals));
+                localStorage.setItem('offline_goals_config', JSON.stringify(payloadGoals));
                 
                 const typeLabels = { follows: 'Seguidores', likes: 'Likes', shares: 'Compartidos', coins: 'Monedas' };
                 const label = typeLabels[type] || '';
-                const badgeMsg = label ? `🎯 Meta de ${label} guardada` : '🎯 ¡Meta guardada!';
+                const badgeMsg = label ? `🎯 Meta de ${label} aplicada en OBS / TikTok` : '🎯 ¡Meta guardada!';
                 const offlineMsg = label ? `💾 Meta de ${label}: Guardada (Offline)` : '💾 Meta: Guardada en navegador (Offline)';
                 
                 try {
                     const res = await fetch('/api/goals/config', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(goals)
+                        body: JSON.stringify(payloadGoals)
                     });
                     const data = await res.json();
                     triggerSaveBadge(badgeMsg);
@@ -8612,20 +8615,14 @@
                     iframe.contentWindow.postMessage({
                         action: 'updateConfig',
                         payload: {
+                            ...gConfig,
                             goalType: type,
-                            goalTarget: gConfig.goalTarget,
-                            goalLabel: gConfig.goalLabel,
-                            goalRewardText: gConfig.goalRewardText,
-                            primaryColor: gConfig.primaryColor,
-                            enabled: gConfig.enabled,
-                            goalsOpacity: gConfig.goalsOpacity,
-                            goalsRadius: gConfig.goalsRadius,
                             layoutMode: gConfig.layoutMode || 'premium'
                         }
                     }, '*');
 
                     // Simular un incremento dinámico en la barra de progreso
-                    const mockProgress = Math.round(gConfig.goalTarget * (0.5 + Math.random() * 0.4));
+                    const mockProgress = Math.round((gConfig.goalTarget || 1000) * (0.5 + Math.random() * 0.4));
                     iframe.contentWindow.postMessage({
                         action: 'triggerTestGoal',
                         payload: { value: mockProgress }
@@ -8634,6 +8631,30 @@
                 
                 const typeLabels = { follows: 'Seguidores', likes: 'Likes', shares: 'Compartidos', coins: 'Monedas' };
                 triggerSaveBadge(`🎯 Meta de ${typeLabels[type] || type} simulada`);
+            };
+
+            const sendDemoLikeTapToGoalPreview = (type) => {
+                const iframe = document.getElementById(`iframe-goals-${type}`);
+                if (!iframe || !iframe.contentWindow) return;
+                const demoUsers = ['Shen', 'Mika', 'Luna', 'Kira', 'Zero', 'Neo'];
+                const user = demoUsers[demoTapCursorRef.current % demoUsers.length];
+                demoTapCursorRef.current += 1;
+                iframe.contentWindow.postMessage({
+                    action: 'triggerLikeImpact',
+                    payload: { user: user.toLowerCase(), displayName: user, count: 15 + (demoTapCursorRef.current % 3) * 8 }
+                }, '*');
+            };
+
+            const handleQuickGoalPatch = (goalKey, patch) => {
+                const updated = {
+                    ...goals,
+                    [goalKey]: { ...(goals[goalKey] || {}), ...patch }
+                };
+                setGoals(updated);
+                sendConfigToIframe(`iframe-goals-${goalKey}`, { ...updated[goalKey], goalType: goalKey });
+                if (autoApplyGoalStyle) {
+                    handleSaveGoalsConfig(goalKey, updated);
+                }
             };
 
             const triggerGoalsReset = async () => {
@@ -15914,7 +15935,7 @@
                                                                         const updated = { ...goals };
                                                                         updated[t.key] = { ...config, enabled: e.target.checked };
                                                                         setGoals(updated);
-                                                                        handleSaveGoalsConfig(t.key);
+                                                                        handleSaveGoalsConfig(t.key, updated);
                                                                     }} 
                                                                 />
                                                                 <span className="slider"></span>
@@ -16007,18 +16028,152 @@
                                                                         </div>
                                                                         <iframe 
                                                                             id={`iframe-goals-${t.key}`} 
-                                                                            src={`./goal_overlay.html?type=${t.key}&v=3`} 
+                                                                            src={`./goal_overlay.html?type=${t.key}&v=4`} 
                                                                             className="preview-iframe" 
                                                                             style={{ height: '180px' }}
+                                                                            onLoad={() => sendConfigToIframe(`iframe-goals-${t.key}`, { ...config, goalType: t.key })}
                                                                         ></iframe>
                                                                     </div>
 
-                                                                    <div className="grid-2" style={{ marginTop: '15px' }}>
-                                                                        <button className="btn btn-primary" onClick={() => { handleSaveGoalsConfig(t.key); triggerGoalTest(t.key); }} style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }}>
-                                                                            ⚡ Simular Progreso
+                                                                    {/* Probador Rápido de Estilos (1 Clic — sin entrar al modal) */}
+                                                                    <div style={{ marginTop: '12px', padding: '12px', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.09)' }}>
+                                                                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
+                                                                            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc' }}>🎨 Estilo Rápido (1 clic)</span>
+                                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                                                                <div style={{ display: 'inline-flex', background: 'rgba(0,0,0,0.35)', borderRadius: '7px', padding: '2px', border: '1px solid rgba(255,255,255,0.1)' }} title="Posición de la caja debajo de la barra">
+                                                                                    {[
+                                                                                        { id: 'left', label: '⬅️' },
+                                                                                        { id: 'center', label: '↔️' },
+                                                                                        { id: 'right', label: '➡️' }
+                                                                                    ].map((al) => {
+                                                                                        const isAl = (config.countersAlign || 'center') === al.id;
+                                                                                        return (
+                                                                                            <button
+                                                                                                key={al.id}
+                                                                                                type="button"
+                                                                                                onClick={() => handleQuickGoalPatch(t.key, { countersAlign: al.id })}
+                                                                                                title={al.id === 'left' ? 'Izquierda' : al.id === 'right' ? 'Derecha' : 'Centro'}
+                                                                                                style={{
+                                                                                                    padding: '3px 7px',
+                                                                                                    borderRadius: '5px',
+                                                                                                    border: 'none',
+                                                                                                    cursor: 'pointer',
+                                                                                                    fontSize: '0.76rem',
+                                                                                                    background: isAl ? 'rgba(236, 72, 153, 0.4)' : 'transparent',
+                                                                                                    color: '#fff'
+                                                                                                }}
+                                                                                            >
+                                                                                                {al.label}
+                                                                                            </button>
+                                                                                        );
+                                                                                    })}
+                                                                                </div>
+                                                                                {t.key === 'likes' && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={() => sendDemoLikeTapToGoalPreview(t.key)}
+                                                                                        style={{ padding: '4px 9px', borderRadius: '7px', border: '1px solid rgba(236,72,153,0.45)', background: 'rgba(236,72,153,0.18)', color: '#fbcfe8', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                                                                                        title="Simula un tap con nombre en la vista previa"
+                                                                                    >
+                                                                                        ❤️ +Tap Demo
+                                                                                    </button>
+                                                                                )}
+                                                                                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.73rem', color: autoApplyGoalStyle ? '#4ade80' : '#94a3b8', cursor: 'pointer', margin: 0 }} title="Si lo activas, cada clic guarda directo a OBS y TikTok Live Studio">
+                                                                                    <input
+                                                                                        type="checkbox"
+                                                                                        checked={autoApplyGoalStyle}
+                                                                                        onChange={(e) => setAutoApplyGoalStyle(e.target.checked)}
+                                                                                        style={{ width: 'auto', margin: 0 }}
+                                                                                    />
+                                                                                    📡 En vivo
+                                                                                </label>
+                                                                            </div>
+                                                                        </div>
+
+                                                                        {t.key === 'likes' && (
+                                                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                                                                                {[
+                                                                                    { id: 'names-eq', label: '🎧 Equalizer' },
+                                                                                    { id: 'names-waveform', label: '🎙️ Waveform' },
+                                                                                    { id: 'names-led', label: '🏎️ LED Líquido' },
+                                                                                    { id: 'names-diagonal', label: '💎 Diagonal' },
+                                                                                    { id: 'names-spatial', label: '🌊 Espacial' },
+                                                                                    { id: 'names-oled', label: '🎛️ Glass OLED' },
+                                                                                    { id: 'names-melt', label: '⚡ Fusión' },
+                                                                                    { id: 'names-liquid', label: '💧 Letras' }
+                                                                                ].map((th) => {
+                                                                                    const active = (config.layoutMode || 'premium') === th.id;
+                                                                                    return (
+                                                                                        <button
+                                                                                            key={th.id}
+                                                                                            type="button"
+                                                                                            onClick={() => handleQuickGoalPatch(t.key, { layoutMode: th.id })}
+                                                                                            style={{
+                                                                                                padding: '5px 10px',
+                                                                                                borderRadius: '999px',
+                                                                                                fontSize: '0.76rem',
+                                                                                                fontWeight: active ? 800 : 600,
+                                                                                                cursor: 'pointer',
+                                                                                                background: active ? 'linear-gradient(135deg, rgba(236,72,153,0.45), rgba(168,85,247,0.45))' : 'rgba(0,0,0,0.34)',
+                                                                                                border: active ? '1px solid rgba(244,114,182,0.95)' : '1px solid rgba(255,255,255,0.12)',
+                                                                                                color: active ? '#ffffff' : '#cbd5e1',
+                                                                                                boxShadow: active ? '0 0 12px rgba(236,72,153,0.35)' : 'none',
+                                                                                                transition: 'all 0.16s ease'
+                                                                                            }}
+                                                                                        >
+                                                                                            {th.label}
+                                                                                        </button>
+                                                                                    );
+                                                                                })}
+                                                                            </div>
+                                                                        )}
+
+                                                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                                                                            {[
+                                                                                { id: 'minimalista', label: 'Minimalista' },
+                                                                                { id: 'premium', label: 'Premium' },
+                                                                                { id: 'minimal', label: 'Minimal' },
+                                                                                { id: 'inline', label: 'Integrado' },
+                                                                                { id: 'skewed', label: 'Sesgado' },
+                                                                                ...(t.key === 'likes' ? [
+                                                                                    { id: 'names-pills', label: '🧱 Cápsulas' },
+                                                                                    { id: 'names-blocks', label: '⚔️ Bloques' }
+                                                                                ] : [])
+                                                                            ].map((th) => {
+                                                                                const active = (config.layoutMode || 'premium') === th.id;
+                                                                                return (
+                                                                                    <button
+                                                                                        key={th.id}
+                                                                                        type="button"
+                                                                                        onClick={() => handleQuickGoalPatch(t.key, { layoutMode: th.id })}
+                                                                                        style={{
+                                                                                            padding: '4px 9px',
+                                                                                            borderRadius: '999px',
+                                                                                            fontSize: '0.73rem',
+                                                                                            fontWeight: active ? 700 : 500,
+                                                                                            cursor: 'pointer',
+                                                                                            background: active ? 'rgba(168,85,247,0.35)' : 'rgba(255,255,255,0.04)',
+                                                                                            border: active ? '1px solid rgba(192,132,252,0.85)' : '1px solid rgba(255,255,255,0.09)',
+                                                                                            color: active ? '#ffffff' : '#94a3b8',
+                                                                                            transition: 'all 0.16s ease'
+                                                                                        }}
+                                                                                    >
+                                                                                        {th.label}
+                                                                                    </button>
+                                                                                );
+                                                                            })}
+                                                                        </div>
+                                                                    </div>
+
+                                                                    <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '8px', marginTop: '12px' }}>
+                                                                        <button className="btn btn-primary" onClick={() => handleSaveGoalsConfig(t.key)} style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px', padding: '9px 10px', fontSize: '0.82rem' }}>
+                                                                            💾 Aplicar a OBS/TikTok
                                                                         </button>
-                                                                        <button className="btn btn-secondary" onClick={() => { setShowModalState(true); triggerGoalTest(t.key); }} style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', color: '#a855f7', borderColor: '#a855f7' }}>
-                                                                            ⚙️ Personalizar Meta
+                                                                        <button className="btn btn-secondary" onClick={() => triggerGoalTest(t.key)} style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px', padding: '9px 10px', fontSize: '0.82rem' }}>
+                                                                            ⚡ Simular
+                                                                        </button>
+                                                                        <button className="btn btn-secondary" onClick={() => { setShowModalState(true); triggerGoalTest(t.key, { localOnly: true }); }} style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px', padding: '9px 10px', fontSize: '0.82rem', color: '#a855f7', borderColor: '#a855f7' }}>
+                                                                            ⚙️ Más Ajustes
                                                                         </button>
                                                                     </div>
                                                                 </div>
@@ -16047,7 +16202,7 @@
                                                             
                                                             <div className="personalize-modal-body" style={{ padding: '20px', overflowY: 'auto' }}>
                                                                 {/* 1. Visual Customization */}
-                                                                    <details name="goal-config-group" className="collapsible-config-details" style={{ marginBottom: '25px', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '15px' }}>
+                                                                    <details open name="goal-config-group" className="collapsible-config-details" style={{ marginBottom: '25px', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '15px' }}>
                                                                         <summary className="collapsible-config-summary" style={{ cursor: 'pointer',  marginBottom: '15px', color: t.color }}><span>🎨 Estilo Visual</span></summary>
                                                                         <div style={{ marginTop: '15px' }}>
                                                                         <div className="form-group" style={{ marginBottom: '15px' }}>
