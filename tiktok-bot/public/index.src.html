@@ -16068,6 +16068,12 @@
                                                                                 <option value="minimalista">Minimalista</option>
                                                                                 {t.key === 'likes' && (
                                                                                     <optgroup label="⚡ Temas con Nombres en Vivo (Likes)">
+                                                                                        <option value="names-eq">🎧 Minimalista · Zero FM Equalizer (Reactivo)</option>
+                                                                                        <option value="names-waveform">🎙️ Minimalista · Audio Waveform Líquida (Fundido)</option>
+                                                                                        <option value="names-led">🏎️ Minimalista · LED Liquid Gradient (Fundido)</option>
+                                                                                        <option value="names-diagonal">💎 Minimalista · Cortes Diagonales (Broadcast F1)</option>
+                                                                                        <option value="names-spatial">🌊 Minimalista · Degradado Espacial (+Likes flotantes)</option>
+                                                                                        <option value="names-oled">🎛️ Minimalista · Celdas Glass OLED (Studio Neón)</option>
                                                                                         <option value="names-melt">⚡ Minimalista · Fusión Líquida (Rayo + Derretido)</option>
                                                                                         <option value="names-liquid">💧 Minimalista · Letras Líquidas (Se desarma en letras)</option>
                                                                                         <option value="names-pills">🧱 Nombres: Cápsulas Apiladas (Rayo + Tetris)</option>
@@ -16075,8 +16081,14 @@
                                                                                     </optgroup>
                                                                                 )}
                                                                             </select>
-                                                                            {['names-melt', 'names-liquid', 'names-pills', 'names-blocks'].includes(config.layoutMode) && (
+                                                                            {['names-eq', 'names-waveform', 'names-led', 'names-diagonal', 'names-spatial', 'names-oled', 'names-melt', 'names-liquid', 'names-pills', 'names-blocks'].includes(config.layoutMode) && (
                                                                                 <div style={{ marginTop: '8px', padding: '8px 10px', borderRadius: '6px', background: 'rgba(236, 72, 153, 0.12)', border: '1px solid rgba(236, 72, 153, 0.35)', fontSize: '0.78rem', color: '#fbcfe8', lineHeight: 1.4 }}>
+                                                                                    {config.layoutMode === 'names-eq' && '🎧 Minimalista Zero FM Equalizer: estilo Minimalista con ecualizador VU-Meter reactivo (peak-hold blanco) que salta con cada ráfaga de likes y sigue el pulso de la música.'}
+                                                                                    {config.layoutMode === 'names-waveform' && '🎙️ Minimalista Audio Waveform Líquida: onda de audio continua con degradado líquido sin divisiones entre usuarios, textura vítrea orgánica y pico reactivo al dar like.'}
+                                                                                    {config.layoutMode === 'names-led' && '🏎️ Minimalista LED Liquid Gradient: micro-segmentos LED con transición RGB fundida como cristal líquido entre los colores de cada usuario.'}
+                                                                                    {config.layoutMode === 'names-diagonal' && '💎 Cortes Diagonales Broadcast: cada usuario tiene su bloque diagonal de color con su nombre, conteo y corona 👑 para el MVP, sin rayos ni texto rondando.'}
+                                                                                    {config.layoutMode === 'names-spatial' && '🌊 Degradado Espacial: barra fluida multicolor sin cortes con los nombres anclados en su tono y un "+likes" flotante sobre su propio nombre.'}
+                                                                                    {config.layoutMode === 'names-oled' && '🎛️ Celdas Glass OLED: estilo hardware de estudio con cristal oscuro y línea neón inferior en el color exacto de cada usuario.'}
                                                                                     {config.layoutMode === 'names-melt' && '⚡ Diseño Minimalista limpio fusionado con Fusión Líquida: el nombre entra como rayo, se derrite al chocar y corre dentro del relleno.'}
                                                                                     {config.layoutMode === 'names-liquid' && '💧 Diseño Minimalista con física de Letras Líquidas: cada nombre impacta el frente ondulante, se desarma en letras individuales y llena el contenedor como fluido.'}
                                                                                     {config.layoutMode === 'names-pills' && '🧱 Cada usuario entra como rayo y se acomoda como cápsula compacta dentro de la barra. Si repite likes, brilla y sube su contador sin duplicarse.'}
@@ -16227,20 +16239,40 @@
                                                                         </div>
                                                                     </div>
                                                                     <div className="form-group" style={{ marginTop: '15px' }}>
-                                                                        <label>Alineación de la Caja de Meta (Debajo de la Barra)</label>
-                                                                        <select 
-                                                                            value={config.countersAlign || 'center'} 
-                                                                            onChange={(e) => {
-                                                                                const updated = { ...goals };
-                                                                                updated[t.key] = { ...config, countersAlign: e.target.value };
-                                                                                setGoals(updated);
-                                                                            }}
-                                                                            style={{ width: '100%', padding: '8px', borderRadius: '6px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.15)', color: '#ffffff' }}
-                                                                        >
-                                                                            <option value="left">Izquierda</option>
-                                                                            <option value="center">Centro</option>
-                                                                            <option value="right">Derecha</option>
-                                                                        </select>
+                                                                        <label>Posición de la Caja de Meta (Debajo de la Barra)</label>
+                                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                                                                            {[
+                                                                                { id: 'left', label: '⬅️ Izquierda' },
+                                                                                { id: 'center', label: '↔️ Centro' },
+                                                                                { id: 'right', label: '➡️ Derecha' }
+                                                                            ].map((opt) => {
+                                                                                const active = (config.countersAlign || 'center') === opt.id;
+                                                                                return (
+                                                                                    <button
+                                                                                        key={opt.id}
+                                                                                        type="button"
+                                                                                        onClick={() => {
+                                                                                            const updated = { ...goals };
+                                                                                            updated[t.key] = { ...config, countersAlign: opt.id };
+                                                                                            setGoals(updated);
+                                                                                        }}
+                                                                                        style={{
+                                                                                            padding: '8px 10px',
+                                                                                            borderRadius: '8px',
+                                                                                            cursor: 'pointer',
+                                                                                            fontWeight: active ? 700 : 500,
+                                                                                            fontSize: '0.84rem',
+                                                                                            background: active ? 'rgba(236, 72, 153, 0.24)' : 'rgba(0,0,0,0.3)',
+                                                                                            border: active ? '1px solid rgba(236, 72, 153, 0.85)' : '1px solid rgba(255,255,255,0.15)',
+                                                                                            color: active ? '#ffffff' : '#cbd5e1',
+                                                                                            transition: 'all 0.2s ease'
+                                                                                        }}
+                                                                                    >
+                                                                                        {opt.label}
+                                                                                    </button>
+                                                                                );
+                                                                            })}
+                                                                        </div>
                                                                     </div>
                                                                     <div className="form-group" style={{ marginTop: '15px' }}>
                                                                         <label>Distancia a la Barra (Separación): {config.countersSpacing !== undefined ? config.countersSpacing : 8}px</label>
