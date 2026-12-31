@@ -4837,6 +4837,7 @@
                                         goalsOpacity: data.goalsOpacity !== undefined ? data.goalsOpacity : prev[t].goalsOpacity,
                                         goalsRadius: data.goalsRadius !== undefined ? data.goalsRadius : prev[t].goalsRadius,
                                         layoutMode: data.layoutMode || prev[t].layoutMode || 'premium',
+                                        colorPalette: data.colorPalette || prev[t].colorPalette || 'default',
                                         autoLoop: data.autoLoop !== undefined ? data.autoLoop : prev[t].autoLoop || false,
                                         countersAlign: data.countersAlign || prev[t].countersAlign || 'center',
                                         countersSpacing: data.countersSpacing !== undefined ? data.countersSpacing : (prev[t].countersSpacing !== undefined ? prev[t].countersSpacing : 8),
@@ -16163,6 +16164,54 @@
                                                                                 );
                                                                             })}
                                                                         </div>
+                                                                        {/* Selector Rápido de Paleta de Colores (1 clic) */}
+                                                                        <div style={{ marginTop: '10px', paddingTop: '9px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                                                                            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#cbd5e1', marginBottom: '6px' }}>🌈 Paleta de Colores (1 clic)</div>
+                                                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                                                                                {[
+                                                                                    { id: 'default', label: 'Default', dots: ['#e11d48', '#7c3aed', '#0284c7', '#10b981'] },
+                                                                                    { id: 'ocean', label: 'Azules', dots: ['#0284c7', '#22d3ee', '#3b82f6'] },
+                                                                                    { id: 'violet', label: 'Morados', dots: ['#7c3aed', '#c084fc', '#e879f9'] },
+                                                                                    { id: 'crimson', label: 'Zero Rojo', dots: ['#ff0a2f', '#fb7185', '#f43f5e'] },
+                                                                                    { id: 'sunset', label: 'Fuego', dots: ['#f43f5e', '#f97316', '#fbbf24'] },
+                                                                                    { id: 'emerald', label: 'Matrix', dots: ['#10b981', '#4ade80', '#2dd4bf'] },
+                                                                                    { id: 'gold', label: 'Oro VIP', dots: ['#d97706', '#fbbf24', '#fde047'] },
+                                                                                    { id: 'cyber', label: 'Cyber', dots: ['#00f0ff', '#ff2bd6', '#ccff00'] },
+                                                                                    { id: 'pastel', label: 'Pastel', dots: ['#a7f3d0', '#bae6fd', '#fbcfe8'] }
+                                                                                ].map((pal) => {
+                                                                                    const active = (config.colorPalette || 'default') === pal.id;
+                                                                                    return (
+                                                                                        <button
+                                                                                            key={pal.id}
+                                                                                            type="button"
+                                                                                            onClick={() => handleQuickGoalPatch(t.key, { colorPalette: pal.id })}
+                                                                                            style={{
+                                                                                                display: 'inline-flex',
+                                                                                                alignItems: 'center',
+                                                                                                gap: '5px',
+                                                                                                padding: '4px 9px',
+                                                                                                borderRadius: '999px',
+                                                                                                fontSize: '0.73rem',
+                                                                                                fontWeight: active ? 800 : 600,
+                                                                                                cursor: 'pointer',
+                                                                                                background: active ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.34)',
+                                                                                                border: active ? `1px solid ${pal.dots[0]}` : '1px solid rgba(255,255,255,0.1)',
+                                                                                                color: active ? '#ffffff' : '#cbd5e1',
+                                                                                                boxShadow: active ? `0 0 10px ${pal.dots[0]}55` : 'none',
+                                                                                                transition: 'all 0.16s ease'
+                                                                                            }}
+                                                                                        >
+                                                                                            <span style={{ display: 'inline-flex', gap: '2px' }}>
+                                                                                                {pal.dots.map((c, idx) => (
+                                                                                                    <span key={idx} style={{ width: '7px', height: '7px', borderRadius: '50%', background: c, display: 'inline-block' }}></span>
+                                                                                                ))}
+                                                                                            </span>
+                                                                                            <span>{pal.label}</span>
+                                                                                        </button>
+                                                                                    );
+                                                                                })}
+                                                                            </div>
+                                                                        </div>
                                                                     </div>
 
                                                                     <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '8px', marginTop: '12px' }}>
@@ -16250,6 +16299,28 @@
                                                                                     {config.layoutMode === 'names-blocks' && '⚔️ Los nombres dividen la barra en bloques de colores proporcionales al aporte de likes de cada usuario y brillan al recibir cada impacto.'}
                                                                                 </div>
                                                                             )}
+                                                                        </div>
+                                                                        <div className="form-group" style={{ marginBottom: '15px' }}>
+                                                                            <label>Paleta de Colores (Preset)</label>
+                                                                            <select
+                                                                                value={config.colorPalette || 'default'}
+                                                                                onChange={(e) => {
+                                                                                    const updated = { ...goals };
+                                                                                    updated[t.key] = { ...config, colorPalette: e.target.value };
+                                                                                    setGoals(updated);
+                                                                                }}
+                                                                                style={{ width: '100%', padding: '8px', borderRadius: '6px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.15)', color: '#ffffff' }}
+                                                                            >
+                                                                                <option value="default">🌈 Default (Multicolor Original)</option>
+                                                                                <option value="ocean">🌊 Azules (Ocean / Cyber Blue)</option>
+                                                                                <option value="violet">🔮 Morados (Galaxy / Synthwave)</option>
+                                                                                <option value="crimson">❤️ Zero FM Rojo (Club)</option>
+                                                                                <option value="sunset">🔥 Fuego / Sunset</option>
+                                                                                <option value="emerald">🧪 Verde Matrix / Aurora</option>
+                                                                                <option value="gold">👑 Oro VIP (Luxury Gold)</option>
+                                                                                <option value="cyber">⚡ Cyberpunk Neón</option>
+                                                                                <option value="pastel">🍬 Pastel / Candy</option>
+                                                                            </select>
                                                                         </div>
                                                                         <div className="form-group">
                                                                             <label>Color Primario (Barra/Destello)</label>
