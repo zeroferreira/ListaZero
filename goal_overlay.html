@@ -832,7 +832,7 @@
         #goalCard.layout-names-blocks #namesBoltLayer {
             display: block;
             position: absolute;
-            inset: -14px -8px;
+            inset: 0;
             overflow: visible;
             z-index: 18;
         }
@@ -1296,6 +1296,30 @@
             coins:   '🪙'
         };
 
+        // Estado global de temas de nombres (declarado aquí arriba para evitar TDZ al cargar caché localStorage)
+        const NAMES_LAYOUT_MODES = ['names-melt', 'names-pills', 'names-blocks'];
+        const BLOCK_PALETTE = [
+            { base: '#e11d48', hi: '#fb7185' },
+            { base: '#7c3aed', hi: '#a78bfa' },
+            { base: '#0284c7', hi: '#38bdf8' },
+            { base: '#059669', hi: '#34d399' },
+            { base: '#d97706', hi: '#fbbf24' },
+            { base: '#db2777', hi: '#f472b6' },
+            { base: '#4f46e5', hi: '#818cf8' },
+            { base: '#0d9488', hi: '#2dd4bf' }
+        ];
+        const likeContributors = new Map(); // key -> { user, displayName, total, lastTs, colorIdx }
+        const pendingBoltBatches = new Map(); // key -> { user, displayName, count, timer }
+        let activeBoltCount = 0;
+        const MAX_ACTIVE_BOLTS = 16;
+        let likeStreamSource = null;
+        let likeStreamLive = false;
+        let likeStreamReconnectTimer = null;
+        let lastDemoBurstAt = 0;
+        let lastRemoteResetSeq = null;
+        let lastRemoteLikeSeq = 0;
+        let remoteLikesHydrated = false;
+
         // =============================================
         //  FIREBASE INIT
         // =============================================
@@ -1559,6 +1583,9 @@
                             if (ld && typeof ld === 'object' && typeof applyRemoteGoalLikesPayload === 'function') {
                                 applyRemoteGoalLikesPayload(ld, 'rtdb');
                                 broadcastGoalBus({ kind: 'goalLikes', data: ld });
+                            } else {
+                                // Nodo vacío al iniciar directo: marcar hidratado para que el primer like sí dispare rayo
+                                remoteLikesHydrated = true;
                             }
                         }, () => {});
                     }
@@ -2231,30 +2258,6 @@
         //  TEMAS DE NOMBRES EN LA BARRA (OPCIONALES)
         //  names-melt | names-pills | names-blocks
         // =============================================
-        const NAMES_LAYOUT_MODES = ['names-melt', 'names-pills', 'names-blocks'];
-        const BLOCK_PALETTE = [
-            { base: '#e11d48', hi: '#fb7185' },
-            { base: '#7c3aed', hi: '#a78bfa' },
-            { base: '#0284c7', hi: '#38bdf8' },
-            { base: '#059669', hi: '#34d399' },
-            { base: '#d97706', hi: '#fbbf24' },
-            { base: '#db2777', hi: '#f472b6' },
-            { base: '#4f46e5', hi: '#818cf8' },
-            { base: '#0d9488', hi: '#2dd4bf' }
-        ];
-
-        const likeContributors = new Map(); // key -> { user, displayName, total, lastTs, colorIdx }
-        const pendingBoltBatches = new Map(); // key -> { user, displayName, count, timer }
-        let activeBoltCount = 0;
-        const MAX_ACTIVE_BOLTS = 16;
-        let likeStreamSource = null;
-        let likeStreamLive = false;
-        let likeStreamReconnectTimer = null;
-        let lastDemoBurstAt = 0;
-        let lastRemoteResetSeq = null;
-        let lastRemoteLikeSeq = 0;
-        let remoteLikesHydrated = false;
-
         function applyRemoteGoalLikesPayload(data, source) {
             if (!data || typeof data !== 'object') return;
             // Si el SSE local está activo en localhost/OBS, evitar duplicar eventos desde RTDB/Firestore
@@ -2277,16 +2280,23 @@
             const incomingSeq = Number(data.seq || 0);
             const hasLastEvent = data.lastEvent && typeof data.lastEvent === 'object' && (data.lastEvent.user || data.lastEvent.displayName);
 
-            // Primera carga (hidratación inicial): poblar la barra sin disparar lluvia retroactiva de rayos
+            // Primera carga (hidratación inicial): poblar la barra sin lluvia retroactiva, salvo si el último evento acaba de ocurrir (<4s)
             if (!remoteLikesHydrated) {
                 remoteLikesHydrated = true;
                 if (incomingSeq > lastRemoteLikeSeq) lastRemoteLikeSeq = incomingSeq;
+                const freshEvent = hasLastEvent && (Date.now() - Number(data.lastEvent.ts || 0)) < 4000;
+                const freshKey = freshEvent ? String(data.lastEvent.user || data.lastEvent.displayName).trim().toLowerCase() : '';
                 list.forEach((c) => {
-                    if (c && (c.user || c.displayName)) {
-                        upsertContributor(c.user || c.displayName, c.displayName || c.user, c.total || 1, c.total);
-                    }
+                    if (!c || !(c.user || c.displayName)) return;
+                    const cKey = String(c.user || c.displayName).trim().toLowerCase();
+                    if (freshEvent && cKey === freshKey) return;
+                    upsertContributor(c.user || c.displayName, c.displayName || c.user, c.total || 1, c.total);
                 });
                 if (isNamesLayoutMode(cfg.layoutMode)) renderNamesFill(null);
+                if (freshEvent) {
+                    const ev = data.lastEvent;
+                    queueLikeImpact(ev.user || ev.displayName, ev.displayName || ev.user, Math.max(1, Number(ev.count) || 1), Number(ev.total) || undefined);
+                }
                 return;
             }
 
