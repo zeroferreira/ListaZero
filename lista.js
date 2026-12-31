@@ -36,9 +36,9 @@
       const str = String(val).trim();
       const lower = str.toLowerCase();
       
-      // FILTRO DE BOTS (ENLACES): Bloquear enlaces sospechosos, pero permitir plataformas de música (Youtube, Spotify, Apple)
+      // FILTRO DE BOTS (ENLACES): Bloquear enlaces sospechosos, pero permitir plataformas de música (YouTube, Apple Music)
       const hasLink = lower.includes('http://') || lower.includes('https://') || lower.includes('www.') || lower.includes('youtu.be');
-      const isMusicLink = lower.includes('youtube.com') || lower.includes('youtu.be') || lower.includes('spotify.com') || lower.includes('music.apple.com');
+      const isMusicLink = lower.includes('youtube.com') || lower.includes('youtu.be') || lower.includes('music.apple.com');
       
       if (hasLink && !isMusicLink) return true; // Bloquea enlaces que no son de música
 
@@ -6693,22 +6693,18 @@ function shouldShowStatsTicker() {
         const currentAlpha = baseAlpha - (savedTransparency / 100) * (baseAlpha - minAlpha);
         document.documentElement.style.setProperty('--card-bg-alpha', currentAlpha);
 
-        // --- GLASSMORPHISM LIVE UPDATE ---
-        // Actualizar directamente el .card para que el slider tenga efecto real
-        // Blur: máximo cuando opaco, 0px (completamente nítido) cuando transparente
-        const blurMax = 24;
-        const blurMin = 0;
-        const currentBlur = blurMax - (savedTransparency / 100) * (blurMax - blurMin);
-
+        // --- TRANSPARENCIA SIN BLOQUEO GPU ---
+        // Actualizar directamente el fondo de .card sin inyectar backdrop-filter inline,
+        // respetando la optimización de lista.css para mantener 60/120fps fluidos al scrollear
+        // sobre el canvas de partículas #orb-background.
         const cardEl = document.querySelector('.card');
         if (cardEl) {
           const bgColor = isDark
             ? `rgba(12, 15, 24, ${currentAlpha})`
             : `rgba(255, 255, 255, ${currentAlpha})`;
-          // Usar setProperty con 'important' para superar los !important de lista.css
           cardEl.style.setProperty('background', bgColor, 'important');
-          cardEl.style.setProperty('backdrop-filter', `blur(${currentBlur}px) saturate(1.4)`, 'important');
-          cardEl.style.setProperty('-webkit-backdrop-filter', `blur(${currentBlur}px) saturate(1.4)`, 'important');
+          cardEl.style.removeProperty('backdrop-filter');
+          cardEl.style.removeProperty('-webkit-backdrop-filter');
         }
       }
 
@@ -18985,7 +18981,7 @@ function shouldShowStatsTicker() {
       });
       window.addEventListener('scroll', function () {
         if (!dd.hidden) pos(btn, dd);
-      });
+      }, { passive: true });
       dd.addEventListener('click', function (e) {
         const item = e.target && e.target.closest('a, button');
         if (item) close();

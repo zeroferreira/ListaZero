@@ -689,10 +689,19 @@
         const lEl = document.getElementById('link');
         if (cEl) cEl.value = '';
         if (aEl) aEl.value = '';
-        if (lEl) lEl.value = '';
+        if (lEl) {
+          lEl.value = '';
+          lEl.setCustomValidity('');
+          lEl.removeAttribute('aria-invalid');
+        }
+        const errEl = document.getElementById('link-error');
+        if (errEl) {
+          errEl.textContent = '';
+          errEl.style.display = 'none';
+        }
         
         lastExtractedUrl = '';
-        autoFilledData = { title: '', artist: '' };
+        autoFilledData = { title: '', artist: '', appleMusicId: '', cover: '', genre: '' };
         console.log('🧹 Formulario y metadatos reseteados por completo');
       }
 
@@ -702,12 +711,86 @@
         resetFormAndMetadata();
       });
 
-      // INTELIGENCIA: Autocompletar desde Link
-      async function extractMetadata(url) {
-        if (!url) return null;
+      // VALIDACIÓN DE ENLACES: Solo YouTube o Apple Music
+      const INVALID_LINK_MSG = 'Solo se aceptan enlaces de YouTube o Apple Music.';
+
+      function parseAllowedMusicLink(rawUrl) {
+        const value = String(rawUrl || '').trim();
+        if (!value) return null;
         try {
-          console.log('🔍 Intentando extraer metadatos del link:', url);
-          const resp = await fetchWithTimeout(`https://noembed.com/embed?url=${encodeURIComponent(url)}`, { timeout: 4000 });
+          const parsed = new URL(value);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+          const host = parsed.hostname.toLowerCase();
+          if (
+            host === 'youtube.com' ||
+            host.endsWith('.youtube.com') ||
+            host === 'youtu.be' ||
+            host.endsWith('.youtu.be')
+          ) {
+            return { provider: 'youtube', url: parsed.href, parsed };
+          }
+          if (host === 'music.apple.com' || host.endsWith('.music.apple.com')) {
+            return { provider: 'apple_music', url: parsed.href, parsed };
+          }
+        } catch (_) {
+          return null;
+        }
+        return null;
+      }
+
+      function isAllowedMusicLink(rawUrl) {
+        return Boolean(parseAllowedMusicLink(rawUrl));
+      }
+
+      function extractAppleMusicIdFromUrl(urlObj) {
+        if (!urlObj) return null;
+        const trackParam = urlObj.searchParams.get('i');
+        if (trackParam && /^\d+$/.test(trackParam)) {
+          return { id: trackParam, kind: 'track' };
+        }
+        const songMatch = urlObj.pathname.match(/\/(?:song|music-video)\/(?:[^/]+\/)?(\d+)(?:\/|$)/i);
+        if (songMatch) {
+          return { id: songMatch[1], kind: 'track' };
+        }
+        const albumMatch = urlObj.pathname.match(/\/album\/(?:[^/]+\/)?(\d+)(?:\/|$)/i);
+        if (albumMatch) {
+          return { id: albumMatch[1], kind: 'album' };
+        }
+        return null;
+      }
+
+      // INTELIGENCIA: Autocompletar desde Link (YouTube o Apple Music)
+      async function extractMetadata(url) {
+        const linkInfo = parseAllowedMusicLink(url);
+        if (!linkInfo) return null;
+
+        if (linkInfo.provider === 'apple_music') {
+          try {
+            const idInfo = extractAppleMusicIdFromUrl(linkInfo.parsed);
+            if (!idInfo) return null;
+            const lookupUrl = `https://itunes.apple.com/lookup?id=${encodeURIComponent(idInfo.id)}${idInfo.kind === 'album' ? '&entity=song&limit=2' : ''}`;
+            const resp = await fetchWithTimeout(lookupUrl, { timeout: 4000 });
+            const data = await resp.json();
+            const results = Array.isArray(data?.results) ? data.results : [];
+            const track = results.find((r) => r && (r.wrapperType === 'track' || r.trackName)) || results[0];
+            if (track && (track.trackName || track.collectionName)) {
+              return {
+                title: (track.trackName || track.collectionName || '').trim(),
+                artist: (track.artistName || '').trim(),
+                appleMusicId: track.trackId ? String(track.trackId) : '',
+                cover: track.artworkUrl100 ? String(track.artworkUrl100).replace('100x100', '1200x1200') : '',
+                genre: track.primaryGenreName || ''
+              };
+            }
+          } catch (e) {
+            console.warn('No se pudieron obtener metadatos del link de Apple Music:', e);
+          }
+          return null;
+        }
+
+        try {
+          console.log('🔍 Intentando extraer metadatos del link:', linkInfo.url);
+          const resp = await fetchWithTimeout(`https://noembed.com/embed?url=${encodeURIComponent(linkInfo.url)}`, { timeout: 4000 });
           const data = await resp.json();
           if (data.title) {
             let title = data.title;
@@ -754,19 +837,47 @@
       }
 
       const linkInput = document.getElementById('link');
+      const linkErrorEl = document.getElementById('link-error');
       let lastExtractedUrl = '';
-      let autoFilledData = { title: '', artist: '' };
+      let autoFilledData = { title: '', artist: '', appleMusicId: '', cover: '', genre: '' };
+
+      function setLinkValidationError(message) {
+        if (linkInput) {
+          linkInput.setCustomValidity(message || '');
+          if (message) {
+            linkInput.setAttribute('aria-invalid', 'true');
+          } else {
+            linkInput.removeAttribute('aria-invalid');
+          }
+        }
+        if (linkErrorEl) {
+          linkErrorEl.textContent = message || '';
+          linkErrorEl.style.display = message ? 'block' : 'none';
+        }
+      }
 
       if (linkInput) {
+        linkInput.addEventListener('input', () => {
+          setLinkValidationError('');
+        });
+
         linkInput.addEventListener('blur', async () => {
           const url = linkInput.value.trim();
           const cancionEl = document.getElementById('cancion');
           const artistaEl = document.getElementById('artista');
           if (!url) {
             lastExtractedUrl = '';
-            autoFilledData = { title: '', artist: '' };
+            autoFilledData = { title: '', artist: '', appleMusicId: '', cover: '', genre: '' };
+            setLinkValidationError('');
             return;
           }
+          if (!isAllowedMusicLink(url)) {
+            lastExtractedUrl = '';
+            autoFilledData = { title: '', artist: '', appleMusicId: '', cover: '', genre: '' };
+            setLinkValidationError(INVALID_LINK_MSG);
+            return;
+          }
+          setLinkValidationError('');
           if (url && url !== lastExtractedUrl) {
             // Limpiar campos mientras se extrae para evitar confusión con datos anteriores
             if (cancionEl && (!cancionEl.value || cancionEl.value === autoFilledData.title)) cancionEl.value = 'Cargando...';
@@ -775,7 +886,13 @@
             const meta = await extractMetadata(url);
             if (meta) {
               lastExtractedUrl = url;
-              autoFilledData = { title: meta.title, artist: meta.artist };
+              autoFilledData = {
+                title: meta.title || '',
+                artist: meta.artist || '',
+                appleMusicId: meta.appleMusicId || '',
+                cover: meta.cover || '',
+                genre: meta.genre || ''
+              };
               
               // Si los campos están vacíos o tienen lo que autocompletamos antes (o el "Cargando..."), los actualizamos
               if (cancionEl && (cancionEl.value === 'Cargando...' || !cancionEl.value || cancionEl.value === autoFilledData.title)) {
@@ -832,6 +949,20 @@
           const artista = (artistaEl.value || '').trim();
           const link = (linkEl.value || '').trim();
 
+          // Validar que el enlace (si se proporciona) sea únicamente de YouTube o Apple Music
+          if (link && !isAllowedMusicLink(link)) {
+            setLinkValidationError(INVALID_LINK_MSG);
+            if (linkEl) linkEl.focus();
+            alert(INVALID_LINK_MSG);
+            window.__FORM_SUBMITTED__ = false;
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = originalBtnText;
+            }
+            return;
+          }
+          setLinkValidationError('');
+
           // Si no hay cancion/artista pero hay link, intentar extraer antes de validar
           // Si hay link, intentar extraer metadatos para asegurar que finalCancion/finalArtista son correctos
           let finalCancion = cancion;
@@ -847,7 +978,13 @@
                  if (!finalArtista || finalArtista === autoFilledData.artist || finalArtista === 'Cargando...') finalArtista = meta.artist;
                  
                  lastExtractedUrl = link;
-                 autoFilledData = { title: meta.title, artist: meta.artist };
+                 autoFilledData = {
+                   title: meta.title || '',
+                   artist: meta.artist || '',
+                   appleMusicId: meta.appleMusicId || '',
+                   cover: meta.cover || '',
+                   genre: meta.genre || ''
+                 };
                }
              }
           }
@@ -866,7 +1003,7 @@
 
           // Nueva validación: Link puede sustituir cancion/artista si se provee
           if (!usuario || (!link && (!finalCancion || !finalArtista))) {
-            alert('Por favor completa tu Usuario y al menos la Canción/Artista o un Link de referencia.');
+            alert('Por favor completa tu Usuario y al menos la Canción/Artista o un link de YouTube o Apple Music.');
             window.__FORM_SUBMITTED__ = false;
             if (btn) {
               btn.disabled = false;
@@ -905,17 +1042,22 @@
           const songId = `${usuario}-${finalCancion}-${finalArtista}-${hora}`.replace(/[^\p{L}\p{N}-]/gu, '');
 
           // --- DETECCIÓN DE GÉNERO (NUEVO) ---
-          let genre = '';
-          try {
-            const searchUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(finalCancion + ' ' + finalArtista)}&media=music&limit=1`;
-            const resp = await fetchWithTimeout(searchUrl, { timeout: 2500 });
-            const data = await resp.json();
-            if (data.results && data.results.length > 0) {
-              genre = data.results[0].primaryGenreName || '';
+          let genre = (link && link === lastExtractedUrl && autoFilledData.genre) ? autoFilledData.genre : '';
+          if (!genre) {
+            try {
+              const searchUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(finalCancion + ' ' + finalArtista)}&media=music&limit=1`;
+              const resp = await fetchWithTimeout(searchUrl, { timeout: 2500 });
+              const data = await resp.json();
+              if (data.results && data.results.length > 0) {
+                genre = data.results[0].primaryGenreName || '';
+              }
+            } catch (e) {
+              console.warn('No se pudo autodetectar el género:', e);
             }
-          } catch (e) {
-            console.warn('No se pudo autodetectar el género:', e);
           }
+
+          const matchedAppleMusicId = (link && link === lastExtractedUrl && autoFilledData.appleMusicId) ? autoFilledData.appleMusicId : '';
+          const matchedCover = (link && link === lastExtractedUrl && autoFilledData.cover) ? autoFilledData.cover : '';
 
           // Guardar en Firestore (sincronización multi-dispositivo)
           const solicitudPayload = {
@@ -925,6 +1067,8 @@
             cancion: finalCancion,
             artista: finalArtista,
             link: link || '', // NUEVO: Guardar el enlace
+            ...(matchedAppleMusicId ? { appleMusicId: matchedAppleMusicId } : {}),
+            ...(matchedCover ? { cover: matchedCover } : {}),
             genre: genre, // Guardar el género detectado
             ts: firebase.firestore.FieldValue.serverTimestamp(),
             status: 'pending',

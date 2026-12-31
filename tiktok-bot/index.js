@@ -3203,6 +3203,58 @@ function detectYoutubeUrl(text) {
     return url;
 }
 
+function detectAppleMusicUrl(text) {
+    const match = String(text || '').match(/(https?:\/\/)?([a-z0-9-]+\.)?music\.apple\.com\/[^\s]+/i);
+    if (!match) return null;
+    let url = match[0];
+    if (!/^https?:\/\//i.test(url)) {
+        url = 'https://' + url;
+    }
+    return url;
+}
+
+function detectUnsupportedMusicUrl(text) {
+    return /(https?:\/\/)?([a-z0-9-]+\.)?(spotify\.com|spotify\.link|spoti\.fi)\/[^\s]+/i.test(String(text || ''));
+}
+
+async function extractAppleMusicMetadata(url) {
+    try {
+        const parsed = new URL(url);
+        let id = parsed.searchParams.get('i');
+        let kind = 'track';
+        if (!id || !/^\d+$/.test(id)) {
+            const songMatch = parsed.pathname.match(/\/(?:song|music-video)\/(?:[^/]+\/)?(\d+)(?:\/|$)/i);
+            if (songMatch) {
+                id = songMatch[1];
+                kind = 'track';
+            } else {
+                const albumMatch = parsed.pathname.match(/\/album\/(?:[^/]+\/)?(\d+)(?:\/|$)/i);
+                if (albumMatch) {
+                    id = albumMatch[1];
+                    kind = 'album';
+                }
+            }
+        }
+        if (!id) return null;
+        console.log(`🔍 Intentando extraer metadatos de Apple Music para bot (ID ${id}): ${url}`);
+        const lookupUrl = `https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}${kind === 'album' ? '&entity=song&limit=2' : ''}`;
+        const resp = await axios.get(lookupUrl, { timeout: 4000 });
+        const results = Array.isArray(resp.data?.results) ? resp.data.results : [];
+        const track = results.find((r) => r && (r.wrapperType === 'track' || r.trackName)) || results[0];
+        if (track && (track.trackName || track.collectionName)) {
+            return {
+                title: String(track.trackName || track.collectionName || '').trim(),
+                artist: String(track.artistName || '').trim(),
+                artworkUrl: track.artworkUrl100 ? String(track.artworkUrl100).replace('100x100', '1200x1200') : '',
+                appleMusicId: track.trackId ? String(track.trackId) : String(id)
+            };
+        }
+    } catch (e) {
+        console.warn('⚠️ No se pudieron obtener metadatos del link de Apple Music:', e.message || String(e));
+    }
+    return null;
+}
+
 async function extractYoutubeMetadata(url) {
     try {
         console.log(`🔍 Intentando extraer metadatos de YouTube para bot: ${url}`);
@@ -3327,6 +3379,76 @@ function broadcastChatMessage(chatItem) {
             chatSseClients.delete(client);
         }
     }
+}
+
+// ── STREAM LOCAL DE NOMBRES PARA BARRA DE LIKES (0 cuota Firebase) ──
+const goalLikeSseClients = new Set();
+const goalLikeContributions = new Map(); // key(lowercase) -> { user, displayName, total, lastTs }
+const GOAL_LIKE_MAX_TRACKED = 60;
+
+function getGoalLikeContributorsSnapshot() {
+    return Array.from(goalLikeContributions.values())
+        .sort((a, b) => (b.total - a.total) || (b.lastTs - a.lastTs))
+        .slice(0, 30);
+}
+
+function broadcastGoalLikePayload(payload) {
+    if (!payload) return;
+    const dataStr = `data: ${JSON.stringify(payload)}\n\n`;
+    for (const client of Array.from(goalLikeSseClients)) {
+        try {
+            client.res.write(dataStr);
+        } catch (_) {
+            goalLikeSseClients.delete(client);
+        }
+    }
+}
+
+function emitGoalLikeImpact(userId, displayName, count) {
+    const safeCount = Math.max(1, Math.floor(Number(count) || 1));
+    const cleanName = String(displayName || userId || 'Fan').trim() || 'Fan';
+    const cleanUser = String(userId || cleanName).trim();
+    const key = cleanUser.toLowerCase();
+    const now = Date.now();
+    const existing = goalLikeContributions.get(key) || {
+        user: cleanUser,
+        displayName: cleanName,
+        total: 0,
+        lastTs: now
+    };
+    existing.displayName = cleanName;
+    existing.total += safeCount;
+    existing.lastTs = now;
+    goalLikeContributions.set(key, existing);
+
+    if (goalLikeContributions.size > GOAL_LIKE_MAX_TRACKED) {
+        let oldestKey = null;
+        let oldestTs = Infinity;
+        for (const [k, v] of goalLikeContributions.entries()) {
+            if (v.lastTs < oldestTs) {
+                oldestTs = v.lastTs;
+                oldestKey = k;
+            }
+        }
+        if (oldestKey) goalLikeContributions.delete(oldestKey);
+    }
+
+    broadcastGoalLikePayload({
+        type: 'like',
+        user: cleanUser,
+        displayName: cleanName,
+        count: safeCount,
+        total: existing.total,
+        ts: now
+    });
+}
+
+function resetGoalLikeContributions() {
+    goalLikeContributions.clear();
+    broadcastGoalLikePayload({
+        type: 'reset',
+        ts: Date.now()
+    });
 }
 
 let mockCiderHttpServer = null;
@@ -5998,9 +6120,47 @@ function startBot() {
         });
     });
 
+    // Stream SSE en tiempo real de usuarios que dan likes (para temas de nombres en goal_overlay.html)
+    app.get('/api/goals/likes-stream', (req, res) => {
+        const sseHeaders = {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Connection': 'keep-alive'
+        };
+        const allowedOrigin = resolveAllowedCorsOrigin(req);
+        if (allowedOrigin) {
+            sseHeaders['Access-Control-Allow-Origin'] = allowedOrigin;
+            sseHeaders['Vary'] = 'Origin';
+        }
+        res.writeHead(200, sseHeaders);
+
+        // Enviar estado inicial de contribuyentes del ciclo actual
+        try {
+            res.write(`data: ${JSON.stringify({
+                type: 'init',
+                contributors: getGoalLikeContributorsSnapshot(),
+                ts: Date.now()
+            })}\n\n`);
+        } catch (_) {}
+
+        const client = { id: Date.now() + Math.random(), res };
+        goalLikeSseClients.add(client);
+
+        const keepAlive = setInterval(() => {
+            try {
+                res.write(': keep-alive\n\n');
+            } catch (_) {}
+        }, 15000);
+
+        req.on('close', () => {
+            clearInterval(keepAlive);
+            goalLikeSseClients.delete(client);
+        });
+    });
+
     // Simular meta para test
     app.post('/api/goals/test', async (req, res) => {
-        const { type } = req.body || {};
+        const { type, user, count } = req.body || {};
         const validTypes = ['follow', 'share', 'like', 'coin'];
         if (!validTypes.includes(type)) {
             return res.status(400).json({ error: 'Tipo inválido. Usa: follow, share, like, coin' });
@@ -6008,10 +6168,14 @@ function startBot() {
         if (type === 'follow') sessionFollows.set('test_follow_' + Date.now(), 1);
         if (type === 'share')  sessionShares.set('test_share_' + Date.now(), 1);
         if (type === 'like') {
-            sessionLikes.set('test_like_' + Date.now(), 100);
+            const sampleNames = ['Shen', 'Luna', 'Kira', 'ZeroFan', 'Mika', 'Neo', 'Sora', 'Vex'];
+            const testName = String(user || sampleNames[Math.floor(Math.random() * sampleNames.length)]).trim();
+            const testAmt = Math.max(1, Math.min(500, Number(count) || 100));
+            sessionLikes.set('test_like_' + testName.toLowerCase(), (sessionLikes.get('test_like_' + testName.toLowerCase()) || 0) + testAmt);
             if (likesGoalStartOffset !== null) {
-                streamTotalLikesCounter += 100;
+                streamTotalLikesCounter += testAmt;
             }
+            emitGoalLikeImpact(testName, testName, testAmt);
         }
         if (type === 'coin') sessionTotalCoins += 100;
         syncSessionCountersToFirestore();
@@ -6025,6 +6189,7 @@ function startBot() {
         if (type === 'likes' || type === 'all') {
             sessionLikes.clear();
             resetTopLikerAppreciationState();
+            resetGoalLikeContributions();
             likesGoalStartOffset = streamTotalLikesCounter;
             saveLocalLiveSessionState(true);
         }
@@ -10360,6 +10525,9 @@ function setupListeners() {
 
         console.log(`❤️ @${nickname} (${uniqueId}) +${delta} likes → sesión: ${sessionTotal} | stream total: ${streamTotalLikesCounter}`);
 
+        // Emitir impacto en vivo para los temas de nombres en la barra de likes (SSE local, 0 cuota Firestore)
+        emitGoalLikeImpact(uniqueId, nickname || uniqueId, delta);
+
         // Actualizar top liker si corresponde (con debounce)
         if (sessionTotal > currentTopLiker.count) {
             currentTopLiker = { name: nickname, count: sessionTotal };
@@ -12108,8 +12276,15 @@ async function handleSongRequest(user, query, options = {}) {
         try { await ensureBadgeSetsFresh(); } catch (_) {}
         try { await firebaseAuthPromise; } catch (_) {}
 
-        // --- DETECTAR Y PROCESAR ENLACE DE YOUTUBE ---
+        // --- BLOQUEAR ENLACES DE SPOTIFY (Solo se aceptan YouTube o Apple Music) ---
+        if (detectUnsupportedMusicUrl(query || rawQuery)) {
+            console.log(`🚫 Petición con enlace de Spotify ignorada: "${rawQuery || query}"`);
+            return { ok: false, error: 'Solo se aceptan enlaces de YouTube o Apple Music (no Spotify).' };
+        }
+
+        // --- DETECTAR Y PROCESAR ENLACE DE YOUTUBE O APPLE MUSIC ---
         const ytUrl = detectYoutubeUrl(query || rawQuery);
+        const amUrl = !ytUrl ? detectAppleMusicUrl(query || rawQuery) : null;
         if (ytUrl) {
             // Verificar si el candado de YouTube por likes está habilitado (desactivado por defecto)
             const isLockEnabled = overlayAlertsConfig.enableLikesYoutubeLock === true;
@@ -12172,6 +12347,32 @@ async function handleSongRequest(user, query, options = {}) {
                     options.artistName = "Ver Enlace";
                 }
                 console.warn(`⚠️ No se pudieron extraer metadatos de YouTube. Usando fallback: "${options.songName}" - "${options.artistName}"`);
+            }
+        } else if (amUrl) {
+            options.link = amUrl;
+            const amMetadata = await extractAppleMusicMetadata(amUrl);
+            if (amMetadata) {
+                options.songName = amMetadata.title;
+                options.artistName = amMetadata.artist;
+                options.artworkUrl = amMetadata.artworkUrl;
+                options.appleMusicId = amMetadata.appleMusicId;
+                console.log(`✅ Metadatos extraídos de Apple Music para bot: "${amMetadata.title}" por "${amMetadata.artist}" (ID: ${amMetadata.appleMusicId})`);
+            } else {
+                const cleanTextQuery = String(query || '').replace(amUrl, '').trim().replace(/\s+-\s+/g, ' ').trim();
+                if (cleanTextQuery.length > 0) {
+                    const parsedFallback = parseRawQueryToTrack(cleanTextQuery);
+                    if (parsedFallback && parsedFallback.songName) {
+                        options.songName = parsedFallback.songName;
+                        options.artistName = parsedFallback.artistName || "Desconocido";
+                    } else {
+                        options.songName = cleanTextQuery;
+                        options.artistName = "Desconocido";
+                    }
+                } else {
+                    options.songName = "Canción de Apple Music";
+                    options.artistName = "Ver Enlace";
+                }
+                console.warn(`⚠️ No se pudieron extraer metadatos de Apple Music. Usando fallback: "${options.songName}" - "${options.artistName}"`);
             }
         }
 

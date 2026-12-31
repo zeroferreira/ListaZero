@@ -784,6 +784,398 @@
         #goalTitle, #goalLabel, #goalCurrent, #goalSep, #goalTarget, #goalCounterLabel, #rewardText, #skewedText {
             text-shadow: var(--goal-text-shadow-outside, none) !important;
         }
+
+        /* =============================================
+           TEMAS OPCIONALES: BARRA DE NOMBRES EN VIVO
+           (names-melt | names-pills | names-blocks)
+           No afectan en absoluto a los demás diseños
+        ============================================= */
+        #namesFillClip,
+        #namesBoltLayer {
+            display: none;
+            pointer-events: none;
+        }
+
+        #goalCard.layout-names-melt #progressWrap,
+        #goalCard.layout-names-pills #progressWrap,
+        #goalCard.layout-names-blocks #progressWrap {
+            height: max(var(--bar-height, 38px), 38px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
+        }
+
+        #goalCard.layout-names-melt #pctBubble,
+        #goalCard.layout-names-pills #pctBubble,
+        #goalCard.layout-names-blocks #pctBubble {
+            top: -10px;
+            z-index: 25;
+        }
+
+        #goalCard.layout-names-melt #namesFillClip,
+        #goalCard.layout-names-pills #namesFillClip,
+        #goalCard.layout-names-blocks #namesFillClip {
+            display: flex;
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: 0%;
+            overflow: hidden;
+            border-radius: var(--bar-radius, 100px);
+            z-index: 4;
+            transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+            align-items: center;
+        }
+
+        #goalCard.layout-names-melt #namesBoltLayer,
+        #goalCard.layout-names-pills #namesBoltLayer,
+        #goalCard.layout-names-blocks #namesBoltLayer {
+            display: block;
+            position: absolute;
+            inset: -14px -8px;
+            overflow: visible;
+            z-index: 18;
+        }
+
+        /* Borde frontal luminoso donde chocan los rayos */
+        #namesImpactEdge {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            right: 0;
+            width: 3px;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 0 12px #ffffff, 0 0 22px var(--primary-color, #ff0a2f);
+            opacity: 0.85;
+            pointer-events: none;
+        }
+
+        /* --- RAYO / BALAZO VOLANDO DE DERECHA A IZQUIERDA --- */
+        .like-bolt {
+            position: absolute;
+            top: 50%;
+            left: 100%;
+            transform: translate3d(0, -50%, 0);
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 10px 3px 8px;
+            border-radius: 999px;
+            font-family: var(--goal-font-family, 'Outfit', sans-serif);
+            font-size: 12px;
+            font-weight: 900;
+            letter-spacing: 0.02em;
+            color: #ffffff;
+            background: linear-gradient(90deg, rgba(255,255,255,0.96), var(--bolt-color, var(--primary-color, #ff0a2f)));
+            -webkit-background-clip: padding-box;
+            background-clip: padding-box;
+            box-shadow:
+                0 0 14px var(--bolt-color, var(--primary-color, #ff0a2f)),
+                14px 0 18px -2px var(--bolt-color, var(--primary-color, #ff0a2f));
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+            white-space: nowrap;
+            will-change: transform, opacity;
+            animation: likeBoltFly 0.44s cubic-bezier(0.16, 0.88, 0.32, 1) forwards;
+        }
+
+        .like-bolt::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 88%;
+            width: 58px;
+            height: 4px;
+            transform: translateY(-50%);
+            border-radius: 999px;
+            background: linear-gradient(90deg, #ffffff, var(--bolt-color, var(--primary-color, #ff0a2f)), transparent);
+            opacity: 0.9;
+            filter: blur(0.6px);
+        }
+
+        .like-bolt-name {
+            color: #0b0b14;
+            font-weight: 900;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+        }
+
+        .like-bolt-amt {
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 900;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+        }
+
+        @keyframes likeBoltFly {
+            0% {
+                transform: translate3d(26px, -50%, 0) scaleX(1.22) scaleY(0.88);
+                opacity: 0;
+            }
+            14% {
+                opacity: 1;
+            }
+            86% {
+                transform: translate3d(var(--bolt-dx, -220px), -50%, 0) scaleX(1.12) scaleY(0.92);
+                opacity: 1;
+            }
+            100% {
+                transform: translate3d(calc(var(--bolt-dx, -220px) - 8px), -50%, 0) scale(0.75);
+                opacity: 0;
+            }
+        }
+
+        /* Destello "¡PAM!" al chocar contra el borde activo */
+        .like-impact-flash {
+            position: absolute;
+            top: 50%;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            transform: translate(-50%, -50%) scale(0.2);
+            background: radial-gradient(circle, #ffffff 0%, var(--bolt-color, var(--primary-color, #ff0a2f)) 55%, transparent 75%);
+            will-change: transform, opacity;
+            animation: likeImpactFlash 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes likeImpactFlash {
+            0%   { transform: translate(-50%, -50%) scale(0.25); opacity: 1; }
+            45%  { transform: translate(-50%, -50%) scale(1.9);  opacity: 0.95; }
+            100% { transform: translate(-50%, -50%) scale(2.4);  opacity: 0; }
+        }
+
+        .like-impact-ring {
+            position: absolute;
+            top: 50%;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.9);
+            box-shadow: 0 0 10px var(--bolt-color, var(--primary-color, #ff0a2f));
+            transform: translate(-50%, -50%) scale(0.3);
+            will-change: transform, opacity;
+            animation: likeImpactRing 0.42s ease-out forwards;
+        }
+
+        @keyframes likeImpactRing {
+            0%   { transform: translate(-50%, -50%) scale(0.3); opacity: 0.95; }
+            100% { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+        }
+
+        /* =============================================
+           TEMA 1: FUSIÓN LÍQUIDA (layout-names-melt)
+        ============================================= */
+        #goalCard.layout-names-melt #progressBar {
+            box-shadow:
+                0 0 18px var(--primary-shadow, rgba(236,72,153,0.65)),
+                inset 0 2px 6px rgba(255,255,255,0.32),
+                inset 0 -3px 8px rgba(0,0,0,0.35);
+        }
+
+        .melt-stream-wrap {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            overflow: hidden;
+            mask-image: linear-gradient(90deg, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
+            -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
+        }
+
+        .melt-stream-track {
+            display: inline-flex;
+            align-items: center;
+            gap: 14px;
+            padding: 0 12px;
+            white-space: nowrap;
+            will-change: transform;
+            animation: meltNamesScroll 16s linear infinite;
+        }
+
+        .melt-stream-name {
+            font-family: var(--goal-font-family, 'Outfit', sans-serif);
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.92);
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+        }
+
+        .melt-stream-dot {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.55);
+            flex-shrink: 0;
+        }
+
+        @keyframes meltNamesScroll {
+            0%   { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-50%, 0, 0); }
+        }
+
+        /* Nombre que brilla y se "derrite" al chocar en el borde */
+        .like-melt-ghost {
+            position: absolute;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            font-family: var(--goal-font-family, 'Outfit', sans-serif);
+            font-size: 13px;
+            font-weight: 900;
+            color: #ffffff;
+            text-shadow: 0 0 10px #ffffff, 0 0 18px var(--bolt-color, var(--primary-color, #ff0a2f));
+            white-space: nowrap;
+            will-change: transform, opacity, filter;
+            animation: likeMeltDissolve 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes likeMeltDissolve {
+            0%   { transform: translate(-50%, -50%) scale(1.12); opacity: 1; filter: blur(0px); }
+            35%  { transform: translate(-54%, -46%) scaleX(1.06) scaleY(1.22); opacity: 0.92; filter: blur(0.4px); }
+            100% { transform: translate(-68%, 12%) scaleX(0.92) scaleY(1.95); opacity: 0; filter: blur(4px); }
+        }
+
+        /* =============================================
+           TEMA 2: CÁPSULAS APILADAS (layout-names-pills)
+        ============================================= */
+        .pills-stack-wrap {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 5px;
+            padding: 0 8px 0 6px;
+            overflow: hidden;
+            mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 100%);
+            -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 100%);
+        }
+
+        .like-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            height: 24px;
+            padding: 0 8px;
+            border-radius: 999px;
+            background: rgba(10, 12, 22, 0.66);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+            color: #ffffff;
+            font-family: var(--goal-font-family, 'Outfit', sans-serif);
+            font-size: 11px;
+            font-weight: 800;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.28s ease;
+            animation: pillLand 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+        }
+
+        .like-pill.pulse {
+            animation: pillPulse 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+            border-color: #ffffff;
+            background: rgba(255, 255, 255, 0.26);
+        }
+
+        .like-pill-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--pill-color, #ffffff);
+            box-shadow: 0 0 6px var(--pill-color, #ffffff);
+            flex-shrink: 0;
+        }
+
+        .like-pill-cnt {
+            font-size: 10px;
+            font-weight: 900;
+            color: #fde047;
+            font-variant-numeric: tabular-nums;
+        }
+
+        @keyframes pillLand {
+            0%   { transform: translate3d(26px, 0, 0) scale(0.72); opacity: 0; }
+            100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+        }
+
+        @keyframes pillPulse {
+            0%   { transform: scale(1); }
+            45%  { transform: scale(1.16); }
+            100% { transform: scale(1); }
+        }
+
+        /* =============================================
+           TEMA 3: BATALLA POR BLOQUES (layout-names-blocks)
+        ============================================= */
+        #goalCard.layout-names-blocks #progressBar {
+            opacity: 0.35;
+        }
+
+        .blocks-battle-wrap {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: stretch;
+            gap: 2px;
+            overflow: hidden;
+            border-radius: inherit;
+        }
+
+        .like-block {
+            min-width: 0;
+            flex-basis: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            padding: 0 6px;
+            overflow: hidden;
+            background: linear-gradient(180deg, var(--block-color-hi, #ec4899), var(--block-color, #be185d));
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -2px 5px rgba(0, 0, 0, 0.32);
+            color: #ffffff;
+            font-family: var(--goal-font-family, 'Outfit', sans-serif);
+            font-size: 11px;
+            font-weight: 900;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72);
+            white-space: nowrap;
+            transition: flex-grow 0.55s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease;
+        }
+
+        .like-block.hit {
+            animation: blockFlash 0.48s ease-out;
+        }
+
+        .like-block-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .like-block-amt {
+            font-size: 10px;
+            opacity: 0.9;
+            font-variant-numeric: tabular-nums;
+            flex-shrink: 0;
+        }
+
+        @keyframes blockFlash {
+            0%   { filter: brightness(1.85) saturate(1.25); }
+            100% { filter: brightness(1) saturate(1); }
+        }
+
+        .names-empty-hint {
+            width: 100%;
+            text-align: center;
+            font-family: var(--goal-font-family, 'Outfit', sans-serif);
+            font-size: 11px;
+            font-weight: 700;
+            color: rgba(255, 255, 255, 0.75);
+            letter-spacing: 0.04em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            padding: 0 10px;
+        }
     </style>
 </head>
 
@@ -812,7 +1204,9 @@
         <div id="progressWrap">
             <div id="progressTrack">
                 <div id="progressBar"></div>
+                <div id="namesFillClip" aria-hidden="true"></div>
             </div>
+            <div id="namesBoltLayer" aria-hidden="true"></div>
             <div id="pctBubble">0%</div>
             <!-- Inline text overlay for inline design mode -->
             <div id="inlineTextWrap" style="display: none;">
@@ -1453,6 +1847,10 @@
             if (cfg.layoutMode !== 'minimal') {
                 document.getElementById('goalTarget').textContent = cfg.goalTarget.toLocaleString('es-MX');
             }
+
+            if (typeof syncNamesThemeUI === 'function') {
+                syncNamesThemeUI();
+            }
         }
 
         function getMutedColor(hex, opacity = 0.5) {
@@ -1532,7 +1930,13 @@
             );
 
             // Bar (usar GPU transform scaleX en lugar de reflow de width)
-            document.getElementById('progressBar').style.transform = 'scaleX(' + (Math.min(100, pct) / 100) + ')';
+            const clampedBarPct = Math.min(100, Math.max(0, pct));
+            window.currentBarPct = clampedBarPct;
+            document.getElementById('progressBar').style.transform = 'scaleX(' + (clampedBarPct / 100) + ')';
+            const namesClip = document.getElementById('namesFillClip');
+            if (namesClip && typeof isNamesLayoutMode === 'function' && isNamesLayoutMode(cfg.layoutMode)) {
+                namesClip.style.width = clampedBarPct + '%';
+            }
 
             // Percentage bubble
             const bubble = document.getElementById('pctBubble');
@@ -1540,7 +1944,8 @@
                 bubble.textContent = pctInt + '%';
                 const clampedLeft = Math.min(Math.max(pct, 4), 96);
                 bubble.style.left  = clampedLeft + '%';
-                bubble.style.display = cfg.showPercentage !== false && cfg.layoutMode === 'premium' ? 'block' : 'none';
+                const showBubbleLayout = cfg.layoutMode === 'premium' || (typeof isNamesLayoutMode === 'function' && isNamesLayoutMode(cfg.layoutMode));
+                bubble.style.display = cfg.showPercentage !== false && showBubbleLayout ? 'block' : 'none';
             }
 
             // Minimal layout inline percentage or normal target counter
@@ -1797,6 +2202,505 @@
         }
 
         // =============================================
+        //  TEMAS DE NOMBRES EN LA BARRA (OPCIONALES)
+        //  names-melt | names-pills | names-blocks
+        // =============================================
+        const NAMES_LAYOUT_MODES = ['names-melt', 'names-pills', 'names-blocks'];
+        const BLOCK_PALETTE = [
+            { base: '#e11d48', hi: '#fb7185' },
+            { base: '#7c3aed', hi: '#a78bfa' },
+            { base: '#0284c7', hi: '#38bdf8' },
+            { base: '#059669', hi: '#34d399' },
+            { base: '#d97706', hi: '#fbbf24' },
+            { base: '#db2777', hi: '#f472b6' },
+            { base: '#4f46e5', hi: '#818cf8' },
+            { base: '#0d9488', hi: '#2dd4bf' }
+        ];
+
+        const likeContributors = new Map(); // key -> { user, displayName, total, lastTs, colorIdx }
+        const pendingBoltBatches = new Map(); // key -> { user, displayName, count, timer }
+        let activeBoltCount = 0;
+        const MAX_ACTIVE_BOLTS = 16;
+        let likeStreamSource = null;
+        let likeStreamReconnectTimer = null;
+        let lastDemoBurstAt = 0;
+
+        function isNamesLayoutMode(mode) {
+            return NAMES_LAYOUT_MODES.includes(mode);
+        }
+
+        function truncateGraphemes(text, maxLen = 11) {
+            const raw = String(text || '').trim().replace(/^@+/, '');
+            if (!raw) return 'Fan';
+            let chars;
+            try {
+                if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+                    const seg = new Intl.Segmenter('es', { granularity: 'grapheme' });
+                    chars = Array.from(seg.segment(raw), s => s.segment);
+                } else {
+                    chars = Array.from(raw);
+                }
+            } catch (_) {
+                chars = Array.from(raw);
+            }
+            if (chars.length <= maxLen) return raw;
+            return chars.slice(0, maxLen).join('') + '…';
+        }
+
+        function hashUserColorIndex(key) {
+            let h = 2166136261;
+            const s = String(key || 'fan');
+            for (let i = 0; i < s.length; i++) {
+                h ^= s.charCodeAt(i);
+                h = Math.imul(h, 16777619);
+            }
+            return Math.abs(h) % BLOCK_PALETTE.length;
+        }
+
+        function upsertContributor(user, displayName, deltaCount, absoluteTotal) {
+            const cleanName = String(displayName || user || 'Fan').trim() || 'Fan';
+            const key = String(user || cleanName).trim().toLowerCase();
+            const now = Date.now();
+            const existing = likeContributors.get(key) || {
+                user: String(user || cleanName).trim(),
+                displayName: cleanName,
+                total: 0,
+                lastTs: now,
+                colorIdx: hashUserColorIndex(key)
+            };
+            existing.displayName = cleanName;
+            if (Number.isFinite(absoluteTotal) && absoluteTotal > existing.total) {
+                existing.total = absoluteTotal;
+            } else {
+                existing.total += Math.max(1, Math.floor(Number(deltaCount) || 1));
+            }
+            existing.lastTs = now;
+            likeContributors.set(key, existing);
+
+            // Mantener mapa acotado
+            if (likeContributors.size > 40) {
+                let oldestKey = null;
+                let oldestTs = Infinity;
+                for (const [k, v] of likeContributors.entries()) {
+                    if (v.lastTs < oldestTs) {
+                        oldestTs = v.lastTs;
+                        oldestKey = k;
+                    }
+                }
+                if (oldestKey) likeContributors.delete(oldestKey);
+            }
+            return { key, entry: existing };
+        }
+
+        function renderNamesFill(highlightedKey) {
+            const clip = document.getElementById('namesFillClip');
+            if (!clip) return;
+            const mode = cfg.layoutMode;
+            if (!isNamesLayoutMode(mode)) {
+                clip.innerHTML = '';
+                return;
+            }
+
+            clip.style.width = (window.currentBarPct || 0) + '%';
+            const items = Array.from(likeContributors.values());
+
+            if (items.length === 0) {
+                clip.innerHTML = '';
+                const hint = document.createElement('div');
+                hint.className = 'names-empty-hint';
+                hint.textContent = '❤️ ¡Da tap para meter tu nombre aquí!';
+                clip.appendChild(hint);
+                return;
+            }
+
+            if (mode === 'names-melt') {
+                // Ordenar por actividad más reciente y mantener track continuo sin reiniciar animación
+                const recent = items
+                    .slice()
+                    .sort((a, b) => b.lastTs - a.lastTs)
+                    .slice(0, 14);
+                let baseList = recent.slice();
+                while (baseList.length < 6) {
+                    baseList = baseList.concat(recent);
+                }
+                const repeated = baseList.concat(baseList);
+
+                let wrap = clip.querySelector('.melt-stream-wrap');
+                let track = wrap ? wrap.querySelector('.melt-stream-track') : null;
+                if (!wrap || !track) {
+                    clip.innerHTML = '';
+                    wrap = document.createElement('div');
+                    wrap.className = 'melt-stream-wrap';
+                    track = document.createElement('div');
+                    track.className = 'melt-stream-track';
+                    wrap.appendChild(track);
+                    clip.appendChild(wrap);
+                }
+
+                const frag = document.createDocumentFragment();
+                repeated.forEach((item) => {
+                    const span = document.createElement('span');
+                    span.className = 'melt-stream-name';
+                    span.textContent = `${truncateGraphemes(item.displayName, 11)} ×${item.total}`;
+                    frag.appendChild(span);
+                    const dot = document.createElement('span');
+                    dot.className = 'melt-stream-dot';
+                    frag.appendChild(dot);
+                });
+                track.replaceChildren(frag);
+
+                if (!clip.querySelector('#namesImpactEdge')) {
+                    const edge = document.createElement('div');
+                    edge.id = 'namesImpactEdge';
+                    clip.appendChild(edge);
+                }
+                return;
+            }
+
+            if (mode === 'names-pills') {
+                // Cápsulas apiladas (las más recientes al frente derecho, sin duplicar usuarios)
+                const ordered = items
+                    .slice()
+                    .sort((a, b) => a.lastTs - b.lastTs)
+                    .slice(-14);
+
+                let wrap = clip.querySelector('.pills-stack-wrap');
+                if (!wrap) {
+                    clip.innerHTML = '';
+                    wrap = document.createElement('div');
+                    wrap.className = 'pills-stack-wrap';
+                    clip.appendChild(wrap);
+                }
+
+                // Reconciliar nodos existentes para animar solo nuevos o actualizados
+                const existingMap = new Map();
+                wrap.querySelectorAll('.like-pill').forEach((el) => {
+                    existingMap.set(el.dataset.userKey, el);
+                });
+                const keepKeys = new Set(ordered.map(i => i.user.toLowerCase()));
+                existingMap.forEach((el, k) => {
+                    if (!keepKeys.has(k)) el.remove();
+                });
+
+                ordered.forEach((item) => {
+                    const k = item.user.toLowerCase();
+                    const pal = BLOCK_PALETTE[item.colorIdx % BLOCK_PALETTE.length];
+                    let pill = existingMap.get(k);
+                    if (!pill) {
+                        pill = document.createElement('div');
+                        pill.className = 'like-pill';
+                        pill.dataset.userKey = k;
+                        pill.style.setProperty('--pill-color', pal.hi);
+
+                        const dot = document.createElement('span');
+                        dot.className = 'like-pill-dot';
+                        const nameEl = document.createElement('span');
+                        nameEl.className = 'like-pill-name';
+                        const cntEl = document.createElement('span');
+                        cntEl.className = 'like-pill-cnt';
+
+                        pill.appendChild(dot);
+                        pill.appendChild(nameEl);
+                        pill.appendChild(cntEl);
+                        wrap.appendChild(pill);
+                    } else if (highlightedKey && highlightedKey === k) {
+                        // Mover al frente derecho y pulsar
+                        wrap.appendChild(pill);
+                        pill.classList.remove('pulse');
+                        void pill.offsetWidth;
+                        pill.classList.add('pulse');
+                    }
+                    const nameNode = pill.querySelector('.like-pill-name');
+                    const cntNode = pill.querySelector('.like-pill-cnt');
+                    if (nameNode) nameNode.textContent = truncateGraphemes(item.displayName, 10);
+                    if (cntNode) cntNode.textContent = `×${item.total}`;
+                });
+
+                if (!clip.querySelector('#namesImpactEdge')) {
+                    const edge = document.createElement('div');
+                    edge.id = 'namesImpactEdge';
+                    clip.appendChild(edge);
+                }
+                return;
+            }
+
+            if (mode === 'names-blocks') {
+                // Batalla por bloques proporcionales (Top 8 + resto agrupado)
+                const sorted = items.slice().sort((a, b) => (b.total - a.total) || (b.lastTs - a.lastTs));
+                const top = sorted.slice(0, 8);
+                const rest = sorted.slice(8);
+                const restTotal = rest.reduce((acc, it) => acc + it.total, 0);
+
+                let wrap = clip.querySelector('.blocks-battle-wrap');
+                if (!wrap) {
+                    clip.innerHTML = '';
+                    wrap = document.createElement('div');
+                    wrap.className = 'blocks-battle-wrap';
+                    clip.appendChild(wrap);
+                }
+
+                const existingMap = new Map();
+                wrap.querySelectorAll('.like-block').forEach((el) => {
+                    existingMap.set(el.dataset.userKey, el);
+                });
+
+                const renderList = top.map((it) => ({
+                    key: it.user.toLowerCase(),
+                    label: truncateGraphemes(it.displayName, 10),
+                    total: it.total,
+                    pal: BLOCK_PALETTE[it.colorIdx % BLOCK_PALETTE.length]
+                }));
+                if (restTotal > 0) {
+                    renderList.push({
+                        key: '__others__',
+                        label: `+${rest.length}`,
+                        total: restTotal,
+                        pal: { base: '#334155', hi: '#64748b' }
+                    });
+                }
+
+                const keepKeys = new Set(renderList.map(r => r.key));
+                existingMap.forEach((el, k) => {
+                    if (!keepKeys.has(k)) el.remove();
+                });
+
+                renderList.forEach((seg) => {
+                    let block = existingMap.get(seg.key);
+                    if (!block) {
+                        block = document.createElement('div');
+                        block.className = 'like-block';
+                        block.dataset.userKey = seg.key;
+                        const nSpan = document.createElement('span');
+                        nSpan.className = 'like-block-name';
+                        const aSpan = document.createElement('span');
+                        aSpan.className = 'like-block-amt';
+                        block.appendChild(nSpan);
+                        block.appendChild(aSpan);
+                    }
+                    block.style.flexGrow = String(Math.max(1, seg.total));
+                    block.style.setProperty('--block-color', seg.pal.base);
+                    block.style.setProperty('--block-color-hi', seg.pal.hi);
+                    const nNode = block.querySelector('.like-block-name');
+                    const aNode = block.querySelector('.like-block-amt');
+                    if (nNode) nNode.textContent = seg.label;
+                    if (aNode) aNode.textContent = seg.total;
+                    wrap.appendChild(block);
+
+                    if (highlightedKey && highlightedKey === seg.key) {
+                        block.classList.remove('hit');
+                        void block.offsetWidth;
+                        block.classList.add('hit');
+                    }
+                });
+
+                if (!clip.querySelector('#namesImpactEdge')) {
+                    const edge = document.createElement('div');
+                    edge.id = 'namesImpactEdge';
+                    clip.appendChild(edge);
+                }
+            }
+        }
+
+        function spawnLikeBolt(displayName, count, colorHex, onImpact) {
+            const layer = document.getElementById('namesBoltLayer');
+            const wrap = document.getElementById('progressWrap');
+            if (!layer || !wrap || !isNamesLayoutMode(cfg.layoutMode)) {
+                if (typeof onImpact === 'function') onImpact();
+                return;
+            }
+            if (activeBoltCount >= MAX_ACTIVE_BOLTS) {
+                if (typeof onImpact === 'function') onImpact();
+                return;
+            }
+
+            const trackW = Math.max(120, wrap.clientWidth || 420);
+            const fillPct = Math.min(98, Math.max(6, window.currentBarPct || 12));
+            const targetX = (fillPct / 100) * trackW;
+            const dx = -(trackW - targetX);
+
+            activeBoltCount++;
+            const bolt = document.createElement('div');
+            bolt.className = 'like-bolt';
+            bolt.style.setProperty('--bolt-dx', Math.round(dx) + 'px');
+            bolt.style.setProperty('--bolt-color', colorHex || cfg.primaryColor || '#ff0a2f');
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'like-bolt-name';
+            nameSpan.textContent = truncateGraphemes(displayName, 11);
+            const amtSpan = document.createElement('span');
+            amtSpan.className = 'like-bolt-amt';
+            amtSpan.textContent = `+${count}`;
+            bolt.appendChild(nameSpan);
+            bolt.appendChild(amtSpan);
+
+            layer.appendChild(bolt);
+
+            let cleaned = false;
+            const cleanup = () => {
+                if (cleaned) return;
+                cleaned = true;
+                activeBoltCount = Math.max(0, activeBoltCount - 1);
+                bolt.remove();
+            };
+            bolt.addEventListener('animationend', cleanup, { once: true });
+            setTimeout(cleanup, 650);
+
+            // Al momento exacto del impacto (~370ms)
+            setTimeout(() => {
+                if (isNamesLayoutMode(cfg.layoutMode)) {
+                    const flash = document.createElement('div');
+                    flash.className = 'like-impact-flash';
+                    flash.style.left = fillPct + '%';
+                    flash.style.setProperty('--bolt-color', colorHex || cfg.primaryColor || '#ff0a2f');
+                    layer.appendChild(flash);
+                    flash.addEventListener('animationend', () => flash.remove(), { once: true });
+                    setTimeout(() => flash.remove(), 500);
+
+                    const ring = document.createElement('div');
+                    ring.className = 'like-impact-ring';
+                    ring.style.left = fillPct + '%';
+                    ring.style.setProperty('--bolt-color', colorHex || cfg.primaryColor || '#ff0a2f');
+                    layer.appendChild(ring);
+                    ring.addEventListener('animationend', () => ring.remove(), { once: true });
+                    setTimeout(() => ring.remove(), 550);
+
+                    if (cfg.layoutMode === 'names-melt') {
+                        const ghost = document.createElement('div');
+                        ghost.className = 'like-melt-ghost';
+                        ghost.style.left = fillPct + '%';
+                        ghost.style.setProperty('--bolt-color', colorHex || cfg.primaryColor || '#ff0a2f');
+                        ghost.textContent = truncateGraphemes(displayName, 11);
+                        layer.appendChild(ghost);
+                        ghost.addEventListener('animationend', () => ghost.remove(), { once: true });
+                        setTimeout(() => ghost.remove(), 1100);
+                    }
+                }
+                if (typeof onImpact === 'function') onImpact();
+            }, 365);
+        }
+
+        function queueLikeImpact(user, displayName, count, absoluteTotal) {
+            const cleanName = String(displayName || user || 'Fan').trim() || 'Fan';
+            const key = String(user || cleanName).trim().toLowerCase();
+            const safeCount = Math.max(1, Math.floor(Number(count) || 1));
+
+            const existing = pendingBoltBatches.get(key);
+            if (existing) {
+                existing.count += safeCount;
+                existing.displayName = cleanName;
+                if (Number.isFinite(absoluteTotal)) existing.absoluteTotal = absoluteTotal;
+                return;
+            }
+
+            const batch = {
+                user: String(user || cleanName).trim(),
+                displayName: cleanName,
+                count: safeCount,
+                absoluteTotal: Number.isFinite(absoluteTotal) ? absoluteTotal : undefined,
+                timer: null
+            };
+            batch.timer = setTimeout(() => {
+                pendingBoltBatches.delete(key);
+                const { key: uKey, entry } = upsertContributor(batch.user, batch.displayName, batch.count, batch.absoluteTotal);
+                const pal = BLOCK_PALETTE[entry.colorIdx % BLOCK_PALETTE.length];
+                const boltColor = cfg.layoutMode === 'names-melt' ? (cfg.primaryColor || pal.hi) : pal.hi;
+                spawnLikeBolt(entry.displayName, batch.count, boltColor, () => {
+                    renderNamesFill(uKey);
+                });
+            }, 260);
+            pendingBoltBatches.set(key, batch);
+        }
+
+        function triggerDemoLikeVolley(countBolts = 4) {
+            if (!isNamesLayoutMode(cfg.layoutMode)) return;
+            const now = Date.now();
+            if (now - lastDemoBurstAt < 450) return;
+            lastDemoBurstAt = now;
+
+            const demoUsers = [
+                { user: 'shen', name: 'Shen', amt: 25 },
+                { user: 'luna_fm', name: 'Luna', amt: 15 },
+                { user: 'kira', name: 'Kira', amt: 30 },
+                { user: 'zerofan', name: 'ZeroFan', amt: 10 },
+                { user: 'mika', name: 'Mika', amt: 20 },
+                { user: 'neo', name: 'Neo', amt: 18 }
+            ];
+            for (let i = 0; i < countBolts; i++) {
+                const pick = demoUsers[Math.floor(Math.random() * demoUsers.length)];
+                setTimeout(() => {
+                    if (!isNamesLayoutMode(cfg.layoutMode)) return;
+                    const { key: uKey, entry } = upsertContributor(pick.user, pick.name, pick.amt);
+                    const pal = BLOCK_PALETTE[entry.colorIdx % BLOCK_PALETTE.length];
+                    const boltColor = cfg.layoutMode === 'names-melt' ? (cfg.primaryColor || pal.hi) : pal.hi;
+                    spawnLikeBolt(entry.displayName, pick.amt, boltColor, () => {
+                        renderNamesFill(uKey);
+                    });
+                }, i * 240);
+            }
+        }
+
+        function syncNamesThemeUI() {
+            const clip = document.getElementById('namesFillClip');
+            const boltLayer = document.getElementById('namesBoltLayer');
+            if (!isNamesLayoutMode(cfg.layoutMode)) {
+                if (clip) clip.innerHTML = '';
+                if (boltLayer) boltLayer.innerHTML = '';
+                return;
+            }
+            if (clip) clip.innerHTML = '';
+            renderNamesFill(null);
+            connectGoalLikesStream();
+        }
+
+        function connectGoalLikesStream() {
+            if (likeStreamSource || typeof EventSource === 'undefined') return;
+            // Conectar al SSE local solo cuando estamos en servidor del bot (localhost / 127.0.0.1 o mismo origen con /api)
+            const host = window.location.hostname;
+            const isLocalBot = host === 'localhost' || host === '127.0.0.1' || !!window.BOT_BASE_URL;
+            if (!isLocalBot) return;
+
+            const botBase = window.BOT_BASE_URL || '';
+            try {
+                likeStreamSource = new EventSource(botBase + '/api/goals/likes-stream');
+                likeStreamSource.onmessage = (ev) => {
+                    try {
+                        const msg = JSON.parse(ev.data);
+                        if (!msg || typeof msg !== 'object') return;
+                        if (msg.type === 'init' && Array.isArray(msg.contributors)) {
+                            likeContributors.clear();
+                            msg.contributors.forEach((c) => {
+                                if (c && (c.user || c.displayName)) {
+                                    upsertContributor(c.user || c.displayName, c.displayName || c.user, c.total || 1, c.total);
+                                }
+                            });
+                            if (isNamesLayoutMode(cfg.layoutMode)) renderNamesFill(null);
+                        } else if (msg.type === 'like') {
+                            if (cfg.goalType === 'likes' || isNamesLayoutMode(cfg.layoutMode)) {
+                                queueLikeImpact(msg.user, msg.displayName, msg.count, msg.total);
+                            }
+                        } else if (msg.type === 'reset') {
+                            likeContributors.clear();
+                            pendingBoltBatches.forEach((b) => clearTimeout(b.timer));
+                            pendingBoltBatches.clear();
+                            if (isNamesLayoutMode(cfg.layoutMode)) renderNamesFill(null);
+                        }
+                    } catch (_) {}
+                };
+                likeStreamSource.onerror = () => {
+                    if (likeStreamSource) {
+                        try { likeStreamSource.close(); } catch (_) {}
+                        likeStreamSource = null;
+                    }
+                    if (likeStreamReconnectTimer) clearTimeout(likeStreamReconnectTimer);
+                    likeStreamReconnectTimer = setTimeout(() => {
+                        likeStreamReconnectTimer = null;
+                        if (isNamesLayoutMode(cfg.layoutMode)) connectGoalLikesStream();
+                    }, 5000);
+                };
+            } catch (_) {}
+        }
+
+        // =============================================
         //  PREVIEW (mock data when no Firebase)
         // =============================================
         function showPreview() {
@@ -1836,6 +2740,9 @@
             // 65% progress demo
             const mockVal = Math.round(cfg.goalTarget * 0.65);
             updateProgress(mockVal);
+            if (isNamesLayoutMode(cfg.layoutMode)) {
+                triggerDemoLikeVolley(4);
+            }
         }
 
         // =============================================
@@ -1861,13 +2768,21 @@
         // Receptor de mensajería (postMessage) para previsualización interactiva offline
         window.addEventListener('message', function(event) {
             if (event.data) {
-                if (event.data.action === 'triggerTestGoal') {
+                if (event.data.action === 'triggerLikeImpact' && event.data.payload) {
+                    const p = event.data.payload;
+                    const card = document.getElementById('goalCard');
+                    if (card) card.classList.add('visible');
+                    queueLikeImpact(p.user || p.displayName || 'Shen', p.displayName || p.user || 'Shen', p.count || 15);
+                } else if (event.data.action === 'triggerTestGoal') {
                     console.log("[goal_overlay] Progreso de prueba recibido:", event.data.payload);
                     window.isTestActive = true;
                     // Make card visible for preview
                     const card = document.getElementById('goalCard');
                     if (card) card.classList.add('visible');
                     updateProgress(Number(event.data.payload.value));
+                    if (isNamesLayoutMode(cfg.layoutMode)) {
+                        triggerDemoLikeVolley(4);
+                    }
                     
                     if (window.testGoalTimeout) clearTimeout(window.testGoalTimeout);
                     window.testGoalTimeout = setTimeout(() => {
@@ -1884,6 +2799,7 @@
                     console.log("[goal_overlay] Config de prueba recibida:", event.data.payload);
                     window.isTestActive = false;
                     if (window.testGoalTimeout) clearTimeout(window.testGoalTimeout);
+                    const prevLayout = cfg.layoutMode;
                     Object.assign(cfg, event.data.payload);
                     applyConfig();
                     // Make card visible so preview shows immediately after config update
@@ -1900,6 +2816,13 @@
                             currentVal = parseInt(elCurrent.textContent.replace(/,/g, '')) || 0;
                         }
                         updateProgress(currentVal);
+                    }
+                    // Si acaba de elegir uno de los temas de nombres en la vista previa, mostrar ráfaga demo inmediata
+                    if (isNamesLayoutMode(cfg.layoutMode) && (prevLayout !== cfg.layoutMode || likeContributors.size === 0)) {
+                        if ((window.currentBarPct || 0) < 25) {
+                            updateProgress(Math.round((cfg.goalTarget || 1000) * 0.62));
+                        }
+                        triggerDemoLikeVolley(4);
                     }
                 }
             }
