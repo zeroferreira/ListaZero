@@ -3385,11 +3385,47 @@ function broadcastChatMessage(chatItem) {
 const goalLikeSseClients = new Set();
 const goalLikeContributions = new Map(); // key(lowercase) -> { user, displayName, total, lastTs }
 const GOAL_LIKE_MAX_TRACKED = 60;
+let goalLikeSeq = 0;
+let goalLikeResetSeq = 0;
+let _goalLikesRtdbTimer = null;
+let _pendingGoalLikeRtdbEvent = null;
 
 function getGoalLikeContributorsSnapshot() {
     return Array.from(goalLikeContributions.values())
         .sort((a, b) => (b.total - a.total) || (b.lastTs - a.lastTs))
         .slice(0, 30);
+}
+
+function mirrorGoalLikesToRtdb(lastEvent = null, immediate = false) {
+    if (!rtdb) return;
+    if (lastEvent) {
+        _pendingGoalLikeRtdbEvent = lastEvent;
+    }
+    const flush = () => {
+        _goalLikesRtdbTimer = null;
+        try {
+            const payload = sanitizeForRtdb({
+                seq: goalLikeSeq,
+                resetSeq: goalLikeResetSeq,
+                lastEvent: _pendingGoalLikeRtdbEvent || null,
+                contributors: getGoalLikeContributorsSnapshot().slice(0, 20),
+                updatedAt: Date.now()
+            });
+            if (payload) {
+                rtdbSet(ref(rtdb, 'liveOverlays/goalLikes'), payload)
+                    .catch(err => logRtdbOverlayErr('liveOverlays/goalLikes', err));
+            }
+        } catch (_) {}
+    };
+    if (immediate) {
+        if (_goalLikesRtdbTimer) {
+            clearTimeout(_goalLikesRtdbTimer);
+            _goalLikesRtdbTimer = null;
+        }
+        flush();
+    } else if (!_goalLikesRtdbTimer) {
+        _goalLikesRtdbTimer = setTimeout(flush, 250);
+    }
 }
 
 function broadcastGoalLikePayload(payload) {
@@ -3433,22 +3469,32 @@ function emitGoalLikeImpact(userId, displayName, count) {
         if (oldestKey) goalLikeContributions.delete(oldestKey);
     }
 
-    broadcastGoalLikePayload({
+    goalLikeSeq++;
+    const eventObj = {
         type: 'like',
+        seq: goalLikeSeq,
         user: cleanUser,
         displayName: cleanName,
         count: safeCount,
         total: existing.total,
         ts: now
-    });
+    };
+    broadcastGoalLikePayload(eventObj);
+    // Espejar en RTDB para enlaces de TikTok Live Studio (https://bot-overlays.vercel.app) con 0 cuota Firestore
+    mirrorGoalLikesToRtdb(eventObj, false);
 }
 
 function resetGoalLikeContributions() {
     goalLikeContributions.clear();
+    goalLikeResetSeq++;
+    goalLikeSeq++;
+    _pendingGoalLikeRtdbEvent = null;
     broadcastGoalLikePayload({
         type: 'reset',
+        resetSeq: goalLikeResetSeq,
         ts: Date.now()
     });
+    mirrorGoalLikesToRtdb(null, true);
 }
 
 let mockCiderHttpServer = null;
@@ -10815,6 +10861,13 @@ function syncSessionCountersToFirestore(immediate = false) {
                 streamTotalLikes: streamTotalLikesCounter,
                 likesGoalStartOffset: safeOffset,
                 sessionCoins:   sessionTotalCoins,
+                goalLikers:     getGoalLikeContributorsSnapshot().slice(0, 15).map(c => ({
+                    user: c.user,
+                    displayName: c.displayName,
+                    total: c.total,
+                    lastTs: c.lastTs
+                })),
+                goalLikesResetSeq: goalLikeResetSeq,
                 botActive:      true, // ← Flag para que queue.js sepa que el bot está corriendo (evita doble puntos)
                 testAudit:      false,
                 lastUpdate:     serverTimestamp()

@@ -1442,6 +1442,12 @@
                     if (!window.isTestActive) {
                         updateProgress(val);
                     }
+                    if (Array.isArray(d.goalLikers) && typeof applyRemoteGoalLikesPayload === 'function') {
+                        applyRemoteGoalLikesPayload({
+                            contributors: d.goalLikers,
+                            resetSeq: d.goalLikesResetSeq
+                        }, 'general');
+                    }
                 }
 
                 const goalTabId = 'gl_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
@@ -1492,6 +1498,7 @@
                     if (!msg || msg.sender === goalTabId || msg.proj !== goalProjId) return;
                     if (msg.kind === 'goalConfig' && msg.data) applyGoalOverlayConfigData(msg.data);
                     else if (msg.kind === 'generalStats' && msg.data) applyGeneralStatsData(msg.data);
+                    else if (msg.kind === 'goalLikes' && msg.data && typeof applyRemoteGoalLikesPayload === 'function') applyRemoteGoalLikesPayload(msg.data, 'bus');
                 }
                 try {
                     if (typeof BroadcastChannel !== 'undefined') {
@@ -1547,6 +1554,13 @@
                                 broadcastGoalBus({ kind: 'generalStats', data: gd });
                             }
                         }, () => { goalRtdbGenLive = false; });
+                        firebase.database().ref('liveOverlays/goalLikes').on('value', (snap) => {
+                            const ld = snap && typeof snap.val === 'function' ? snap.val() : null;
+                            if (ld && typeof ld === 'object' && typeof applyRemoteGoalLikesPayload === 'function') {
+                                applyRemoteGoalLikesPayload(ld, 'rtdb');
+                                broadcastGoalBus({ kind: 'goalLikes', data: ld });
+                            }
+                        }, () => {});
                     }
                 } catch (_) {}
 
@@ -1584,8 +1598,20 @@
                                     if (gd && typeof gd === 'object') {
                                         applyGeneralStatsData(gd);
                                         broadcastGoalBus({ kind: 'generalStats', data: gd });
-                                        return;
                                     }
+                                    if (typeof isNamesLayoutMode === 'function' && isNamesLayoutMode(cfg.layoutMode)) {
+                                        try {
+                                            const rl = await fetch(`${rtdbBase}/liveOverlays/goalLikes.json?t=${nowMs}`, { cache: 'no-store' });
+                                            if (rl.ok) {
+                                                const ld = await rl.json();
+                                                if (ld && typeof ld === 'object' && typeof applyRemoteGoalLikesPayload === 'function') {
+                                                    applyRemoteGoalLikesPayload(ld, 'rtdb-rest');
+                                                    broadcastGoalBus({ kind: 'goalLikes', data: ld });
+                                                }
+                                            }
+                                        } catch (_) {}
+                                    }
+                                    return;
                                 } else {
                                     goalRtdbFailedUntilMs = nowMs + 60000;
                                 }
@@ -2222,8 +2248,82 @@
         let activeBoltCount = 0;
         const MAX_ACTIVE_BOLTS = 16;
         let likeStreamSource = null;
+        let likeStreamLive = false;
         let likeStreamReconnectTimer = null;
         let lastDemoBurstAt = 0;
+        let lastRemoteResetSeq = null;
+        let lastRemoteLikeSeq = 0;
+        let remoteLikesHydrated = false;
+
+        function applyRemoteGoalLikesPayload(data, source) {
+            if (!data || typeof data !== 'object') return;
+            // Si el SSE local está activo en localhost/OBS, evitar duplicar eventos desde RTDB/Firestore
+            if (likeStreamLive && source !== 'sse') return;
+
+            if (data.resetSeq !== undefined && data.resetSeq !== null) {
+                const rSeq = Number(data.resetSeq);
+                if (Number.isFinite(rSeq)) {
+                    if (lastRemoteResetSeq !== null && rSeq > lastRemoteResetSeq) {
+                        likeContributors.clear();
+                        pendingBoltBatches.forEach((b) => clearTimeout(b.timer));
+                        pendingBoltBatches.clear();
+                        if (isNamesLayoutMode(cfg.layoutMode)) renderNamesFill(null);
+                    }
+                    lastRemoteResetSeq = rSeq;
+                }
+            }
+
+            const list = Array.isArray(data.contributors) ? data.contributors : [];
+            const incomingSeq = Number(data.seq || 0);
+            const hasLastEvent = data.lastEvent && typeof data.lastEvent === 'object' && (data.lastEvent.user || data.lastEvent.displayName);
+
+            // Primera carga (hidratación inicial): poblar la barra sin disparar lluvia retroactiva de rayos
+            if (!remoteLikesHydrated) {
+                remoteLikesHydrated = true;
+                if (incomingSeq > lastRemoteLikeSeq) lastRemoteLikeSeq = incomingSeq;
+                list.forEach((c) => {
+                    if (c && (c.user || c.displayName)) {
+                        upsertContributor(c.user || c.displayName, c.displayName || c.user, c.total || 1, c.total);
+                    }
+                });
+                if (isNamesLayoutMode(cfg.layoutMode)) renderNamesFill(null);
+                return;
+            }
+
+            let firedViaLastEvent = false;
+            if (hasLastEvent && incomingSeq > lastRemoteLikeSeq) {
+                lastRemoteLikeSeq = incomingSeq;
+                const ev = data.lastEvent;
+                const evKey = String(ev.user || ev.displayName).trim().toLowerCase();
+                const prev = likeContributors.get(evKey);
+                const prevTotal = prev ? prev.total : 0;
+                const newTotal = Number(ev.total || 0);
+                const delta = newTotal > prevTotal ? (newTotal - prevTotal) : Math.max(1, Math.floor(Number(ev.count) || 1));
+                queueLikeImpact(ev.user || ev.displayName, ev.displayName || ev.user, delta, newTotal || undefined);
+                firedViaLastEvent = true;
+            }
+
+            // Sincronizar diffs de cualquier otro contribuyente (también cubre perfiles sin RTDB vía globalStats/general)
+            let updatedAnySilent = false;
+            list.forEach((c) => {
+                if (!c || !(c.user || c.displayName)) return;
+                const key = String(c.user || c.displayName).trim().toLowerCase();
+                const prev = likeContributors.get(key);
+                const prevTotal = prev ? prev.total : 0;
+                const incomingTotal = Math.max(0, Math.floor(Number(c.total) || 0));
+                if (incomingTotal > prevTotal) {
+                    if (!firedViaLastEvent || !hasLastEvent || key !== String(data.lastEvent.user || data.lastEvent.displayName).trim().toLowerCase()) {
+                        queueLikeImpact(c.user || c.displayName, c.displayName || c.user, incomingTotal - prevTotal, incomingTotal);
+                    }
+                } else if (!prev && incomingTotal > 0) {
+                    upsertContributor(c.user || c.displayName, c.displayName || c.user, incomingTotal, incomingTotal);
+                    updatedAnySilent = true;
+                }
+            });
+            if (updatedAnySilent && isNamesLayoutMode(cfg.layoutMode)) {
+                renderNamesFill(null);
+            }
+        }
 
         function isNamesLayoutMode(mode) {
             return NAMES_LAYOUT_MODES.includes(mode);
@@ -2662,11 +2762,16 @@
             const botBase = window.BOT_BASE_URL || '';
             try {
                 likeStreamSource = new EventSource(botBase + '/api/goals/likes-stream');
+                likeStreamSource.onopen = () => {
+                    likeStreamLive = true;
+                };
                 likeStreamSource.onmessage = (ev) => {
+                    likeStreamLive = true;
                     try {
                         const msg = JSON.parse(ev.data);
                         if (!msg || typeof msg !== 'object') return;
                         if (msg.type === 'init' && Array.isArray(msg.contributors)) {
+                            remoteLikesHydrated = true;
                             likeContributors.clear();
                             msg.contributors.forEach((c) => {
                                 if (c && (c.user || c.displayName)) {
@@ -2675,6 +2780,8 @@
                             });
                             if (isNamesLayoutMode(cfg.layoutMode)) renderNamesFill(null);
                         } else if (msg.type === 'like') {
+                            remoteLikesHydrated = true;
+                            if (Number(msg.seq || 0) > lastRemoteLikeSeq) lastRemoteLikeSeq = Number(msg.seq);
                             if (cfg.goalType === 'likes' || isNamesLayoutMode(cfg.layoutMode)) {
                                 queueLikeImpact(msg.user, msg.displayName, msg.count, msg.total);
                             }
@@ -2687,6 +2794,7 @@
                     } catch (_) {}
                 };
                 likeStreamSource.onerror = () => {
+                    likeStreamLive = false;
                     if (likeStreamSource) {
                         try { likeStreamSource.close(); } catch (_) {}
                         likeStreamSource = null;
